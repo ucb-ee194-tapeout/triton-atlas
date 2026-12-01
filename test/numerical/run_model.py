@@ -16,6 +16,8 @@ def main():
     parser.add_argument("--request", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--stats", type=Path, required=True)
+    parser.add_argument("--map-request-window", action="store_true",
+                        help="map an alternate DMA base in the model's sparse external memory")
     args = parser.parse_args()
 
     import npu_model
@@ -47,8 +49,9 @@ def main():
     program.dram_base = request["base"]
     program.memory_regions = [(0, torch.tensor(list(initial), dtype=torch.uint8))]
     config = DefaultHardwareConfig()
+    placement = {"dram_base": request["base"]} if args.map_request_window else {}
     config.arch_state_config = dataclasses.replace(config.arch_state_config, numerics="rtl", randomize_init=True,
-                                                   init_seed=187)
+                                                   init_seed=187, **placement)
     simulation = Simulation(config, LoggerConfig(filename=str(args.stats.with_suffix(".trace.json"))), program,
                             verbose=False)
     state = simulation.core.arch_state
