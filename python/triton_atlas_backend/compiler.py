@@ -152,51 +152,34 @@ class AtlasBackend(BaseBackend):
     def get_module_map(self):
         return {}
 
+    def get_target_name(self, options) -> str:
+        """Name the target while Gluon's AST frontend creates GLIR.
+
+        Unlike ordinary TTIR creation, ``GluonASTSource.make_ir`` records the
+        backend target eagerly in the module.  Keep this stable and independent
+        of host hardware so offline Atlas compilation remains deterministic.
+        """
+        return f"atlas:{options.arch}"
+
     def load_dialects(self, context):
         # Nothing to do: Triton loads plugin dialects itself (extend_dialects_with in __init__.py;
         # triton v3.9.0 python/src/ir.cc:360-366).
         pass
 
-    # Upstream Triton has two backends, and their TTIR lists agree in order (triton v3.9.0): NVIDIA
-    # third_party/nvidia/backend/compiler.py:285-298, AMD third_party/amd/backend/compiler.py:443-457.
-    # A pass only one of them runs says so. Summaries are from include/triton/Dialect/Triton/Transforms/Passes.td
-    # for the ttir passes and from MLIR for the common ones.
     @staticmethod
     def make_ttir(mod, metadata, options):
         pm = ir.pass_manager(mod.context)
         pm.enable_debug()
-        # Inline calls to other @triton.jit functions.
-        passes.common.add_inliner(pm)
-        # Rewrite tensor-descriptor loads and stores into pointer loads and stores. Upstream runs it only on hardware
-        # without descriptor support: NVIDIA below capability 9 (no TMA), AMD without TDM.
-        # Atlas: always, since Atlas has neither.
-        passes.ttir.add_rewrite_tensor_descriptor_to_pointer(pm)
-        # MLIR's folding and simplification patterns.
-        passes.common.add_canonicalizer(pm)
-        # Triton's peephole rewrites, e.g. dot(a, b, 0) + c => dot(a, b, c), and nested addptr into one.
-        passes.ttir.add_combine(pm)
-        # Move broadcast and splat after elementwise ops, so those run on the smaller tensor.
-        passes.ttir.add_reorder_broadcast(pm)
-        # Common subexpression elimination.
-        passes.common.add_cse(pm)
-        # AMD only: MLIR's loop-invariant code motion, plus hoisting masked loads out of loops.
-        # Atlas: off for now; whether to run it is open.
-        # passes.ttir.add_triton_licm(pm)
-        # Delete functions nothing calls any more, such as inlined helpers.
-        passes.common.add_symbol_dce(pm)
-        # Unroll loops that carry tt.loop_unroll_factor, set by tl.range(loop_unroll_factor=...).
-        passes.ttir.add_loop_unroll(pm)
-        # Not in either make_ttir. These run on TTIR's ops but upstream runs them later, in make_ttgir, which we
-        # don't have, so their cleanup is lost unless we add them here. Atlas: off; whether to add them is open.
-        # Constant propagation. NVIDIA make_ttgir (compiler.py:375).
-        # passes.common.add_sccp(pm)
-        # CSE that also removes loop-carried values that never change. NVIDIA make_ttgir (compiler.py:325, 355, 370).
-        # passes.ttir.add_loop_aware_cse(pm)
-        # Loop-invariant code motion, as above. NVIDIA make_ttgir (compiler.py:329, 339, 353), AMD make_ttgir (482).
-        # passes.ttir.add_triton_licm(pm)
-        # Not listed: passes.ttir.add_convert_to_ttgpuir is the step into TTGIR itself, and the ttgpuir, convert,
-        # llvmir and gluon groups work on GPU layouts, LLVM or Gluon, none of which this stage has.
+        passes.plugin.add_atlas_ttir_cleanup_pipeline(pm)
         pm.run(mod, "make_ttir")
+        return mod
+
+    @staticmethod
+    def make_gluon_ttir(mod, metadata, options):
+        pm = ir.pass_manager(mod.context)
+        pm.enable_debug()
+        passes.plugin.add_atlas_gluon_preparation_pipeline(pm)
+        pm.run(mod, "make_gluon_ttir")
         return mod
 
     @staticmethod
@@ -223,7 +206,14 @@ class AtlasBackend(BaseBackend):
         return str(mod)
 
     def add_stages(self, stages, options, language):
-        if language != Language.TRITON:
-            raise NotImplementedError("the Atlas backend compiles Triton kernels only")
-        stages["ttir"] = lambda src, metadata: self.make_ttir(src, metadata, options)
-        stages["atlas_virtual"] = lambda src, metadata: self.make_atlas_virtual(src, metadata, options)
+        if language == Language.TRITON:
+            stages["ttir"] = lambda src, metadata: self.make_ttir(src, metadata, options)
+            stages["atlas_virtual"] = lambda src, metadata: self.make_atlas_virtual(src, metadata, options)
+            return
+        if language == Language.GLUON:
+            # Keep GLIR as an artifact and run G0/G1 before TTIR cleanup.
+            stages["glir"] = lambda src, metadata: src
+            stages["ttir"] = lambda src, metadata: self.make_gluon_ttir(src, metadata, options)
+            stages["atlas_virtual"] = lambda src, metadata: self.make_atlas_virtual(src, metadata, options)
+            return
+        raise NotImplementedError("the Atlas backend compiles Triton or Gluon kernels only")
