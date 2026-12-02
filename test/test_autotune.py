@@ -8,7 +8,7 @@ from triton_atlas_backend.autotune import AtlasAutotuner, Candidate
 
 class AutotuneTest(unittest.TestCase):
 
-    def test_selects_lowest_cycle_candidate_after_validation(self):
+    def test_selects_lowest_cycle_candidate_after_structural_validation(self):
         candidates = [
             Candidate("slow", object(), {"x": "*bf16"}),
             Candidate("fast", object(), {"x": "*bf16"}),
@@ -24,7 +24,7 @@ class AutotuneTest(unittest.TestCase):
 
         def validate(candidate, program, memory):
             if candidate.name == "wrong":
-                raise ValueError("output mismatch")
+                raise ValueError("guard changed")
 
         with mock.patch("triton_atlas_backend.autotune.npu_model.run", side_effect=execute):
             result = tuner.tune(
@@ -33,7 +33,7 @@ class AutotuneTest(unittest.TestCase):
             )
         self.assertEqual(result.selected.name, "fast")
         self.assertEqual([item.status for item in result.measurements], ["ok", "ok", "rejected"])
-        self.assertIn("output mismatch", result.measurements[-1].error)
+        self.assertIn("guard changed", result.measurements[-1].error)
 
     def test_selects_lowest_cycle_candidate_without_numerical_validator(self):
         tuner = AtlasAutotuner([Candidate("one", object(), {})])

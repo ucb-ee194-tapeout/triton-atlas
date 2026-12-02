@@ -156,7 +156,8 @@ class AtlasAutotuner:
                     self.model_dram_base,
                     max_cycles=self.max_cycles,
                 )
-                validator(candidate, program, memory)
+                if validator is not None:
+                    validator(candidate, program, memory)
                 measurement.status = "ok"
                 measurement.cycles = cycles
                 measurement.program = program
