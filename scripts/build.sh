@@ -147,6 +147,25 @@ autotune_matrix() {
         python tools/demo/atlas_autotune_matrix.py --report build/autotune/atlas-autotune-matrix.json
 }
 
+# Inspect a Torch FX graph before Atlas lowering.  ROOFLINE_ARGS carries
+# optional hardware overrides or --output/--cycles flags from Make.
+roofline_fx() {
+    local module="${1:-}"
+    [ -n "$module" ] || die "usage: make roofline.fx MODULE=/path/to/model.py:Model"
+    shift
+    python tools/roofline.py fx --module "$module" "$@"
+}
+
+# Inspect an atlas-emit --program-json stream after lowering.  This is an
+# accounting report only; it never performs numerical output verification.
+roofline_program() {
+    local program="${1:-}"
+    [ -n "$program" ] || die "usage: make roofline.program PROGRAM=program.json"
+    shift
+    [ -f "$program" ] || die "program JSON not found: $program"
+    python tools/roofline.py program --input "$program" "$@"
+}
+
 # Build the server in folder $1 and link it where editors look.
 link_lsp() {
     cmake --build "$1" --target triton-atlas-lsp

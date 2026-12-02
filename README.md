@@ -65,6 +65,14 @@ Python spec defining `KERNEL` and `SIGNATURE`, then run `make demo.compile KERNE
 OUT=build/demo/your_kernel`. See [the demo guide](tools/demo/README.md) for the spec format, artifacts, supported subset,
 and model-backed autotuning requirements.
 
+### Roofline baselines
+
+The roofline work is intentionally split into two reports: a pre-lowering
+Torch FX arithmetic-intensity estimate, and a post-lowering emitted-stream
+FLOP-utilization report using one saturated MXU0 as the compute ceiling. See
+[docs/roofline.md](docs/roofline.md) for the assumptions and acceptance
+criteria.
+
 ## Developing the backend
 
 Needs Linux x86-64, git and [uv](https://docs.astral.sh/uv/).
@@ -104,6 +112,8 @@ triton-atlas/
 | Check numbers on npu_model | `make test.numerical` (opt-in; needs `make setup.atlas.full` and the npu_model settings in `env.sh`) |
 | Tune Triton candidates on npu_model | `make demo.autotune` (model-measure candidates and select the lowest-cycle valid program) |
 | Tune multiple kernel families on npu_model | `make demo.autotune.matrix` (BF16 elementwise and FP8/BF16 MLP candidate families) |
+| Estimate a Torch FX roofline | `make roofline.fx MODULE=/path/to/model.py:Model ROOFLINE_ARGS="--input-shape 1x3x224x224"` |
+| Measure emitted Atlas roofline utilization | `make roofline.program PROGRAM=program.json ROOFLINE_ARGS="--cycles 3342"` |
 | Run passes on one file | `triton-atlas-opt kernel.ttir --ttatlas-pipeline` (all of them) or `--<pass-name>` (one) |
 | Run pass 4 tiling, mask checks, and MXU tagging | `triton-atlas-opt input.mlir --ttatlas-legalize-shapes` |
 | Compile a kernel | `uv run python my_kernel.py` |

@@ -174,6 +174,16 @@ demo.compile: build.tools ## compile KERNEL_SPEC through Atlas and write its com
 demo.autotune.matrix: build.tools ## model-measure BF16 elementwise and FP8/BF16 MLP candidate families
 	scripts/build.sh autotune_matrix
 
+.PHONY: roofline.fx
+roofline.fx: build.plugin ## estimate FLOPs and operator traffic from a Torch FX graph
+	@test -n "$(MODULE)" || { echo "usage: make roofline.fx MODULE=/path/to/model.py:Model [ROOFLINE_ARGS=...]" >&2; exit 2; }
+	scripts/build.sh roofline_fx "$(MODULE)" $(ROOFLINE_ARGS)
+
+.PHONY: roofline.program
+roofline.program: build.plugin ## count emitted Atlas FLOPs/bytes and optional measured utilization
+	@test -n "$(PROGRAM)" || { echo "usage: make roofline.program PROGRAM=program.json [ROOFLINE_ARGS=...]" >&2; exit 2; }
+	scripts/build.sh roofline_program "$(PROGRAM)" $(ROOFLINE_ARGS)
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Format
 # ----------------------------------------------------------------------------------------------------------------------
