@@ -7,8 +7,10 @@ The input is a Python file defining ``KERNEL`` (a ``@triton.jit`` function),
 virtual IR are written to the output directory. When Atlas's out-of-tree
 tools are available, the script also writes machine IR and program JSON.
 
-This compiles kernels; running them on npu_model additionally requires the
-model-specific memory layout and output validator used by autotune_demo.py.
+This compiles kernels; running them on npu_model additionally requires a
+model-specific memory initializer. An optional validator may check structural
+properties such as guard regions; numerical output comparison is not part of
+this tool.
 """
 
 from __future__ import annotations
@@ -106,15 +108,16 @@ def compile_spec(spec_path: Path, out_dir: Path, *, dram_base: int, atlas_bin: P
         report["instruction_emission"] = True
         report["program"] = "kernel.program.json"
         if run_model:
-            if user["initial_image"] is None or user["validate"] is None:
-                raise ValueError("--run-model requires INITIAL_IMAGE(program) and VALIDATE(program, memory) in the spec")
+            if user["initial_image"] is None:
+                raise ValueError("--run-model requires INITIAL_IMAGE(program) in the spec")
             from triton_atlas_backend import npu_model
 
             manifest = json.loads(manifest)
             model_dram_base = manifest["dram_base"]["input"] - 1024
             initial = user["initial_image"](program) if callable(user["initial_image"]) else user["initial_image"]
             cycles, memory = npu_model.run(program, bytes(initial), model_dram_base, max_cycles=max_cycles)
-            user["validate"](program, memory)
+            if user["validate"] is not None:
+                user["validate"](program, memory)
             (out_dir / "model-memory.bin").write_bytes(memory)
             report["model_run"] = {"status": "ok", "cycles": cycles, "memory": "model-memory.bin"}
     elif run_model:

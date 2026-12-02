@@ -57,5 +57,5 @@ count. It writes the report to `build/autotune/atlas-autotune.json`. This
 requires the matching `npu_model` checkout and Python environment in
 `NPU_MODEL_ROOT` and `NPU_MODEL_PYTHON`, plus Atlas's full tools. To autotune a
 different computation, define `Candidate` entries and their host-memory
-initializer and output validator with `AtlasAutotuner`; see
+initializer and optional structural validator with `AtlasAutotuner`; see
 `tools/demo/atlas_autotune_demo.py` and `python/triton_atlas_backend/autotune.py`.
