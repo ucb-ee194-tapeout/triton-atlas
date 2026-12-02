@@ -204,8 +204,8 @@
     </header>
     <main>
       <section class="hero">
-        <div><div class="eyebrow">experiment / ATLAS-0001 / completed</div><h1>matmul_relu</h1><p class="lede">Static 32 × 32 FP8 matmul with ReLU. Three source candidates were compiled independently, executed with RTL numerics, and ranked only after output and memory-guard validation.</p><div class="chips"><span class="chip">compiler: Triton 3.9.0</span><span class="chip">model: 337e9f2</span><span class="chip">rtl: 0079c054</span><span class="chip">seed: 187</span></div></div>
-        <aside class="hero-card"><span class="hero-card-label">result / lowest valid cycle count</span><strong id="hero-candidate">baseline</strong><p id="hero-copy">Fastest candidate after exact output and guard checks.</p><div class="hero-rule"></div><div class="hero-stats"><div><b id="hero-cycles">3,342</b><span>cycles</span></div><div><b>1,024 / 1,024</b><span>BF16 outputs</span></div><div><b>0</b><span>guard writes</span></div></div></aside>
+        <div><div class="eyebrow">experiment / ATLAS-0001 / completed</div><h1>matmul_relu</h1><p class="lede">Static 32 × 32 FP8 matmul with ReLU. Three source candidates were compiled independently, executed on the cycle model, and ranked by measured runtime after memory-guard checks.</p><div class="chips"><span class="chip">compiler: Triton 3.9.0</span><span class="chip">model: 337e9f2</span><span class="chip">rtl: 0079c054</span><span class="chip">seed: 187</span></div></div>
+        <aside class="hero-card"><span class="hero-card-label">result / lowest valid cycle count</span><strong id="hero-candidate">baseline</strong><p id="hero-copy">Fastest candidate after clean model completion and guard checks.</p><div class="hero-rule"></div><div class="hero-stats"><div><b id="hero-cycles">3,342</b><span>cycles</span></div><div><b>3 / 3</b><span>model runs</span></div><div><b>0</b><span>guard writes</span></div></div></aside>
       </section>
       <section class="example" aria-label="Worked kernel and candidate measurements">
         <article class="code-card"><div class="card-head"><h2>source / baseline</h2><small>tools/demo/atlas_autotune_demo.py: baseline</small></div><div class="code-wrap"><pre class="lines" aria-hidden="true"><span>01</span><span>02</span><span>03</span><span>04</span><span>05</span><span>06</span><span>07</span><span>08</span><span>09</span><span>10</span><span>11</span></pre><pre class="code"><span class="kw">@triton.jit</span>
@@ -217,8 +217,8 @@
     acc = tl.dot(a, b, tl.full((32, 32), 0.0, tl.float32))
     acc = tl.maximum(acc, 0.0)
     tl.store(C + rows[:, None] * 32 + cols[None, :], acc)
-<span class="comment"># ordinary Triton source; Atlas owns the lowering</span></pre></div><div class="facts"><div class="fact"><span>input</span><b>FP8 × FP8</b></div><div class="fact"><span>accumulator</span><b>BF16 / MXU0</b></div><div class="fact"><span>output</span><b>FP32 host view</b></div><div class="fact"><span>verification</span><b>bit-exact + guards</b></div></div></article>
-        <aside class="tune-card"><div class="card-head"><h2>candidate measurements</h2><small id="tune-state">3 / 3 complete</small></div><div class="winner"><span>selected by objective: cycles</span><strong id="winner-name">baseline</strong><p id="winner-note">3,342 cycles · output and guards valid</p></div><div id="candidates"></div></aside>
+<span class="comment"># ordinary Triton source; Atlas owns the lowering</span></pre></div><div class="facts"><div class="fact"><span>input</span><b>FP8 × FP8</b></div><div class="fact"><span>accumulator</span><b>BF16 / MXU0</b></div><div class="fact"><span>output</span><b>FP32 host view</b></div><div class="fact"><span>validation</span><b>model + guards</b></div></div></article>
+        <aside class="tune-card"><div class="card-head"><h2>candidate measurements</h2><small id="tune-state">3 / 3 complete</small></div><div class="winner"><span>selected by objective: cycles</span><strong id="winner-name">baseline</strong><p id="winner-note">3,342 cycles · model and guards valid</p></div><div id="candidates"></div></aside>
       </section>
       <section class="lower">
         <aside class="panel"><div class="panel-head"><h2>pass trace</h2><p>Click a stage to inspect its contract and output.</p></div><div class="pipeline" id="pipeline"></div></aside>
@@ -242,7 +242,7 @@
       { title: 'P3 · compute → Linalg', contract: 'Linalg + TTIR boundary', subtitle: 'Tensor compute becomes structured operations.', explanation: 'This is where the pass-3 verifier matters: regions are built with valid terminators before the host MLIR verifier sees them.', facts: [['dot', 'linalg.matmul'], ['ReLU', 'linalg.max'], ['check', 'verified ✓']], code: '%dot = linalg.matmul\n  ins(%a, %b : tensor<32x32xf8>)\n  outs(%zero : tensor<32x32xf32>)\n%relu = linalg.max\n  ins(%dot, %zero : tensor<32x32xf32>)\n  outs(%empty : tensor<32x32xf32>)\n  linalg.yield %max' },
       { title: 'P5 + P4 · legalize', contract: 'tile-legal IR', subtitle: 'Dtypes and shapes are made Atlas-shaped.', explanation: 'The logical operation is packed into the hardware’s 32 × 32 tile and its FP8/BF16 boundary policy.', facts: [['tile', '32 × 32'], ['MXU', 'MXU0'], ['policy', 'fp8-bf16-v1']], code: '%A_tile = linalg.pack %A into 32x32\n%B_tile = linalg.pack %B into 32x32\n%dot = linalg.matmul %A_tile, %B_tile\n\n# K padding, if needed, is explicit and zero-filled' },
       { title: 'P6 + schedule', contract: 'scheduled virtual IR', subtitle: 'Heuristics place work against Atlas resources.', explanation: 'Virtual scheduling overlaps DMA with compute where legal, then inserts the waits and delays required by resource availability.', facts: [['DMA', 'queued + overlapped'], ['timing', 'npu-model rules'], ['result', 'ordered stream']], code: 'atlas.dma_load  slot 0\natlas.dma_load  slot 1\natlas.mxu_push  weight 0\natlas.mxu_matmul mxu0\natlas.vpu_max   tile 0\natlas.dma_store slot 2\n\n# delays and waits are inserted by the compiler' },
-      { title: 'P7 · emit + model', contract: 'measured program', subtitle: 'The winner is a real emitted program, not a heuristic estimate.', explanation: 'Each candidate is re-encoded, executed by the pinned model, checked for exact output and guards, then ranked by cycles.', facts: [['winner', 'baseline'], ['cycles', '3,342'], ['result', 'exact ✓']], code: 'program.schema       atlas.physical_program.v1\nselected_rtl         0079c054…\ntiming_provider      npu-model-rtl-match-v1\nword_count           51\n\nmodel: halted=true, runtime_errors=0' }
+      { title: 'P7 · emit + model', contract: 'measured program', subtitle: 'The winner is a real emitted program, not a heuristic estimate.', explanation: 'Each candidate is re-encoded, executed by the pinned model, checked for clean completion and guards, then ranked by cycles.', facts: [['winner', 'baseline'], ['cycles', '3,342'], ['result', 'clean ✓']], code: 'program.schema       atlas.physical_program.v1\nselected_rtl         0079c054…\ntiming_provider      npu-model-rtl-match-v1\nword_count           51\n\nmodel: halted=true, runtime_errors=0' }
     ];
     const $ = id => document.getElementById(id);
     const setRunState = value => { $('command').textContent = `$ ${value}`; };
@@ -257,7 +257,7 @@
       const candidate = candidates[index];
       $('hero-candidate').textContent = candidate.name;
       $('hero-cycles').textContent = candidate.cycles.toLocaleString();
-      $('hero-copy').textContent = candidate.winner ? 'The fastest valid emitted program for this input.' : 'A correct alternative; the model measured a longer schedule.';
+      $('hero-copy').textContent = candidate.winner ? 'The fastest successfully emitted program for this input.' : 'A compiled alternative; the model measured a longer schedule.';
       $('winner-name').textContent = candidate.name;
       $('winner-note').textContent = `${candidate.cycles.toLocaleString()} cycles · ${candidate.note}`;
     }
