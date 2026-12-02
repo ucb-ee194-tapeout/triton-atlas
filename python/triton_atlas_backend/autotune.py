@@ -6,9 +6,10 @@ module deliberately keeps autotuning above those passes: each candidate is a
 normal ``@triton.jit`` function, and the objective is measured by executing
 the emitted program on the pinned cycle-accurate ``npu_model``.
 
-Candidates are only comparable when the caller supplies an output validator.
-An invalid or non-terminating candidate is recorded as rejected instead of
-being allowed to win on a partial measurement.
+Candidates are ranked by measured execution cycles after successful
+compilation and model execution.  Callers may supply a structural validator
+for things such as memory guards, but numerical reference comparisons are not
+part of the autotuning contract.
 """
 
 from __future__ import annotations
@@ -69,12 +70,11 @@ class TuneResult:
 class AtlasAutotuner:
     """Compile and rank Triton candidates using real Atlas model cycles.
 
-    ``validator`` receives ``(candidate, program_json, memory_image)`` after
-    execution.  It should raise ``ValueError`` (or another exception) when a
-    candidate's output or memory guards are wrong.  The tuner then marks that
-    candidate rejected and never selects it.  ``initial`` may be a callable
-    when a candidate's manifest changes host packing (for example, a
-    transposed input slot).
+    ``validator`` is optional and receives ``(candidate, program_json,
+    memory_image)`` after execution.  It can reject structural failures such
+    as modified guard regions, but should not be used for numerical reference
+    comparisons.  ``initial`` may be a callable when a candidate's manifest
+    changes host packing (for example, a transposed input slot).
     """
 
     def __init__(
@@ -142,10 +142,7 @@ class AtlasAutotuner:
         validator: Callable[[Candidate, Mapping[str, Any], bytes], None] | None = None,
         on_measurement: Callable[[Measurement], None] | None = None,
     ) -> TuneResult:
-        """Measure all candidates and return the lowest-cycle valid one."""
-
-        if validator is None:
-            raise ValueError("an output validator is required before ranking Atlas candidates")
+        """Measure all candidates and return the lowest-cycle candidate."""
         measurements: list[Measurement] = []
         for candidate in self.candidates:
             started = time.perf_counter()

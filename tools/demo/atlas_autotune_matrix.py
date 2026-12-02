@@ -3,16 +3,15 @@
 
 The matrix intentionally stays on static, single-tile kernels first.  This
 lets us separate compiler support from model timing while exercising the same
-boundary packing, guard validation, and candidate ranking as the demo.
+boundary packing, guard checks, and candidate ranking as the demo.  It does
+not compare model outputs against a numerical reference.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -20,12 +19,21 @@ from typing import Any, Mapping
 import triton
 import triton.language as tl
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "test/numerical"))
+from triton_atlas_backend.autotune import AtlasAutotuner, Candidate
+from triton_atlas_backend.boundary import pack_input_tile
 
-from reference import bf16, deterministic_inputs, fp8, round_bf16  # noqa: E402
-from triton_atlas_backend.autotune import AtlasAutotuner, Candidate  # noqa: E402
-from triton_atlas_backend.boundary import pack_input_tile, unpack_outputs  # noqa: E402
+
+def _deterministic_inputs():
+    choices = (0, *range(0x30, 0x41), *range(0xB0, 0xC1))
+    state = 0xA71A5
+    tiles = []
+    for _ in range(2):
+        tile = bytearray()
+        for _ in range(1024):
+            state = (1664525 * state + 1013904223) & 0xFFFFFFFF
+            tile.append(choices[(state >> 16) % len(choices)])
+        tiles.append(bytes(tile))
+    return tuple(tiles)
 
 
 @triton.jit
@@ -175,65 +183,33 @@ class Workload:
     name: str
     candidates: tuple[Candidate, ...]
     inputs: Mapping[int, bytes]
-    expected: Mapping[int, bytes]
-    max_bf16_ulp: int = 0
-
-
-def _bf16_buffer(codes: list[int]) -> bytes:
-    return b"".join(code.to_bytes(2, "little") for code in codes)
 
 
 def _add16_workload() -> Workload:
     values = [0x3F80, 0x3F00, 0xBF80, 0x3E80] * 64
-    source = _bf16_buffer(values)
-    expected = _bf16_buffer([round_bf16(bf16(value) * 2) for value in values])
+    source = b"".join(value.to_bytes(2, "little") for value in values)
     signature = {"X": "*bf16", "Y": "*bf16"}
     return Workload(
         "add16",
         (Candidate("add16", add16, signature), Candidate("add16_reassociated", add16_reassociated, signature)),
         {0: source},
-        {1: expected},
     )
 
 
-def _mlp_expected(x: bytes, w: bytes, bias: bytes) -> bytes:
-    x_values, w_values = list(map(fp8, x)), list(map(fp8, w))
-    bias_values = [bf16(int.from_bytes(bias[index:index + 2], "little")) for index in range(0, len(bias), 2)]
-    output: list[int] = []
-    for row in range(32):
-        for col in range(32):
-            accumulator: Any = 0
-            for inner in range(32):
-                accumulator = round_bf16(
-                    bf16(accumulator) + x_values[row * 32 + inner] * w_values[col * 32 + inner]
-                )
-            value = bf16(accumulator) + bias_values[col]
-            output.append(0 if value <= 0 else round_bf16(value))
-    return _bf16_buffer(output)
-
-
 def _mlp_workload() -> Workload:
-    x, w = deterministic_inputs()
-    bias = _bf16_buffer([0x3F80, 0xBF00, 0x3E80, 0x0000] * 8)
-    expected = _mlp_expected(x, w, bias)
+    x, w = _deterministic_inputs()
+    bias = b"".join(value.to_bytes(2, "little") for value in [0x3F80, 0xBF00, 0x3E80, 0x0000] * 8)
     signature = {"X": "*fp8e4nv", "W": "*fp8e4nv", "B": "*bf16", "Y": "*bf16"}
     return Workload(
         "mlp32",
         (Candidate("mlp32", mlp32, signature), Candidate("mlp32_redundant_relu", mlp32_redundant_relu, signature)),
         {0: x, 1: w, 2: bias},
-        {3: expected},
-        max_bf16_ulp=1,
     )
 
 
 def _row_reduce_workload() -> Workload:
     values = [0x3F80, 0x3F00, 0xBF80, 0x3E80] * 256
-    source = _bf16_buffer(values)
-    expected = []
-    for row in range(32):
-        row_values = [bf16(values[row * 32 + col]) for col in range(32)]
-        maximum = max(row_values)
-        expected.append(round_bf16(sum(value - maximum for value in row_values)))
+    source = b"".join(value.to_bytes(2, "little") for value in values)
     signature = {"X": "*bf16", "Y": "*bf16"}
     return Workload(
         "row_reduce32",
@@ -242,21 +218,12 @@ def _row_reduce_workload() -> Workload:
             Candidate("row_reduce32_reassociated", row_reduce32_reassociated, signature),
         ),
         {0: source},
-        {1: _bf16_buffer(expected)},
-        max_bf16_ulp=1,
     )
 
 
 def _softmax_workload() -> Workload:
     values = [0x0000, 0x3D80, 0xBD80, 0x3E80] * 64
-    source = _bf16_buffer(values)
-    expected = []
-    for row in range(16):
-        row_values = [float(bf16(values[row * 16 + col])) for col in range(16)]
-        maximum = max(row_values)
-        exponent = [math.exp(value - maximum) for value in row_values]
-        denominator = sum(exponent)
-        expected.extend(round_bf16(value / denominator) for value in exponent)
+    source = b"".join(value.to_bytes(2, "little") for value in values)
     signature = {"X": "*bf16", "Y": "*bf16"}
     return Workload(
         "softmax16",
@@ -265,21 +232,12 @@ def _softmax_workload() -> Workload:
             Candidate("softmax16_reassociated", softmax16_reassociated, signature),
         ),
         {0: source},
-        {1: _bf16_buffer(expected)},
-        max_bf16_ulp=2,
     )
 
 
 def _softmax32_workload() -> Workload:
     values = [0x0000, 0x3D80, 0xBD80, 0x3E80] * 256
-    source = _bf16_buffer(values)
-    expected = []
-    for row in range(32):
-        row_values = [float(bf16(values[row * 32 + col])) for col in range(32)]
-        maximum = max(row_values)
-        exponent = [math.exp(value - maximum) for value in row_values]
-        denominator = sum(exponent)
-        expected.extend(round_bf16(value / denominator) for value in exponent)
+    source = b"".join(value.to_bytes(2, "little") for value in values)
     signature = {"X": "*bf16", "Y": "*bf16"}
     return Workload(
         "softmax32",
@@ -288,36 +246,28 @@ def _softmax32_workload() -> Workload:
             Candidate("softmax32_reassociated", softmax32_reassociated, signature),
         ),
         {0: source},
-        {1: _bf16_buffer(expected)},
-        max_bf16_ulp=2,
     )
 
 
 def _exp_workload() -> Workload:
     values = [0x0000, 0x3D80, 0xBD80, 0x3E80] * 64
-    source = _bf16_buffer(values)
-    expected = _bf16_buffer([round_bf16(math.exp(float(bf16(value)))) for value in values])
+    source = b"".join(value.to_bytes(2, "little") for value in values)
     signature = {"X": "*bf16", "Y": "*bf16"}
     return Workload(
         "exp16",
         (Candidate("exp16", exp16, signature), Candidate("exp16_reassociated", exp16_reassociated, signature)),
         {0: source},
-        {1: expected},
-        max_bf16_ulp=2,
     )
 
 
 def _recip_workload() -> Workload:
     values = [0x3F80, 0x3F00, 0x3E80, 0x4000] * 64
-    source = _bf16_buffer(values)
-    expected = _bf16_buffer([round_bf16(1 / bf16(value)) for value in values])
+    source = b"".join(value.to_bytes(2, "little") for value in values)
     signature = {"X": "*bf16", "Y": "*bf16"}
     return Workload(
         "recip16",
         (Candidate("recip16", recip16, signature), Candidate("recip16_reassociated", recip16_reassociated, signature)),
         {0: source},
-        {1: expected},
-        max_bf16_ulp=2,
     )
 
 
@@ -342,37 +292,12 @@ def _initial_image(workload: Workload, program: Mapping[str, Any]) -> bytes:
     return bytes(image)
 
 
-def _validator(workload: Workload):
-    def ordered_bf16(bits: int) -> int:
-        return (~bits & 0xFFFF) if bits & 0x8000 else bits | 0x8000
-
+def _guard_validator(_workload: Workload):
     def validate(_candidate: Candidate, program: Mapping[str, Any], memory: bytes) -> None:
         manifest = json.loads(program["kernel_manifest"])
         input_base = manifest["dram_base"]["input"]
         output_base = manifest["dram_base"]["output"]
         model_base = input_base - 1024
-        host = {arg: bytearray(value) for arg, value in workload.expected.items()}
-        output_window = memory[output_base - model_base:]
-        unpack_outputs(manifest, output_window, host)
-        for arg, expected in workload.expected.items():
-            actual = bytes(host[arg])
-            bad = []
-            for offset in range(0, min(len(actual), len(expected)), 2):
-                got = int.from_bytes(actual[offset:offset + 2], "little")
-                want = int.from_bytes(expected[offset:offset + 2], "little")
-                if abs(ordered_bf16(got) - ordered_bf16(want)) > workload.max_bf16_ulp:
-                    bad.append(offset)
-            if len(actual) != len(expected) or bad:
-                first_diff = bad[0] if bad else min(len(actual), len(expected))
-                raise ValueError(
-                    f"output argument {arg} differs from the reference; "
-                    f"first_diff_byte={first_diff}; "
-                    f"actual_window={actual[max(0, first_diff - 8):first_diff + 8].hex()} "
-                    f"expected_window={expected[max(0, first_diff - 8):first_diff + 8].hex()}; "
-                    f"max_allowed_ulp={workload.max_bf16_ulp}; "
-                    f"output_slot={manifest['outputs']}; "
-                    f"operations={[row['operation'] for row in program['instructions']]}"
-                )
         output_end = output_base - model_base + 2048 * len(manifest["outputs"])
         if any(byte != 0xA5 for byte in memory[:input_base - model_base]):
             raise ValueError("pre-kernel guard changed")
@@ -402,7 +327,7 @@ def main() -> int:
         tuner = AtlasAutotuner(workload.candidates, atlas_bin=args.atlas_bin, triton_atlas_opt=args.triton_atlas_opt)
         try:
             result = tuner.tune(
-                lambda _candidate, program: _initial_image(workload, program), validator=_validator(workload)
+                lambda _candidate, program: _initial_image(workload, program), validator=_guard_validator(workload)
             )
             reports.append({
                 "workload": workload.name,

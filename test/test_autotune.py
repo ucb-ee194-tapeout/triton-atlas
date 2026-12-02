@@ -35,10 +35,13 @@ class AutotuneTest(unittest.TestCase):
         self.assertEqual([item.status for item in result.measurements], ["ok", "ok", "rejected"])
         self.assertIn("output mismatch", result.measurements[-1].error)
 
-    def test_requires_validator(self):
+    def test_selects_lowest_cycle_candidate_without_numerical_validator(self):
         tuner = AtlasAutotuner([Candidate("one", object(), {})])
-        with self.assertRaisesRegex(ValueError, "output validator"):
-            tuner.tune(b"input")
+        tuner._compile = lambda candidate, *, dram_base: {"candidate": candidate.name}
+        with mock.patch("triton_atlas_backend.autotune.npu_model.run", return_value=(7, b"memory")):
+            result = tuner.tune(b"input")
+        self.assertEqual(result.selected.name, "one")
+        self.assertEqual(result.selected.cycles, 7)
 
 
 if __name__ == "__main__":

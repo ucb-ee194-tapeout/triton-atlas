@@ -3,14 +3,15 @@
 A Triton backend for Atlas, the NPU in the Penguin SoC. It compiles `@triton.jit` kernels to Atlas virtual IR, the
 input of [atlas-mlir](https://github.com/ucb-bar/atlas-mlir).
 
-**Status:** the pipeline runs all seven passes, but they are still empty placeholders: `atlas_virtual` returns TTIR
-unchanged, and launching a kernel stops at a stub.
+**Status:** Triton kernels run through Atlas validation, normalization, compute conversion, dtype and shape
+legalization, slot assignment, and virtual emission. The backend emits Atlas virtual IR and has a model-backed autotuning
+demo. Direct Triton launch is not implemented; cycle measurements use the pinned `npu_model` through the demo tools.
 
 ```text
 @triton.jit kernel
   → ttir           Triton's passes (compiler.py, make_ttir)
   → atlas_virtual  our passes (the plugin library)
-  → atlas-mlir     verify, schedule, emit (not wired in yet)
+  → atlas-mlir     machine lowering and instruction emission (used by the model-backed demo)
 ```
 
 It is a plugin for the stock Triton 3.9.0 wheel; Triton isn't patched or rebuilt.
@@ -55,8 +56,14 @@ To dump each stage: `TRITON_KERNEL_DUMP=1 TRITON_DUMP_DIR=$PWD/dump TRITON_ALWAY
 implementations of the same 32x32 FP8 matmul + ReLU. Each candidate runs
 through Atlas's tiling, scheduling, delay insertion, slot assignment,
 spilling, and emission passes, then executes on the pinned cycle-accurate
-`npu_model`. Candidates are rejected if their BF16 output or memory guards
-differ, so only correct programs are ranked.
+`npu_model`. Candidates are ranked by measured cycles after compilation,
+clean model completion, and memory-guard checks; numerical reference checks
+are intentionally outside this autotuning path.
+
+To compile your own `@triton.jit` kernel through the same Atlas virtual passes and save its compiler output, create a
+Python spec defining `KERNEL` and `SIGNATURE`, then run `make demo.compile KERNEL_SPEC=your_kernel.py
+OUT=build/demo/your_kernel`. See [the demo guide](tools/demo/README.md) for the spec format, artifacts, supported subset,
+and model-backed autotuning requirements.
 
 ## Developing the backend
 

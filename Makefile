@@ -164,6 +164,12 @@ test.numerical: build.tools ## run matmul_relu on npu_model and compare every ou
 demo.autotune: build.tools ## compile and model-measure equivalent Triton candidates, then select the fastest
 	scripts/build.sh autotune_demo
 
+.PHONY: demo.compile
+demo.compile: build.tools ## compile KERNEL_SPEC through Atlas and write its compiler artifacts to OUT
+	@test -n "$(KERNEL_SPEC)" || { echo "usage: make demo.compile KERNEL_SPEC=<python-file> OUT=<new-output-dir>" >&2; exit 2; }
+	@test -n "$(OUT)" || { echo "usage: make demo.compile KERNEL_SPEC=<python-file> OUT=<new-output-dir>" >&2; exit 2; }
+	scripts/build.sh compile_kernel "$(KERNEL_SPEC)" "$(OUT)" $(DEMO_ARGS)
+
 .PHONY: demo.autotune.matrix
 demo.autotune.matrix: build.tools ## model-measure BF16 elementwise and FP8/BF16 MLP candidate families
 	scripts/build.sh autotune_matrix

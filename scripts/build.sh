@@ -103,6 +103,31 @@ autotune_demo() {
         python tools/demo/atlas_autotune_demo.py --report build/autotune/atlas-autotune.json
 }
 
+# Compile one user's ordinary Triton function through the frontend and every Atlas virtual pass. The result directory
+# contains Triton assembly stages and final Atlas virtual IR, plus machine IR/program JSON when Atlas tools are built.
+compile_kernel() {
+    local spec="${1:-}" out="${2:-}"
+    [ -n "$spec" ] && [ -n "$out" ] || die "usage: make demo.compile KERNEL_SPEC=<python-file> OUT=<new-output-dir>"
+    shift 2
+    [ -f "$spec" ] || die "kernel spec not found: $spec"
+    local arg problem
+    for arg in "$@"; do
+        if [ "$arg" = "--run-model" ]; then
+            problem="$(npu_model_check)" || die "$problem"
+            [ -x build/bin/atlas-opt ] && [ -x build/bin/atlas-emit ] ||
+                die "no atlas-opt or atlas-emit; run make setup.atlas.full"
+            ATLAS_MODEL_ROOT="${ATLAS_MODEL_ROOT:-$NPU_MODEL_ROOT}"
+            ATLAS_MODEL_PYTHON="${ATLAS_MODEL_PYTHON:-$NPU_MODEL_PYTHON}"
+            ATLAS_MLIR_ROOT="${ATLAS_MLIR_ROOT:-$PWD/third_party/atlas-mlir}"
+            ATLAS_OOT_BIN_DIR="${ATLAS_OOT_BIN_DIR:-$PWD/build/bin}"
+            TRITON_ATLAS_OPT="${TRITON_ATLAS_OPT:-$PWD/build/bin/triton-atlas-opt}"
+            export ATLAS_MODEL_ROOT ATLAS_MODEL_PYTHON ATLAS_MLIR_ROOT ATLAS_OOT_BIN_DIR TRITON_ATLAS_OPT
+            break
+        fi
+    done
+    python tools/demo/compile_triton_kernel.py "$spec" --out "$out" "$@"
+}
+
 # Exercise autotuning on non-matmul-only kernels: a BF16 elementwise tile and
 # an FP8-to-BF16 MLP tile.  The same emitted-program and npu_model checks are
 # used by the single-kernel demo.
