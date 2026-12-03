@@ -12,6 +12,8 @@
 #include "triton/Dialect/Triton/IR/Dialect.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
+#include <cstdlib>
+
 namespace mlir::triton {
 
 #define GEN_PASS_DEF_LEGALIZEDTYPES
@@ -104,7 +106,11 @@ bool hasAtlasTypes(Operation *op, const TypeConverter &converter) {
   // valid linalg.yield is not recognized by that helper. Region contents are
   // still visited by the conversion driver and handled by RetypeOp; only the
   // operation's own operand/result types participate in this legality query.
-  return true;
+  if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+    return true;
+  return llvm::all_of(op->getRegions(), [&](Region &region) {
+    return converter.isLegal(&region);
+  });
 }
 
 // Any op with f32 types: rebuilt with converted result types and the
@@ -215,7 +221,12 @@ void eraseIdentityGenerics(ModuleOp module) {
   // the wheel's MLIR trait table.  The plugin's linalg.yield is structurally
   // valid but has a distinct TypeID in that runtime, so defer this cleanup to
   // the later Atlas lowering instead of crashing in Block::getTerminator().
-  (void)module;
+  if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+    return;
+  RewritePatternSet patterns(module.getContext());
+  linalg::GenericOp::getCanonicalizationPatterns(patterns,
+                                                  module.getContext());
+  (void)applyPatternsGreedily(module, std::move(patterns));
 }
 
 // This pass retypes FP8 and BF16 sources only: converting an f32 kernel

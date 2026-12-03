@@ -504,6 +504,9 @@ struct Emitter {
           cell = addCell(pending(slot));
       } else {
         auto source = tiles.find(op.getSource());
+        if (source == tiles.end() && !std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+          return reject(op, "a pack of anything but a tt.load (pass 4 folds "
+                           "packs of empty or constant tensors)");
         if (source == tiles.end())
           return reject(op, "a pack source has no tiles");
         if (source->second.cells.size() != result.cells.size())

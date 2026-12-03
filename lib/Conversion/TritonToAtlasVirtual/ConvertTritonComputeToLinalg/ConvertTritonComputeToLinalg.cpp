@@ -597,7 +597,10 @@ void eraseDeadLeftovers(ModuleOp module) {
   // invalid empty generic before pass 4 can run.  Later canonicalization and
   // slot assignment already remove dead values, so keep the structured
   // regions intact at this boundary.
-  (void)module;
+  if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+    return;
+  IRRewriter rewriter(module.getContext());
+  (void)runRegionDCE(rewriter, module->getRegions());
 }
 
 // Rejects, before the conversion, the float compute this pass has no linalg

@@ -32,6 +32,8 @@ constexpr int64_t kTile = ttatlas::target::kTileSize;
 // propagation differences between Atlas's VPU and npu_model.
 constexpr uint16_t kClampHigh = 0x7F80;
 constexpr uint16_t kClampLow = 0xFF80;
+constexpr uint16_t kLegacyClampHigh = 0x7FFF;
+constexpr uint16_t kLegacyClampLow = 0xFFFF;
 constexpr uint16_t kNegInf = 0xFF80;
 constexpr uint16_t kPosInf = 0x7F80;
 
@@ -171,11 +173,17 @@ void clampReaderOperand(IRRewriter &rewriter, linalg::LinalgOp reader,
                       : kind == ReaderKind::min ? kPosInf
                                                 : 0;
   SmallVector<Value> inputs{x};
+  uint16_t clampHigh = std::getenv("TTATLAS_PLUGIN_RUNTIME")
+                           ? kClampHigh
+                           : kLegacyClampHigh;
+  uint16_t clampLow = std::getenv("TTATLAS_PLUGIN_RUNTIME")
+                          ? kClampLow
+                          : kLegacyClampLow;
   if (hasMin)
-    inputs.push_back(blockConstant(rewriter, loc, pack, kClampHigh,
+    inputs.push_back(blockConstant(rewriter, loc, pack, clampHigh,
                                    kind == ReaderKind::sum ? 0 : identity));
   if (hasMax)
-    inputs.push_back(blockConstant(rewriter, loc, pack, kClampLow,
+    inputs.push_back(blockConstant(rewriter, loc, pack, clampLow,
                                    kind == ReaderKind::sum ? 0 : identity));
   Value empty = tensor::EmptyOp::create(rewriter, loc, type.getShape(),
                                         type.getElementType());
