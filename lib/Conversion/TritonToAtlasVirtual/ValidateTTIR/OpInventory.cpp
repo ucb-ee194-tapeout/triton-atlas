@@ -45,13 +45,14 @@ struct Rejection {
 void addLegal(ConversionTarget &target) {
   target.addLegalOp<ModuleOp, ReturnOp, MakeRangeOp, SplatOp, BroadcastOp,
                     ExpandDimsOp, AddPtrOp, ReduceReturnOp, GetNumProgramsOp>();
-  // unverified: math.exp and math.exp2 go to Atlas's exp table, whose
-  // accuracy hasn't been checked on hardware.
+  // unverified: the math ops go to Atlas's VPU tables, whose accuracy hasn't
+  // been checked on hardware.
   target.addLegalOp<arith::ConstantOp, arith::AddFOp, arith::SubFOp,
                     arith::MulFOp, arith::DivFOp, arith::MaxNumFOp,
                     arith::MinNumFOp, arith::MaximumFOp, arith::MinimumFOp,
                     arith::AddIOp, arith::SubIOp, arith::MulIOp, math::ExpOp,
-                    math::Exp2Op, scf::YieldOp>();
+                    math::Exp2Op, math::SqrtOp, math::RsqrtOp, math::TanhOp,
+                    scf::YieldOp>();
   // Pass 2 rewrites these: tt.clampf as a max then a min, arith.negf as a
   // multiply by -1.
   target.addLegalOp<ClampFOp, arith::NegFOp>();
@@ -82,9 +83,10 @@ void addNoLoweringYet(Rejection r) {
   r.reject<UnsplatOp>("scalar data has no Atlas path in virtual IR");
   r.reject<ExternElementwiseOp>(
       "external library functions have no Atlas pattern");
-  r.reject<PreciseSqrtOp, math::SqrtOp, math::RsqrtOp>(
-      "Atlas's square root table has no pattern (rsqrt later as 1 / sqrt)");
-  r.reject<math::TanhOp, math::SinOp, math::CosOp, math::Log2Op, math::LogOp>(
+  r.reject<PreciseSqrtOp>("only math.sqrt is accepted, through Atlas's square "
+                          "root table; a correctly rounded root has no "
+                          "pattern");
+  r.reject<math::SinOp, math::CosOp, math::Log2Op, math::LogOp>(
       "Atlas's table for this function is untested on hardware");
   r.reject<scf::WhileOp, scf::ConditionOp, scf::IfOp, scf::IndexSwitchOp,
            scf::ExecuteRegionOp, cf::BranchOp, cf::CondBranchOp, cf::SwitchOp>(

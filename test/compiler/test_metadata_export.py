@@ -164,11 +164,11 @@ class MetadataExportTest(unittest.TestCase):
 
     def test_refusal_raises_with_op_and_location(self):
         context, module = self.parse(
-            COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.sqrt %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
+            COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.sin %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
         module.context = context
         with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
             compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions())
-        self.assertEqual(caught.exception.op, "math.sqrt")
+        self.assertEqual(caught.exception.op, "math.sin")
         self.assertTrue(caught.exception.reason.startswith("no lowering yet"), caught.exception.refusals)
         self.assertTrue(caught.exception.loc)
         self.assertIsNone(caught.exception.rule)

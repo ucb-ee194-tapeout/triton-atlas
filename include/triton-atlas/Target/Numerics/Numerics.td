@@ -232,12 +232,12 @@ def Site_tt_load_masked : Site<"tt.load:masked", "tt.load", 1>;
 def Site_tt_store_f32 : Site<"tt.store:f32", "tt.store", 1>;
 def Site_arith_constant_f32 : Site<"arith.constant:f32", "arith.constant", 1>;
 def Site_scf_for : Site<"scf.for", "scf.for", 1>;
-def Site_math_sqrt_bf16 : Site<"math.sqrt:bf16", "math.sqrt", 0>;
-def Site_math_sqrt_f32 : Site<"math.sqrt:f32", "math.sqrt", 0>;
-def Site_math_rsqrt_bf16 : Site<"math.rsqrt:bf16", "math.rsqrt", 0>;
-def Site_math_rsqrt_f32 : Site<"math.rsqrt:f32", "math.rsqrt", 0>;
-def Site_math_tanh_bf16 : Site<"math.tanh:bf16", "math.tanh", 0>;
-def Site_math_tanh_f32 : Site<"math.tanh:f32", "math.tanh", 0>;
+def Site_math_sqrt_bf16 : Site<"math.sqrt:bf16", "math.sqrt", 1>;
+def Site_math_sqrt_f32 : Site<"math.sqrt:f32", "math.sqrt", 1>;
+def Site_math_rsqrt_bf16 : Site<"math.rsqrt:bf16", "math.rsqrt", 1>;
+def Site_math_rsqrt_f32 : Site<"math.rsqrt:f32", "math.rsqrt", 1>;
+def Site_math_tanh_bf16 : Site<"math.tanh:bf16", "math.tanh", 1>;
+def Site_math_tanh_f32 : Site<"math.tanh:f32", "math.tanh", 1>;
 def Site_arith_negf_bf16 : Site<"arith.negf:bf16", "arith.negf", 1>;
 def Site_arith_negf_f32 : Site<"arith.negf:f32", "arith.negf", 1>;
 def Site_tt_clampf_bf16 : Site<"tt.clampf:bf16", "tt.clampf", 1>;
@@ -454,9 +454,10 @@ def R_atlas_mlir_arith_divf_bf16_result : Rule {  // atlas-mlir/arith.divf:bf16.
   let Subject = Site_arith_divf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
+  let Status = "implemented";
   let Meaning = [{a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide.}];
   let Lowering = [{VPU rcp, then VPU mul.}];
-  let Domain = [{positive normal denominators in one of the declared reciprocal ranges: [1, 32], [1, 65536] or [2^-63, 2^63].}];
+  let Domain = [{a numerator that is a signed zero or a normal magnitude in [2^-63, 2^63], and a positive normal denominator in one of the declared reciprocal ranges: [1, 32], [1, 65536] or [2^-63, 2^63]. The compiler checks constants against the widest range only, not the narrower two. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
   let See = ["torch/arith.mulf:bf16.result"];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_atlas_mlir_arith_divf_bf16_result_by_atlas_mlir];
 }
@@ -465,9 +466,10 @@ def R_atlas_mlir_math_rsqrt_bf16_result : Rule {  // atlas-mlir/math.rsqrt:bf16.
   let Subject = Site_math_rsqrt_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
+  let Status = "implemented";
   let Meaning = [{rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt.}];
   let Lowering = [{VPU sqrt, then VPU rcp.}];
-  let Domain = [{positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of atlas-mlir/math.sqrt:bf16.result.}];
+  let Domain = [{positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of atlas-mlir/math.sqrt:bf16.result. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
   let See = ["atlas-mlir/math.sqrt:bf16.result", "atlas-mlir/arith.divf:bf16.result"];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_atlas_mlir_math_rsqrt_bf16_result_by_atlas_mlir];
 }
@@ -476,9 +478,10 @@ def R_atlas_mlir_math_exp_bf16_result : Rule {  // atlas-mlir/math.exp:bf16.resu
   let Subject = Site_math_exp_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
-  let Meaning = [{exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. Inputs outside it are refused, not clamped.}];
-  let Lowering = [{VPU exp, with inputs outside the domain refused.}];
-  let Domain = [{normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane).}];
+  let Status = "implemented";
+  let Meaning = [{exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped.}];
+  let Lowering = [{one VPU exp; a constant outside the domain is refused at compile time.}];
+  let Domain = [{normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
   let DiffersFromTorch = [{on the domain, 274 of the 33,860 codes differ from torch's BF16 exp by 1 ulp, none by more (derived/math.exp:bf16.result#torch).}];
   let Note = [{atlas-mlir also declares two narrower variants, which triton-atlas does not use: a standalone source exp on |x| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200), and a non-positive lane on [-128, 0] or -inf.}];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_atlas_mlir_math_exp_bf16_result_by_atlas_mlir, S_derived_math_exp_bf16_result_by_torch];
@@ -488,9 +491,10 @@ def R_atlas_mlir_math_tanh_bf16_result : Rule {  // atlas-mlir/math.tanh:bf16.re
   let Subject = Site_math_tanh_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
+  let Status = "implemented";
   let Meaning = [{tanh is the hardware tanh table (Q16 truncation, 32-entry interpolation, exactly 1 at |x| >= 4, BF16 rounding to nearest even), not torch's tanh rounded once. Only a BF16 tanh is admitted; a source f32 tanh is not admitted automatically.}];
   let Lowering = [{VPU tanh.}];
-  let Domain = [{every finite BF16 code; infinities and NaN are refused.}];
+  let Domain = [{every finite BF16 code. An infinity or NaN constant is refused at compile time (triton-atlas/float.nan); a value that arrives as data is not checked.}];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_atlas_mlir_math_tanh_bf16_result_by_atlas_mlir, S_atlas_mlir_math_tanh_bf16_result_by_hw];
 }
 
@@ -573,9 +577,10 @@ def R_atlas_mlir_math_sqrt_bf16_result : Rule {  // atlas-mlir/math.sqrt:bf16.re
   let Subject = Site_math_sqrt_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
+  let Status = "implemented";
   let Meaning = [{sqrt is the hardware table, a declared approximation of torch's correctly rounded square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also admits a standalone sqrt on the same domain.}];
   let Lowering = [{VPU sqrt.}];
-  let Domain = [{positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00).}];
+  let Domain = [{positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
   let See = ["atlas-mlir/math.rsqrt:bf16.result"];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_atlas_mlir_math_sqrt_bf16_result_by_atlas_mlir];
 }
@@ -1128,6 +1133,7 @@ def R_hw_math_exp2_bf16_result : Rule {  // hw/math.exp2:bf16.result
   let Subject = Site_math_exp2_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{exp2(x) is one VPU exp2 table lookup.}];
   let Lowering = [{one VPU exp2.}];
   let Domain = [{integer-valued inputs in [-133, 88], where the table gives exactly 2^x.}];
@@ -1140,6 +1146,7 @@ def R_triton_atlas_arith_divf_bf16_result : Rule {  // triton-atlas/arith.divf:b
   let Subject = Site_arith_divf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Replaces = ["hw/arith.divf:bf16.result"];
   let Meaning = [{a / b is a * rcp(b), the VPU reciprocal table followed by one VPU mul.}];
   let Lowering = [{one VPU rcp, then one VPU mul.}];
@@ -1153,6 +1160,7 @@ def R_hw_math_sqrt_bf16_result : Rule {  // hw/math.sqrt:bf16.result
   let Subject = Site_math_sqrt_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{sqrt(x) is one VPU sqrt table lookup over the full input range.}];
   let Lowering = [{one VPU sqrt.}];
   let Domain = [{every BF16 code.}];
@@ -1164,6 +1172,7 @@ def R_triton_atlas_math_rsqrt_bf16_result : Rule {  // triton-atlas/math.rsqrt:b
   let Subject = Site_math_rsqrt_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Replaces = ["hw/math.rsqrt:bf16.result"];
   let Meaning = [{rsqrt(x) is rcp(sqrt(x)), the VPU sqrt table followed by the reciprocal table.}];
   let Lowering = [{one VPU sqrt, then one VPU rcp.}];
@@ -1178,6 +1187,7 @@ def R_hw_math_tanh_bf16_result : Rule {  // hw/math.tanh:bf16.result
   let Subject = Site_math_tanh_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{tanh(x) is one VPU tanh table lookup.}];
   let Lowering = [{one VPU tanh.}];
   let Domain = [{every BF16 code.}];

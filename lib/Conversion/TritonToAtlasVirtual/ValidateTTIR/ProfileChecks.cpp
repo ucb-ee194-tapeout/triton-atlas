@@ -3,6 +3,8 @@
 // checks also answer "is this op legal?", which has no profile to ask.
 #include "ValidateTTIR.h"
 
+#include <cmath>
+
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/Matchers.h"
@@ -61,6 +63,68 @@ arith::ConstantOp constantBehind(Value value) {
   }
   return nullptr;
 }
+
+// A constant input that a table rule's Domain excludes. A value that arrives
+// as data is not checked here; the rule states its domain.
+struct TableDomain {
+  StringRef rule;
+  unsigned operand;
+  bool (*holds)(const APFloat &);
+  StringRef text;
+};
+
+double toDouble(const APFloat &number) {
+  APFloat copy = number;
+  bool lost;
+  copy.convert(APFloat::IEEEdouble(), APFloat::rmNearestTiesToEven, &lost);
+  return copy.convertToDouble();
+}
+
+// Positive normal in [2^-63, 2^63]: the domain of atlas-mlir's reciprocal
+// (as the denominator of a divide), square root and reciprocal square root.
+bool positiveInPow2Range(const APFloat &x) {
+  double value = toDouble(x);
+  return value >= 0x1p-63 && value <= 0x1p63;
+}
+
+// A divide's numerator: a signed zero, or a normal magnitude in [2^-63, 2^63]
+// (atlas-mlir pointwise_math.py:34-45 and pointwise.py:39-58 at 65c8d22c).
+bool divideNumerator(const APFloat &x) {
+  double value = std::abs(toDouble(x));
+  return x.isZero() || (x.isFinite() && value >= 0x1p-63 && value <= 0x1p63);
+}
+
+// Normal in [-80, 80], or a signed zero (atlas-mlir's general exp lane).
+bool inExpRange(const APFloat &x) {
+  return x.isZero() ||
+         (x.isFinite() && !x.isDenormal() && std::abs(toDouble(x)) <= 80);
+}
+
+// Integer in [-133, 88], where the exp2 table is exact (hw/math.exp2).
+bool integerInExp2Range(const APFloat &x) {
+  double value = toDouble(x);
+  return x.isFinite() && value == std::floor(value) && value >= -133 &&
+         value <= 88;
+}
+
+constexpr TableDomain kTableDomains[] = {
+    // The denominator's declared ranges [1, 32] and [1, 65536] are not checked
+    // separately: both lie inside the widest, [2^-63, 2^63].
+    {"atlas-mlir/arith.divf:bf16.result", 0, divideNumerator,
+     "a numerator constant that is not a zero or a normal value with "
+     "magnitude in [2^-63, 2^63]"},
+    {"atlas-mlir/arith.divf:bf16.result", 1, positiveInPow2Range,
+     "a denominator constant that is not a positive normal value in "
+     "[2^-63, 2^63]"},
+    {"atlas-mlir/math.sqrt:bf16.result", 0, positiveInPow2Range,
+     "a constant that is not a positive normal value in [2^-63, 2^63]"},
+    {"atlas-mlir/math.rsqrt:bf16.result", 0, positiveInPow2Range,
+     "a constant that is not a positive normal value in [2^-63, 2^63]"},
+    {"atlas-mlir/math.exp:bf16.result", 0, inExpRange,
+     "a constant outside [-80, 80] (or a subnormal)"},
+    {"hw/math.exp2:bf16.result", 0, integerInExp2Range,
+     "a constant that is not an integer in [-133, 88]"},
+};
 
 } // namespace
 
@@ -182,6 +246,17 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
              rule);
         return failure();
       }
+    }
+  }
+  for (const TableDomain &domain : kTableDomains) {
+    if (rule != domain.rule)
+      continue;
+    arith::ConstantOp constant = constantBehind(op->getOperand(domain.operand));
+    if (constant && anyFloat(constant.getValue(), [&](const APFloat &x) {
+          return !domain.holds(x);
+        })) {
+      emit(Twine(domain.text) + "; the rule's domain excludes it", rule);
+      return failure();
     }
   }
   return success();

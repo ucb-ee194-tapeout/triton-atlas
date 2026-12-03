@@ -143,6 +143,47 @@ module {
 
 // -----
 
+// The table functions under isa: one VPU table lookup each, except divide (reciprocal then multiply) and rsqrt (square
+// root then reciprocal), which are the repo's own rules. exp2 is never clamped.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "hw/math.exp2:bf16.result"
+// CHECK-SAME: id = "hw/math.sqrt:bf16.result"
+// CHECK-SAME: id = "hw/math.tanh:bf16.result"
+// CHECK-SAME: id = "triton-atlas/arith.divf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/math.rsqrt:bf16.result"
+module {
+  tt.func @tables_isa(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+    %e = math.exp2 %a : tensor<32x32xbf16>
+    %s = math.sqrt %a : tensor<32x32xbf16>
+    %t = math.tanh %a : tensor<32x32xbf16>
+    %d = arith.divf %a, %b : tensor<32x32xbf16>
+    %r = math.rsqrt %a : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// The same under torch: atlas-mlir's declared approximations. exp2 has no torch rule (reject-math.mlir).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "atlas-mlir/arith.divf:bf16.result"
+// CHECK-SAME: id = "atlas-mlir/math.exp:bf16.result"
+// CHECK-SAME: id = "atlas-mlir/math.rsqrt:bf16.result"
+// CHECK-SAME: id = "atlas-mlir/math.sqrt:bf16.result"
+// CHECK-SAME: id = "atlas-mlir/math.tanh:bf16.result"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @tables_torch(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+    %e = math.exp %a : tensor<32x32xbf16>
+    %s = math.sqrt %a : tensor<32x32xbf16>
+    %t = math.tanh %a : tensor<32x32xbf16>
+    %d = arith.divf %a, %b : tensor<32x32xbf16>
+    %r = math.rsqrt %a : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
 // Under torch the max and min are torch's rules. A max with a +0 constant (the ReLU) is inside their domain.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "torch/arith.maximumf:bf16.result"

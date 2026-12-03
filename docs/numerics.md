@@ -109,18 +109,18 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/arith.divf:bf16.result`](#atlas-mlirarithdivfbf16result) | torch | planned |  |
-| [`triton-atlas/arith.divf:bf16.result`](#triton-atlasarithdivfbf16result) | isa | planned | hw/arith.divf:bf16.result |
+| [`atlas-mlir/arith.divf:bf16.result`](#atlas-mlirarithdivfbf16result) | torch | implemented |  |
+| [`triton-atlas/arith.divf:bf16.result`](#triton-atlasarithdivfbf16result) | isa | implemented | hw/arith.divf:bf16.result |
 
 #### `atlas-mlir/arith.divf:bf16.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide. |
 | Lowering | VPU rcp, then VPU mul. |
-| Domain | positive normal denominators in one of the declared reciprocal ranges: [1, 32], [1, 65536] or [2^-63, 2^63]. |
+| Domain | a numerator that is a signed zero or a normal magnitude in [2^-63, 2^63], and a positive normal denominator in one of the declared reciprocal ranges: [1, 32], [1, 65536] or [2^-63, 2^63]. The compiler checks constants against the widest range only, not the narrower two. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`atlas-mlir/arith.divf:bf16.result#atlas-mlir`](#source-atlas-mlirarithdivfbf16resultatlas-mlir) (atlas-mlir)
 
@@ -128,7 +128,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | a / b is a * rcp(b), the VPU reciprocal table followed by one VPU mul. |
 | Lowering | one VPU rcp, then one VPU mul. |
@@ -506,14 +506,14 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`hw/math.exp2:bf16.result`](#hwmathexp2bf16result) | isa | planned |  |
+| [`hw/math.exp2:bf16.result`](#hwmathexp2bf16result) | isa | implemented |  |
 | [`triton-atlas/math.exp2:bf16.support`](#triton-atlasmathexp2bf16support) | torch | refused |  |
 
 #### `hw/math.exp2:bf16.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | exp2(x) is one VPU exp2 table lookup. |
 | Lowering | one VPU exp2. |
@@ -538,7 +538,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.exp:bf16.result`](#atlas-mlirmathexpbf16result) | torch | planned |  |
+| [`atlas-mlir/math.exp:bf16.result`](#atlas-mlirmathexpbf16result) | torch | implemented |  |
 | [`hw/math.exp:bf16.result@exp_clamp=false`](#hwmathexpbf16resultexp_clampfalse) | isa | implemented |  |
 | [`triton-atlas/math.exp:bf16.result@exp_clamp=true`](#triton-atlasmathexpbf16resultexp_clamptrue) | isa | implemented |  |
 
@@ -546,11 +546,11 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
-| Meaning | exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. Inputs outside it are refused, not clamped. |
-| Lowering | VPU exp, with inputs outside the domain refused. |
-| Domain | normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane). |
+| Meaning | exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped. |
+| Lowering | one VPU exp; a constant outside the domain is refused at compile time. |
+| Domain | normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
 | Differs from torch | on the domain, 274 of the 33,860 codes differ from torch's BF16 exp by 1 ulp, none by more (derived/math.exp:bf16.result#torch). |
 | Note | atlas-mlir also declares two narrower variants, which triton-atlas does not use: a standalone source exp on \|x\| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200), and a non-positive lane on [-128, 0] or -inf. |
 
@@ -623,18 +623,18 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.rsqrt:bf16.result`](#atlas-mlirmathrsqrtbf16result) | torch | planned |  |
-| [`triton-atlas/math.rsqrt:bf16.result`](#triton-atlasmathrsqrtbf16result) | isa | planned | hw/math.rsqrt:bf16.result |
+| [`atlas-mlir/math.rsqrt:bf16.result`](#atlas-mlirmathrsqrtbf16result) | torch | implemented |  |
+| [`triton-atlas/math.rsqrt:bf16.result`](#triton-atlasmathrsqrtbf16result) | isa | implemented | hw/math.rsqrt:bf16.result |
 
 #### `atlas-mlir/math.rsqrt:bf16.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt. |
 | Lowering | VPU sqrt, then VPU rcp. |
-| Domain | positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of atlas-mlir/math.sqrt:bf16.result. |
+| Domain | positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of atlas-mlir/math.sqrt:bf16.result. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`atlas-mlir/math.rsqrt:bf16.result#atlas-mlir`](#source-atlas-mlirmathrsqrtbf16resultatlas-mlir) (atlas-mlir)
 
@@ -642,7 +642,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | rsqrt(x) is rcp(sqrt(x)), the VPU sqrt table followed by the reciprocal table. |
 | Lowering | one VPU sqrt, then one VPU rcp. |
@@ -675,18 +675,18 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.sqrt:bf16.result`](#atlas-mlirmathsqrtbf16result) | torch | planned |  |
-| [`hw/math.sqrt:bf16.result`](#hwmathsqrtbf16result) | isa | planned |  |
+| [`atlas-mlir/math.sqrt:bf16.result`](#atlas-mlirmathsqrtbf16result) | torch | implemented |  |
+| [`hw/math.sqrt:bf16.result`](#hwmathsqrtbf16result) | isa | implemented |  |
 
 #### `atlas-mlir/math.sqrt:bf16.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | sqrt is the hardware table, a declared approximation of torch's correctly rounded square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also admits a standalone sqrt on the same domain. |
 | Lowering | VPU sqrt. |
-| Domain | positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00). |
+| Domain | positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`atlas-mlir/math.sqrt:bf16.result#atlas-mlir`](#source-atlas-mlirmathsqrtbf16resultatlas-mlir) (atlas-mlir)
 
@@ -694,7 +694,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | sqrt(x) is one VPU sqrt table lookup over the full input range. |
 | Lowering | one VPU sqrt. |
@@ -707,18 +707,18 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.tanh:bf16.result`](#atlas-mlirmathtanhbf16result) | torch | planned |  |
-| [`hw/math.tanh:bf16.result`](#hwmathtanhbf16result) | isa | planned |  |
+| [`atlas-mlir/math.tanh:bf16.result`](#atlas-mlirmathtanhbf16result) | torch | implemented |  |
+| [`hw/math.tanh:bf16.result`](#hwmathtanhbf16result) | isa | implemented |  |
 
 #### `atlas-mlir/math.tanh:bf16.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | tanh is the hardware tanh table (Q16 truncation, 32-entry interpolation, exactly 1 at \|x\| >= 4, BF16 rounding to nearest even), not torch's tanh rounded once. Only a BF16 tanh is admitted; a source f32 tanh is not admitted automatically. |
 | Lowering | VPU tanh. |
-| Domain | every finite BF16 code; infinities and NaN are refused. |
+| Domain | every finite BF16 code. An infinity or NaN constant is refused at compile time (triton-atlas/float.nan); a value that arrives as data is not checked. |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`atlas-mlir/math.tanh:bf16.result#atlas-mlir`](#source-atlas-mlirmathtanhbf16resultatlas-mlir) (atlas-mlir) · [`atlas-mlir/math.tanh:bf16.result#hw`](#source-atlas-mlirmathtanhbf16resulthw) (hw)
 
@@ -726,7 +726,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | tanh(x) is one VPU tanh table lookup. |
 | Lowering | one VPU tanh. |

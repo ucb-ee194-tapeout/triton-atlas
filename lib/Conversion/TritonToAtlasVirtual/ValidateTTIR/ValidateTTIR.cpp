@@ -194,7 +194,20 @@ LogicalResult recordRules(ModuleOp module) {
       tta::emitUnsupported(op, "refused by numerics rule " + id, id);
       return WalkResult::interrupt();
     }
-    if (failed(checkRuleDomain(op, num::ruleInfo(*chosen.rule).id, emitRule)))
+    // An f32 op retyped to BF16 has the domain of the isa rule its BF16 site
+    // would select: the f32 rule says "as each op's isa entry".
+    StringRef domainRule = num::ruleInfo(*chosen.rule).id;
+    if (domainRule == "triton-atlas/f32.result@f32_arithmetic=bf16" &&
+        siteName.ends_with(":f32")) {
+      std::string bf16Key = siteName.drop_back(3).str() + "bf16";
+      if (std::optional<num::Site> bf16Site = num::findSite(bf16Key)) {
+        num::Selection same =
+            num::selectRule(*bf16Site, num::Slot::value, options);
+        if (same.kind == num::Selection::Selected)
+          domainRule = num::ruleInfo(*same.rule).id;
+      }
+    }
+    if (failed(checkRuleDomain(op, domainRule, emitRule)))
       return WalkResult::interrupt();
     tta::recordRule(module, *chosen.rule, siteName, op->getLoc());
     return WalkResult::advance();

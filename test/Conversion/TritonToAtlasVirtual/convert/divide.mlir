@@ -1,6 +1,6 @@
 // RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
 
-// x / y is x * recip(y), and 1 / y is the reciprocal alone. Both forms of the divide reach pass 7: the named linalg.div
+// x / y is x * recip(y), and 1 / y is the same with a splat of 1 as the numerator (atlas-mlir's divide always multiplies). Both forms of the divide reach pass 7: the named linalg.div
 // and the generic with an arith.divf body.
 
 // CHECK-LABEL: func.func @divide()
@@ -11,9 +11,11 @@
 // CHECK-NEXT: "atlas.virtual_output_bf16"(%[[S2]], %[[Q]]) <{index = 0 : i32}>
 
 // CHECK-LABEL: func.func @one_over_y()
+// CHECK: %[[ONE:.*]] = "atlas.virtual_vpu_splat"() <{bits = 16256 : i32}>
 // CHECK: "atlas.virtual_input_bf16"
 // CHECK-NEXT: %[[R:.*]] = "atlas.virtual_vpu_unary"({{.*}}) <{kind = "recip"}>
-// CHECK-NEXT: "atlas.virtual_output_bf16"({{.*}}, %[[R]])
+// CHECK-NEXT: %[[Q:.*]] = "atlas.virtual_vpu_binary"(%[[ONE]], %[[R]]) <{kind = "mul"}>
+// CHECK-NEXT: "atlas.virtual_output_bf16"({{.*}}, %[[Q]])
 #map = affine_map<(d0, d1, d2) -> (d0, d2)>
 #map1 = affine_map<(d0, d1, d2) -> (d1, d2)>
 #map1kn = affine_map<(d0, d1, d2) -> (d2, d1)>

@@ -29,9 +29,9 @@ using ttatlas::SlotAttr;
 using ttatlas::VectorLayout;
 
 constexpr unsigned kNone = ~0u;
-// atlas-hw: the BF16 bits of -200 (the exp clamp's floor), of 1.0 (a divide
-// whose numerator needs no multiply), and the identities of a row sum (+0 or
-// -0), max (-inf) and min (+inf).
+// atlas-hw: the BF16 bits of -200 (the exp clamp's floor), of 1.0 (the
+// numerator of linalg.reciprocal's 1 / x), and the identities of a row sum (+0
+// or -0), max (-inf) and min (+inf).
 constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
                    kNegZero = 0x8000, kNegInf = 0xFF80, kPosInf = 0x7F80;
 // A lower bound of the words a virtual op lowers to, measured on atlas-mlir's
@@ -301,16 +301,18 @@ struct Emitter {
     return addCell(result);
   }
 
-  // x / y is x * recip(y); a numerator of 1 needs no multiply.
+  // x / y is x * recip(y), as in atlas-mlir's divide (pointwise_math.py:
+  // 139-153 at 65c8d22c). The multiply is always emitted, also for a numerator
+  // of 1: atlas-mlir does, and the VPU flushes subnormals, so a multiply by 1
+  // can change bits.
   FailureOr<unsigned> divide(Operation *op, unsigned a, unsigned b) {
-    bool unit = cells[a].kind == Cell::Splat && cells[a].bits == kOne;
     // Read the numerator first, so inputs are read in the order the source
     // names them.
-    if (!unit && failed(bf16Value(op, a)))
+    if (failed(bf16Value(op, a)))
       return failure();
     FailureOr<unsigned> reciprocal = unary(op, "recip", b);
-    if (failed(reciprocal) || unit)
-      return reciprocal;
+    if (failed(reciprocal))
+      return failure();
     return binary(op, "mul", a, *reciprocal);
   }
 
@@ -333,6 +335,16 @@ struct Emitter {
       a = *clamped;
     }
     return unary(op, kind, a);
+  }
+
+  // rsqrt(x) is recip(sqrt(x)): the VPU has no reciprocal square root. Same
+  // order as atlas-mlir's rsqrt (python/atlas_mlir_native/pointwise_math.py:
+  // 155-170 at integration/refactor@65c8d22c).
+  FailureOr<unsigned> reciprocalRoot(Operation *op, unsigned a) {
+    FailureOr<unsigned> root = unary(op, "sqrt", a);
+    if (failed(root))
+      return failure();
+    return unary(op, "recip", *root);
   }
 
   // The MXU that runs the K chains: the module's matmul_unit option (mxu1 by
@@ -767,6 +779,9 @@ struct Emitter {
     Recip,
     Exp,
     Exp2,
+    Sqrt,
+    Rsqrt,
+    Tanh,
     Cast,
     Unknown
   };
@@ -787,6 +802,12 @@ struct Emitter {
       return Fn::Exp;
     if (isa<math::Exp2Op>(op))
       return Fn::Exp2;
+    if (isa<math::SqrtOp>(op))
+      return Fn::Sqrt;
+    if (isa<math::RsqrtOp>(op))
+      return Fn::Rsqrt;
+    if (isa<math::TanhOp>(op))
+      return Fn::Tanh;
     if (isa<arith::ExtFOp, arith::TruncFOp>(op))
       return Fn::Cast;
     return Fn::Unknown;
@@ -820,11 +841,22 @@ struct Emitter {
       out = divide(op, in[0], in[1]);
       break;
     case Fn::Recip:
-      out = unary(op, "recip", in[0]);
+      // linalg.reciprocal is 1 / x (what linalg specializes a divide with a
+      // numerator of 1 to), so it takes the divide's lowering.
+      out = divide(op, addCell(splat(kOne)), in[0]);
       break;
     case Fn::Exp:
     case Fn::Exp2:
       out = exponential(op, fn == Fn::Exp ? "exp" : "exp2", in[0]);
+      break;
+    case Fn::Sqrt:
+      out = unary(op, "sqrt", in[0]);
+      break;
+    case Fn::Rsqrt:
+      out = reciprocalRoot(op, in[0]);
+      break;
+    case Fn::Tanh:
+      out = unary(op, "tanh", in[0]);
       break;
     default:
       return reject(op, "no Atlas VPU operation for this");
@@ -1199,6 +1231,15 @@ struct Emitter {
                          op->getResult(0));
     if (isa<linalg::ExpOp>(op))
       return elementwise(op, Fn::Exp, cast<linalg::ExpOp>(op).getInputs(),
+                         op->getResult(0));
+    if (isa<linalg::SqrtOp>(op))
+      return elementwise(op, Fn::Sqrt, cast<linalg::SqrtOp>(op).getInputs(),
+                         op->getResult(0));
+    if (isa<linalg::RsqrtOp>(op))
+      return elementwise(op, Fn::Rsqrt, cast<linalg::RsqrtOp>(op).getInputs(),
+                         op->getResult(0));
+    if (isa<linalg::TanhOp>(op))
+      return elementwise(op, Fn::Tanh, cast<linalg::TanhOp>(op).getInputs(),
                          op->getResult(0));
     return reject(op, "pass 7 has no Atlas lowering for this operation");
   }
