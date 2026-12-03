@@ -117,7 +117,7 @@ class HandoffTest(unittest.TestCase):
                     rejected(
                         baseline.replace("module attributes {",
                                          "module attributes {ttatlas.kernel = \"{\\\"version\\\": 2}\", "),
-                        "unexpected TTAtlas metadata")
+                        "ttatlas.kernel must be a JSON object with \"version\": 4")
                     rejected(
                         baseline.replace('"atlas.start"() :',
                                          '"atlas.start"() {ttatlas.layout = #ttatlas<layout row_major>} :'),
