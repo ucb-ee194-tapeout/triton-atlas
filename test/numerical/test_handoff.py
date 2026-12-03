@@ -32,6 +32,7 @@ class HandoffTest(unittest.TestCase):
         # Compare every instruction, location and non-TTAtlas module attribute.
         for pattern in (r', ttatlas\.dram_base = \d+ : i64', r', ttatlas\.layout = #ttatlas<layout row_major>',
                         r', ttatlas\.precision_policy = "fp8-bf16-v1"',
+                        r', ttatlas\.numerics_rules = \[.*\]',
                         *(rf', ttatlas\.{name} = (?:true|false|"[^"]*")' for name in numerics)):
             header, count = re.subn(pattern, "", header)
             self.assertEqual(count, 1)
