@@ -13,6 +13,7 @@ import dataclasses
 import os
 import hashlib
 import json
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -178,14 +179,15 @@ class AtlasUnsupportedError(RuntimeError):
 def _plugin():
     # RTLD_NOLOAD: use the copy Triton already loaded (__init__.py), whose records these are; fail if there is none.
     lib = ctypes.CDLL(str(PLUGIN_LIBRARY), mode=os.RTLD_NOLOAD | os.RTLD_LAZY)
+    lib.ttatlas_take_refusals.argtypes = [ctypes.c_char_p]
     lib.ttatlas_take_refusals.restype = ctypes.c_void_p
     lib.ttatlas_free.argtypes = [ctypes.c_void_p]
     return lib
 
 
-def _take_refusals():
-    """The rejections the plugin recorded since the last call (Diagnostics.cpp)."""
-    pointer = _plugin().ttatlas_take_refusals()
+def _take_refusals(compile_id):
+    """The rejections the plugin recorded for compile `compile_id`, which it then forgets (Diagnostics.cpp)."""
+    pointer = _plugin().ttatlas_take_refusals(compile_id.encode())
     try:
         return json.loads(ctypes.string_at(pointer).decode())
     finally:
@@ -394,15 +396,18 @@ class AtlasBackend(BaseBackend):
                     json.dumps({"dram_base": options.dram_base, "layout": options.layout}, sort_keys=True)))
         pm = ir.pass_manager(mod.context)
         pm.enable_debug()
-        passes.plugin.add_atlas_virtual_pipeline(pm)
-        _take_refusals()  # drop any left from an earlier compile
+        # The id keeps this compile's rejections apart from those of compiles running on other threads.
+        compile_id = uuid.uuid4().hex
+        passes.plugin.add_atlas_virtual_pipeline(pm, [compile_id])
         try:
             pm.run(mod, "make_atlas_virtual")
         except RuntimeError as err:
-            refusals = _take_refusals()
+            refusals = _take_refusals(compile_id)
             if refusals:
                 raise AtlasUnsupportedError(refusals) from err
             raise
+        finally:
+            _take_refusals(compile_id)  # forget the compile, whatever happened
         _export_kernel_metadata(mod, metadata, options)
         return str(mod)
 

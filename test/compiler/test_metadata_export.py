@@ -174,7 +174,6 @@ class MetadataExportTest(unittest.TestCase):
         self.assertIsNone(caught.exception.rule)
         copied = pickle.loads(pickle.dumps(caught.exception))
         self.assertEqual((copied.op, copied.refusals), (caught.exception.op, caught.exception.refusals))
-        self.assertEqual(compiler._take_refusals(), [])
 
     def parse(self, text):
         context = ir.context()
@@ -256,7 +255,7 @@ class MetadataExportTest(unittest.TestCase):
         metadata = {}
         with patch.object(compiler, "ir", types.SimpleNamespace(pass_manager=lambda ctx: manager)), \
              patch.object(compiler, "passes", types.SimpleNamespace(
-                 plugin=types.SimpleNamespace(add_atlas_virtual_pipeline=lambda pm: None))):
+                 plugin=types.SimpleNamespace(add_atlas_virtual_pipeline=lambda pm, args: None))):
             self.assertEqual(compiler.AtlasBackend.make_atlas_virtual(module, metadata, None), "converted")
         self.assertEqual(metadata["ttatlas_kernel"], manifest)
         self.assertEqual(manager.stage, "make_atlas_virtual")

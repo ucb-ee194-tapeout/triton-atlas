@@ -1,8 +1,8 @@
 // The one rejection format every pass uses: "atlas: unsupported <op>:
-// <reason>". Each rejection is also kept in a list that the Python backend
-// takes after a failed pass run (ttatlas_take_refusals), so it can raise an
-// exception that names the op, location and reason instead of MLIR's
-// "PassManager::run failed".
+// <reason>". Each rejection is also kept in a list per compile that the
+// Python backend takes after a failed pass run (ttatlas_take_refusals), so it
+// can raise an exception that names the op, location and reason instead of
+// MLIR's "PassManager::run failed".
 #include "TTAtlas/TTAtlas.h"
 
 #include "mlir/IR/Builders.h"
@@ -15,6 +15,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <tuple>
 #include <vector>
@@ -24,10 +25,19 @@ namespace {
 struct Refusal {
   std::string op, loc, reason;
 };
-// A pass manager may run function passes on several threads.
+// Each compile runs in its own MLIRContext (Triton makes one per compile), and
+// beginCompile names it, so compiles on different threads keep separate lists.
+// The mutex covers both maps: a pass manager may run function passes on
+// several threads.
 std::mutex refusalsMutex;
-std::vector<Refusal> refusals;
+std::map<MLIRContext *, std::string> compileOf;
+std::map<std::string, std::vector<Refusal>> refusals;
 } // namespace
+
+void beginCompile(MLIRContext *context, StringRef compile) {
+  std::lock_guard<std::mutex> lock(refusalsMutex);
+  compileOf[context] = compile.str();
+}
 
 std::string locationKey(Location loc) {
   if (auto file = loc->findInstanceOf<FileLineColLoc>())
@@ -43,8 +53,12 @@ std::string locationKey(Location loc) {
 InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason) {
   {
     std::lock_guard<std::mutex> lock(refusalsMutex);
-    refusals.push_back({op->getName().getStringRef().str(),
-                        locationKey(op->getLoc()), reason.str()});
+    // A context no compile named (triton-atlas-opt, lit) records nothing.
+    auto compile = compileOf.find(op->getContext());
+    if (compile != compileOf.end())
+      refusals[compile->second].push_back({op->getName().getStringRef().str(),
+                                           locationKey(op->getLoc()),
+                                           reason.str()});
   }
   return op->emitError() << "atlas: unsupported " << op->getName() << ": "
                          << reason;
@@ -52,19 +66,24 @@ InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason) {
 
 } // namespace mlir::ttatlas
 
-// Returns the rejections recorded since the last call as a JSON array of
+// Returns the rejections of compile `compile` as a JSON array of
 // {"op", "loc", "reason"}, sorted (function passes may run on several threads,
-// so the record order is not fixed), and clears the list. The caller owns the
-// string and frees it with ttatlas_free. Exported for compiler.py, which calls
-// both through ctypes. The list is process-wide: two compiles running at once
-// in different threads would see each other's rejections.
+// so the record order is not fixed), and forgets the compile. The caller owns
+// the string and frees it with ttatlas_free. Exported for compiler.py, which
+// calls both through ctypes.
 extern "C" __attribute__((visibility("default"))) char *
-ttatlas_take_refusals() {
+ttatlas_take_refusals(const char *compile) {
   using namespace mlir::ttatlas;
   std::vector<Refusal> taken;
   {
     std::lock_guard<std::mutex> lock(refusalsMutex);
-    taken.swap(refusals);
+    auto found = refusals.find(compile);
+    if (found != refusals.end()) {
+      taken.swap(found->second);
+      refusals.erase(found);
+    }
+    for (auto it = compileOf.begin(); it != compileOf.end();)
+      it = it->second == compile ? compileOf.erase(it) : std::next(it);
   }
   llvm::sort(taken, [](const Refusal &a, const Refusal &b) {
     return std::tie(a.loc, a.op, a.reason) < std::tie(b.loc, b.op, b.reason);
