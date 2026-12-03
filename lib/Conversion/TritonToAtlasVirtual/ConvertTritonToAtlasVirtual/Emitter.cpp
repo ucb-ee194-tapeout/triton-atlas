@@ -34,8 +34,6 @@ constexpr unsigned kNone = ~0u;
 // -0), max (-inf) and min (+inf).
 constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
                    kNegZero = 0x8000, kNegInf = 0xFF80, kPosInf = 0x7F80;
-// Pass 7 uses MXU0 for now; recordMatmulRule records the tt.dot rule for it.
-constexpr int32_t kMxuUnit = 0;
 // A lower bound of the words a virtual op lowers to, measured on atlas-mlir's
 // lowering of small kernels: a BF16 input 16, an FP8 input 11 (half the bytes),
 // an output 15, every other op at least one. Checked on four of the lit tests'
@@ -337,25 +335,31 @@ struct Emitter {
     return unary(op, kind, a);
   }
 
-  // Records the tt.dot rule for the unit pass 7 runs the K chain on (kMxuUnit),
-  // which can differ from the matmul_unit option until MXU1 is lowered. Refuses
-  // when the profile forbids that unit or the rule's status is refused.
+  // The MXU that runs the K chains: the module's matmul_unit option (mxu1 by
+  // default in both profiles; mxu0 only as an explicit isa option).
+  int32_t mxuUnit(Operation *op) {
+    auto module = op->getParentOfType<ModuleOp>();
+    return ttatlas::numericsOption(module, "matmul_unit") == "mxu0" ? 0 : 1;
+  }
+
+  // Records the tt.dot rule for the module's options. Pass 1 skips tt.dot:f8,
+  // whose rules vary with matmul_unit in the isa profile, so only this
+  // records it. Refuses when the profile forbids the unit or the rule's
+  // status is refused.
   LogicalResult recordMatmulRule(Operation *op) {
     namespace num = ttatlas::numerics;
     auto module = op->getParentOfType<ModuleOp>();
-    num::Options options = ttatlas::moduleOptions(module);
-    num::setOption(options, "matmul_unit", kMxuUnit == 0 ? "mxu0" : "mxu1");
     std::optional<num::Site> site = num::findSite("tt.dot:f8");
     if (!site)
       return reject(op, "the numerics spec has no tt.dot:f8 site");
-    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
+    num::Selection chosen = num::selectRule(*site, num::Slot::value,
+                                            ttatlas::moduleOptions(module));
     if (chosen.kind != num::Selection::Selected)
       return reject(op,
-                    Twine("pass 7 runs matmuls on ") +
-                        (kMxuUnit == 0 ? "MXU0" : "MXU1") +
-                        ", which numerics_profile = " +
-                        ttatlas::numericsOption(module, "numerics_profile") +
-                        " does not allow");
+                    Twine("matmul_unit = ") +
+                        ttatlas::numericsOption(module, "matmul_unit") +
+                        " is not allowed by numerics_profile = " +
+                        ttatlas::numericsOption(module, "numerics_profile"));
     if (num::ruleInfo(*chosen.rule).status == "refused")
       return reject(
           op, "refused by numerics rule " + num::ruleInfo(*chosen.rule).id,
@@ -1044,6 +1048,9 @@ struct Emitter {
       accumulator = chain.back().getOutputs()[0];
     }
     std::reverse(chain.begin(), chain.end());
+    // The rule first, so a unit the profile forbids stops before any MXU op.
+    if (failed(recordMatmulRule(op)))
+      return failure();
 
     // Materialize every operand first: an input is stateful, and the chain must
     // stay contiguous.
@@ -1078,14 +1085,15 @@ struct Emitter {
       weights.push_back(tileValue);
     }
 
-    Type weightType = atlas::VirtualMXUWeightType::get(context, kMxuUnit),
-         accType = atlas::VirtualMXUAccType::get(context, kMxuUnit);
+    int32_t unit = mxuUnit(chain.front());
+    Type weightType = atlas::VirtualMXUWeightType::get(context, unit),
+         accType = atlas::VirtualMXUAccType::get(context, unit);
     Value acc;
     for (auto [index, step] : llvm::enumerate(chain)) {
       Location loc = step->getLoc();
       Operation *load = make<atlas::VirtualMXULoadWeightOp>(
                             loc, {stateType, weightType},
-                            {state, weights[index]}, {named("unit", kMxuUnit)})
+                            {state, weights[index]}, {named("unit", unit)})
                             .getOperation();
       state = load->getResult(0);
       Operation *mxu =
@@ -1100,8 +1108,6 @@ struct Emitter {
       state = mxu->getResult(0);
       acc = mxu->getResult(1);
     }
-    if (failed(recordMatmulRule(op)))
-      return failure();
     Operation *readout = make<atlas::VirtualMXUReadoutBF16Op>(
                              op->getLoc(), {stateType, bf16Type}, {state, acc})
                              .getOperation();

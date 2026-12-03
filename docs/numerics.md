@@ -846,12 +846,12 @@ Sources: [`hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#triton`](#source-h
 | [`export/tt.dot:f8.accumulate`](#exportttdotf8accumulate) | torch | planned |
 | [`export/tt.dot:f8.encoding`](#exportttdotf8encoding) | torch | planned |
 | [`export/tt.dot:f8.fusion`](#exportttdotf8fusion) | torch | planned |
-| [`export/tt.dot:f8.result`](#exportttdotf8result) | torch | planned |
+| [`export/tt.dot:f8.result`](#exportttdotf8result) | torch | implemented |
 | [`export/tt.dot:f8.unit`](#exportttdotf8unit) | torch | planned |
 | [`hw/tt.dot:f8.bias@fold_bias_into_dot=true`](#hwttdotf8biasfold_bias_into_dottrue) | isa | planned |
 | [`hw/tt.dot:f8.fusion`](#hwttdotf8fusion) | isa | planned |
-| [`hw/tt.dot:f8.result@matmul_unit=mxu0`](#hwttdotf8resultmatmul_unitmxu0) | isa | planned |
-| [`hw/tt.dot:f8.result@matmul_unit=mxu1`](#hwttdotf8resultmatmul_unitmxu1) | isa | planned |
+| [`hw/tt.dot:f8.result@matmul_unit=mxu0`](#hwttdotf8resultmatmul_unitmxu0) | isa | implemented |
+| [`hw/tt.dot:f8.result@matmul_unit=mxu1`](#hwttdotf8resultmatmul_unitmxu1) | isa | implemented |
 | [`hw/tt.dot:f8.seed`](#hwttdotf8seed) | isa | planned |
 | [`triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8`](#triton-atlasttdotbf16resultdot_bf16_operandsquantize_fp8) | isa, torch | planned |
 | [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse`](#triton-atlasttdotbf16supportdot_bf16_operandsrefuse) | isa, torch | refused |
@@ -901,7 +901,7 @@ Sources: [`export/tt.dot:f8.fusion#export`](#source-exportttdotf8fusionexport) (
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | an FP8 x FP8 tt.dot with an f32 result is the export's contraction: its unit, K order and encoding (the refines entries on tt.dot:f8); the f32 result is the BF16 chain readout widened exactly. |
 | Lowering | the export's K chain: every K32 step on MXU1, BF16 readout once per instruction, widened to f32. |
@@ -951,7 +951,7 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw)
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | each `tl.dot` K chain runs on MXU0, which rounds to BF16 after every multiply-add. |
 | Lowering | every K chain on MXU0. |
@@ -964,7 +964,7 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vm
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa |
 | Meaning | each `tl.dot` K chain runs on MXU1: per K32 instruction, the products and the incoming BF16 partial are summed with 32-bit integer anchor arithmetic and rounded to BF16 once. |
 | Lowering | every K chain on MXU1. |

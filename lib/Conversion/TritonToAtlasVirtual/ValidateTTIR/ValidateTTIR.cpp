@@ -99,8 +99,8 @@ std::string siteKey(Operation *op) {
 // decides here because pass 1 sees every TTIR op and the kernel options, and a
 // refusal still points at the user's op. An op is refused when it has no rule,
 // when the profile forbids a setting in effect, or when its rule's status is
-// refused. Rules that depend on matmul_unit are recorded by pass 7, which knows
-// the unit it used.
+// refused. Rules that depend on matmul_unit are recorded by pass 7, which emits
+// the K chains on that unit.
 LogicalResult recordRules(ModuleOp module) {
   num::Options options = tta::moduleOptions(module);
   StringRef profile = tta::numericsOption(module, "numerics_profile");

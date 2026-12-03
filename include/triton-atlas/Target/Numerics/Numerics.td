@@ -778,6 +778,7 @@ def R_hw_tt_dot_f8_result_matmul_unit_mxu1 : Rule {  // hw/tt.dot:f8.result@matm
   let When = [Setting<matmul_unit, "mxu1">];
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{each `tl.dot` K chain runs on MXU1: per K32 instruction, the products and the incoming BF16 partial are summed with 32-bit integer anchor arithmetic and rounded to BF16 once.}];
   let Lowering = [{every K chain on MXU1.}];
   let Domain = [{FP8 operand codes the encoder can emit.}];
@@ -790,6 +791,7 @@ def R_hw_tt_dot_f8_result_matmul_unit_mxu0 : Rule {  // hw/tt.dot:f8.result@matm
   let When = [Setting<matmul_unit, "mxu0">];
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{each `tl.dot` K chain runs on MXU0, which rounds to BF16 after every multiply-add.}];
   let Lowering = [{every K chain on MXU0.}];
   let Domain = [{FP8 operand codes the encoder can emit.}];
@@ -1209,6 +1211,7 @@ def R_export_tt_dot_f8_result : Rule {  // export/tt.dot:f8.result
   let Subject = Site_tt_dot_f8;
   let Profiles = [Profile_torch];
   let Authority = Auth_export;
+  let Status = "implemented";
   let Meaning = [{an FP8 x FP8 tt.dot with an f32 result is the export's contraction: its unit, K order and encoding (the refines entries on tt.dot:f8); the f32 result is the BF16 chain readout widened exactly.}];
   let Lowering = [{the export's K chain: every K32 step on MXU1, BF16 readout once per instruction, widened to f32.}];
   let Domain = [{codes the encoder emits, with every partial and the result inside derived/kchain.bound.}];
