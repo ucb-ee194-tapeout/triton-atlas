@@ -12,8 +12,10 @@
 #include "mlir/IR/Matchers.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 
 namespace mlir::triton {
@@ -68,6 +70,11 @@ struct Evaluator {
     }
     auto result = compute(value);
     --depth;
+    if (!result && std::getenv("TTATLAS_TRACE_POINTER")) {
+      if (Operation *op = value.getDefiningOp())
+        llvm::errs() << "ttatlas pointer eval failed: "
+                     << op->getName().getStringRef() << "\n";
+    }
     memo[value] = result;
     return result;
   }
@@ -117,6 +124,24 @@ struct Evaluator {
     LaneValues out;
     out.shape = *shape;
 
+    // Read constants by attribute name before the typed wrapper.  In a
+    // Triton wheel/plugin process, arith.ConstantOp's C++ TypeID can differ
+    // even though the operation name and `value` attribute are identical.
+    if (op->getName().getStringRef() == "arith.constant") {
+      Attribute attr = op->getAttr("value");
+      if (auto scalar = dyn_cast_or_null<IntegerAttr>(attr)) {
+        out.values.assign(lanes, wrap(scalar.getValue().getSExtValue(), width));
+        return out;
+      }
+      if (auto dense = dyn_cast_or_null<DenseIntElementsAttr>(attr)) {
+        for (const APInt &v : dense.getValues<APInt>())
+          out.values.push_back(width == 1 ? (v.getZExtValue() & 1)
+                                          : wrap(v.getSExtValue(), width));
+        if (static_cast<int64_t>(out.values.size()) == lanes)
+          return out;
+      }
+    }
+
     // Constants: scalar, splat or non-splat dense.
     if (isa<arith::ConstantOp>(op)) {
       APInt scalar;
@@ -165,6 +190,42 @@ struct Evaluator {
       if (!src || count(src->shape) != lanes)
         return std::nullopt;
       out.values = src->values; // row-major order is unchanged
+      return out;
+    }
+
+    // Triton's Python wheel and this plugin can carry distinct Triton
+    // operation TypeIDs.  Keep the evaluator usable across that boundary by
+    // recognizing the small structural TTIR set by operation name as well.
+    StringRef name = op->getName().getStringRef();
+    if (name == "tt.make_range") {
+      auto start = op->getAttrOfType<IntegerAttr>("start");
+      if (!start)
+        return std::nullopt;
+      for (int64_t i = 0; i < lanes; ++i)
+        out.values.push_back(wrap(start.getInt() + i, width));
+      return out;
+    }
+    if (name == "tt.splat" || name == "tt.expand_dims") {
+      auto src = eval(op->getOperand(0));
+      if (!src)
+        return std::nullopt;
+      if (name == "tt.splat")
+        out.values.assign(lanes, src->values[0]);
+      else
+        out.values = src->values;
+      return out;
+    }
+    if (name == "tt.broadcast") {
+      auto src = eval(op->getOperand(0));
+      if (!src || src->shape.size() != shape->size())
+        return std::nullopt;
+      return broadcastTo(*src, *shape, src->shape);
+    }
+    if (name == "tt.reshape") {
+      auto src = eval(op->getOperand(0));
+      if (!src || count(src->shape) != lanes)
+        return std::nullopt;
+      out.values = src->values;
       return out;
     }
 
@@ -346,14 +407,57 @@ std::optional<PointerLanes> pointerOf(Value value, Evaluator &ev,
   if (auto add = dyn_cast<AddPtrOp>(op)) {
     auto base = pointerOf(add.getPtr(), ev, depth + 1);
     auto offset = ev.eval(add.getOffset());
-    if (!base || !offset)
+    if (!base || !offset) {
+      if (std::getenv("TTATLAS_TRACE_POINTER"))
+        llvm::errs() << "ttatlas pointer addptr failed (typed)\n";
       return std::nullopt;
+    }
     // Operands may be a scalar pointer plus a tensor offset (not valid TTIR) or
     // matching shapes; accept equal lane counts or a single-lane side.
     PointerLanes out{base->base, LaneValues{*shape, {}}};
     for (int64_t i = 0; i < lanes; ++i) {
       int64_t b =
           base->offsets.values[base->offsets.values.size() == 1 ? 0 : i];
+      int64_t o = offset->values[offset->values.size() == 1 ? 0 : i];
+      out.offsets.values.push_back(b + o);
+    }
+    return out;
+  }
+  // See the evaluator fallback above: pointer structure can cross a Triton
+  // wheel/plugin TypeID boundary even when the operation names are identical.
+  StringRef name = op->getName().getStringRef();
+  if (name == "tt.splat" || name == "tt.expand_dims" ||
+      name == "tt.broadcast") {
+    auto base = pointerOf(op->getOperand(0), ev, depth + 1);
+    if (!base)
+      return std::nullopt;
+    if (name == "tt.splat")
+      return PointerLanes{base->base,
+                          LaneValues{*shape, Lanes(lanes,
+                                                   base->offsets.values[0])}};
+    if (name == "tt.expand_dims") {
+      base->offsets.shape = *shape;
+      return *base;
+    }
+    if (base->offsets.shape.size() != shape->size())
+      return std::nullopt;
+    return PointerLanes{base->base,
+                        Evaluator::broadcastTo(base->offsets, *shape,
+                                               base->offsets.shape)};
+  }
+  if (name == "tt.addptr") {
+    auto base = pointerOf(op->getOperand(0), ev, depth + 1);
+    auto offset = ev.eval(op->getOperand(1));
+    if (!base || !offset) {
+      if (std::getenv("TTATLAS_TRACE_POINTER"))
+        llvm::errs() << "ttatlas pointer addptr failed (name)\n";
+      return std::nullopt;
+    }
+    PointerLanes out{base->base, LaneValues{*shape, {}}};
+    for (int64_t i = 0; i < lanes; ++i) {
+      int64_t b = base->offsets.values[base->offsets.values.size() == 1
+                                           ? 0
+                                           : i];
       int64_t o = offset->values[offset->values.size() == 1 ? 0 : i];
       out.offsets.values.push_back(b + o);
     }
