@@ -304,10 +304,8 @@ struct Emitter {
   // x / y is x * recip(y), as in atlas-mlir's divide (pointwise_math.py:
   // 139-154 at integration/refactor@65c8d22c). The multiply is always emitted,
   // also for a numerator of 1, because atlas-mlir always multiplies and this
-  // pass follows its sequence per op. It is not needed for the value: the
-  // multiply has no flush (atlas-hw: penguin-perfmodel@bb2d5cd
-  // rtl-math/src/lib.rs:41-43), and a multiply by 1 changed 0 of 65,536
-  // reciprocal outputs.
+  // pass follows its sequence per op. The multiply has no flush (atlas-hw:
+  // penguin-perfmodel@bb2d5cd rtl-math/src/lib.rs:41-43).
   FailureOr<unsigned> divide(Operation *op, unsigned a, unsigned b) {
     // Read the numerator first, so inputs are read in the order the source
     // names them.
