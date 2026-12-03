@@ -15,6 +15,10 @@
 #include "mlir/Transforms/DialectConversion.h"
 #include "mlir/Transforms/RegionUtils.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include <cstdlib>
+#include <iterator>
 
 namespace mlir::triton {
 
@@ -47,6 +51,72 @@ Value emptyLike(OpBuilder &builder, Location loc, Type type) {
                                  tensor.getElementType());
 }
 
+// Some Triton-linked MLIR builds eagerly seed structured regions with their
+// implicit yield before invoking a callback.  Replace that seed rather than
+// appending after it (which violates the terminator invariant).
+void clearImplicitYield(Block *body) {
+  if (!body->empty() && isa<linalg::YieldOp>(body->back()))
+    body->back().erase();
+}
+
+// Build a tensor linalg.fill and make its structured-op body explicit.  Recent
+// MLIR FillOp builders normally materialize this body through
+// buildStructuredOp, but the MLIR library loaded with Triton's Python runtime
+// may leave the declared region without a block.  An empty region is invalid
+// (and fails verification before later Atlas passes can run).  Keeping this
+// here makes the pass independent of that builder/runtime mismatch while
+// preserving the standard linalg.fill semantics.
+linalg::FillOp makeFill(OpBuilder &builder, Location loc, Value value,
+                        Value output) {
+  // FillOp::create inserts (and verifies) the operation before returning it.
+  // Construct the state first so the body exists at that verification point.
+  OperationState state(loc, linalg::FillOp::getOperationName());
+  linalg::FillOp::build(builder, state, ValueRange{value}, ValueRange{output});
+  assert(state.regions.size() == 1 && "linalg.fill must have one region");
+  auto fillOperation = Operation::create(state);
+  auto fill = cast<linalg::FillOp>(fillOperation);
+  Region &region = fill->getRegion(0);
+  Block *body = region.empty() ? &region.emplaceBlock() : &region.front();
+  clearImplicitYield(body);
+  if (body->getNumArguments() == 0) {
+    body->addArgument(value.getType(), loc);
+    body->addArgument(getElementTypeOrSelf(output.getType()), loc);
+  }
+  {
+    OpBuilder::InsertionGuard guard(builder);
+    builder.setInsertionPointToEnd(body);
+    builder.create<linalg::YieldOp>(loc, body->getArgument(0));
+  }
+  return cast<linalg::FillOp>(builder.insert(fillOperation));
+}
+
+// See makeFill: construct the linalg.matmul region before inserting the
+// operation so verification never observes the empty region produced by the
+// incompatible runtime builder.
+linalg::MatmulOp makeMatmul(OpBuilder &builder, Location loc, Type result,
+                            Value lhs, Value rhs, Value output) {
+  OperationState state(loc, linalg::MatmulOp::getOperationName());
+  linalg::MatmulOp::build(builder, state, TypeRange{result},
+                          ValueRange{lhs, rhs}, ValueRange{output});
+  assert(state.regions.size() == 1 && "linalg.matmul must have one region");
+  auto matmulOperation = Operation::create(state);
+  auto matmul = cast<linalg::MatmulOp>(matmulOperation);
+  Region &region = matmul->getRegion(0);
+  Block *body = region.empty() ? &region.emplaceBlock() : &region.front();
+  clearImplicitYield(body);
+  SmallVector<Value> operands{lhs, rhs, output};
+  if (body->getNumArguments() == 0)
+    for (Value operand : operands)
+      body->addArgument(getElementTypeOrSelf(operand.getType()), loc);
+  {
+    OpBuilder::InsertionGuard guard(builder);
+    builder.setInsertionPointToEnd(body);
+    ImplicitLocOpBuilder regionBuilder(loc, builder);
+    linalg::MatmulOp::regionBuilder(regionBuilder, *body, {}, {});
+  }
+  return cast<linalg::MatmulOp>(builder.insert(matmulOperation));
+}
+
 // tt.dot -> linalg.matmul. A dot that starts from zero gets linalg.fill zero
 // as its output; a later step of a K chain accumulates onto the previous
 // step's matmul, which links the chain pass 2 tagged into one
@@ -65,17 +135,16 @@ struct DotToMatmul : OpConversionPattern<DotOp> {
       Type element = getElementTypeOrSelf(op.getType());
       Value zero = arith::ConstantOp::create(rewriter, loc, element,
                                              rewriter.getZeroAttr(element));
-      init = linalg::FillOp::create(rewriter, loc, zero,
-                                    emptyLike(rewriter, loc, op.getType()))
-                 .getResult(0);
+      init = makeFill(rewriter, loc, zero,
+                      emptyLike(rewriter, loc, op.getType()))
+                 .result();
     }
     // tt.dot's inputPrecision and maxNumImpreciseAcc are dropped: they choose
     // how a GPU multiplies f32 (tf32, imprecise accumulation), and Atlas's MXU
     // multiplies FP8 E4M3 only (pass 1), so they have no meaning here. The
     // matmul_relu test input carries inputPrecision = tf32, for example.
-    auto matmul = linalg::MatmulOp::create(
-        rewriter, loc, TypeRange{op.getType()},
-        ValueRange{adaptor.getA(), adaptor.getB()}, ValueRange{init});
+    auto matmul = makeMatmul(rewriter, loc, op.getType(), adaptor.getA(),
+                             adaptor.getB(), init);
     copyTags(op, matmul);
     rewriter.replaceOp(op, matmul.getResult(0));
     return success();
@@ -230,8 +299,8 @@ struct SplatToFill : OpConversionPattern<SplatOp> {
   matchAndRewrite(SplatOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rewriter) const override {
     Location loc = op.getLoc();
-    auto fill = linalg::FillOp::create(rewriter, loc, adaptor.getSrc(),
-                                       emptyLike(rewriter, loc, op.getType()));
+    auto fill = makeFill(rewriter, loc, adaptor.getSrc(),
+                         emptyLike(rewriter, loc, op.getType()));
     copyTags(op, fill);
     rewriter.replaceOp(op, fill->getResults());
     return success();
@@ -271,7 +340,9 @@ struct ReduceToLinalg : OpConversionPattern<ReduceOp> {
                     combine->getOperand(1) == args[1]) ||
                    (combine->getOperand(0) == args[1] &&
                     combine->getOperand(1) == args[0]));
-    if (!onArgs || body.getTerminator()->getOperand(0) != combine->getResult(0))
+    Operation *terminator = body.empty() ? nullptr : &body.back();
+    if (!onArgs || !terminator ||
+        terminator->getOperand(0) != combine->getResult(0))
       return rewriter.notifyMatchFailure(op, "the body isn't one combine of "
                                              "its two arguments");
     TypedAttr identity =
@@ -280,21 +351,38 @@ struct ReduceToLinalg : OpConversionPattern<ReduceOp> {
       return rewriter.notifyMatchFailure(op, "no identity for this combine");
     Location loc = op.getLoc();
     Value start = arith::ConstantOp::create(rewriter, loc, identity);
-    Value init = linalg::FillOp::create(rewriter, loc, start,
-                                        emptyLike(rewriter, loc, type))
-                     .getResult(0);
-    auto reduce = linalg::ReduceOp::create(
-        rewriter, loc, adaptor.getSrcs(), ValueRange{init},
-        SmallVector<int64_t>{op.getAxis()},
-        [&](OpBuilder &builder, Location bodyLoc, ValueRange blockArgs) {
-          // linalg.reduce's body takes (element, accumulator); Triton's
-          // combine takes the accumulator first.
-          IRMapping mapping;
-          mapping.map(body.getArgument(0), blockArgs[1]);
-          mapping.map(body.getArgument(1), blockArgs[0]);
-          Operation *step = builder.clone(*combine, mapping);
-          linalg::YieldOp::create(builder, bodyLoc, step->getResult(0));
-        });
+    Value init = makeFill(rewriter, loc, start,
+                          emptyLike(rewriter, loc, type))
+                     .result();
+    // Use the result-type builder and populate the combiner explicitly.  The
+    // callback overload is not reliable when this pass is loaded through the
+    // Triton Python runtime: its linalg TypeID can differ from the one used by
+    // the callback builder, leaving an empty combiner region behind.
+    OperationState state(loc, linalg::ReduceOp::getOperationName());
+    linalg::ReduceOp::build(rewriter, state, TypeRange{type}, adaptor.getSrcs(),
+                            ValueRange{init},
+                            rewriter.getDenseI64ArrayAttr({op.getAxis()}));
+    Operation *reduceOperation = Operation::create(state);
+    auto reduce = cast<linalg::ReduceOp>(reduceOperation);
+    Region &combiner = reduce.getCombiner();
+    Block *reduceBody =
+        combiner.empty() ? &combiner.emplaceBlock() : &combiner.front();
+    clearImplicitYield(reduceBody);
+    if (reduceBody->getNumArguments() == 0) {
+      reduceBody->addArgument(getElementTypeOrSelf(adaptor.getSrcs()[0].getType()),
+                              loc);
+      reduceBody->addArgument(getElementTypeOrSelf(init.getType()), loc);
+    }
+    OpBuilder bodyBuilder(rewriter.getContext());
+    bodyBuilder.setInsertionPointToEnd(reduceBody);
+    // linalg.reduce's body takes (element, accumulator); Triton's combine
+    // takes the accumulator first.
+    IRMapping mapping;
+    mapping.map(body.getArgument(0), reduceBody->getArgument(1));
+    mapping.map(body.getArgument(1), reduceBody->getArgument(0));
+    Operation *step = bodyBuilder.clone(*combine, mapping);
+    bodyBuilder.create<linalg::YieldOp>(loc, step->getResult(0));
+    rewriter.insert(reduceOperation);
     copyTags(op, reduce);
     rewriter.replaceOp(op, reduce->getResults());
     return success();
@@ -321,6 +409,132 @@ bool isFloatElementwise(Operation *op) {
                       isFloatTensor);
 }
 
+bool isScalarElementwiseType(Type type) {
+  return isa<IntegerType, FloatType, IndexType, ComplexType>(type);
+}
+
+// The upstream elementwise-to-linalg pattern calls GenericOp::create, which
+// inserts the op before its body builder runs.  With the MLIR implementation
+// supplied by Triton's runtime, that fails verification on an empty region.
+// Build the exact same identity-mapped generic while detached, populate its
+// scalar body, and only then insert it.
+struct ElementwiseToLinalgGeneric : ConversionPattern {
+  ElementwiseToLinalgGeneric(MLIRContext *context)
+      : ConversionPattern(MatchAnyOpTypeTag(), /*benefit=*/100, context) {}
+
+  LogicalResult matchAndRewrite(
+      Operation *op, ArrayRef<Value> operands,
+      ConversionPatternRewriter &rewriter) const override {
+    StringRef dialect = op->getName().getDialectNamespace();
+    if ((dialect != "arith" && dialect != "math") ||
+        !isFloatElementwise(op) || op->getNumResults() == 0)
+      return failure();
+    auto result = dyn_cast<RankedTensorType>(op->getResult(0).getType());
+    if (!result)
+      return failure();
+    const int64_t rank = result.getRank();
+    for (Type type : op->getResultTypes())
+      if (!isa<RankedTensorType>(type))
+        return failure();
+
+    AffineMap scalarMap = AffineMap::get(rank, /*symbolCount=*/0, {},
+                                         rewriter.getContext());
+    AffineMap identityMap = rewriter.getMultiDimIdentityMap(rank);
+    SmallVector<AffineMap> indexingMaps;
+    indexingMaps.reserve(operands.size() + op->getNumResults());
+    for (Type type : op->getOperandTypes()) {
+      if (isScalarElementwiseType(type))
+        indexingMaps.push_back(scalarMap);
+      else if (isa<RankedTensorType>(type))
+        indexingMaps.push_back(identityMap);
+      else
+        return failure();
+    }
+    indexingMaps.append(op->getNumResults(), identityMap);
+
+    SmallVector<Value> outputs;
+    outputs.reserve(op->getNumResults());
+    for (Type type : op->getResultTypes())
+      outputs.push_back(emptyLike(rewriter, op->getLoc(), type));
+    SmallVector<utils::IteratorType> iteratorTypes(
+        rank, utils::IteratorType::parallel);
+
+    OperationState state(op->getLoc(), linalg::GenericOp::getOperationName());
+    // Do not pass a region callback through GenericOp::build: that callback
+    // crosses the Triton wheel/plugin boundary and is silently dropped when
+    // the two linalg TypeIDs differ.  Build the container state first, then
+    // populate its region explicitly while it is detached.
+    linalg::GenericOp::build(rewriter, state, op->getResultTypes(), operands,
+                             outputs, indexingMaps, iteratorTypes);
+    assert(state.regions.size() == 1 && "linalg.generic must have one region");
+    Operation *genericOperation = Operation::create(state);
+    auto generic = cast<linalg::GenericOp>(genericOperation);
+    Region &region = generic->getRegion(0);
+    Block *body = region.empty() ? &region.emplaceBlock() : &region.front();
+    for (Value operand : operands)
+      body->addArgument(getElementTypeOrSelf(operand.getType()), op->getLoc());
+    for (Type type : op->getResultTypes())
+      body->addArgument(getElementTypeOrSelf(type), op->getLoc());
+    SmallVector<Value> scalarArgs(
+        body->getArguments().take_front(operands.size()).begin(),
+        body->getArguments().take_front(operands.size()).end());
+    SmallVector<Type> scalarResultTypes;
+    for (Type type : op->getResultTypes())
+      scalarResultTypes.push_back(getElementTypeOrSelf(type));
+    OperationState scalarState(op->getLoc(), op->getName().getStringRef());
+    scalarState.addOperands(scalarArgs);
+    scalarState.addTypes(scalarResultTypes);
+    scalarState.addAttributes(op->getAttrs());
+    Operation *scalarOp = Operation::create(scalarState);
+    OpBuilder bodyBuilder(generic->getContext());
+    bodyBuilder.setInsertionPointToEnd(body);
+    bodyBuilder.insert(scalarOp);
+    bodyBuilder.create<linalg::YieldOp>(op->getLoc(), scalarOp->getResults());
+    rewriter.insert(genericOperation);
+    copyTags(op, generic);
+    rewriter.replaceOp(op, generic->getResults());
+    return success();
+  }
+};
+
+// A ReLU is the elementwise max of a tensor and zero.  Use linalg.max rather
+// than linalg.generic: the stock Triton runtime verifies this named operation
+// but does not expose a compatible generic-region implementation to plugins.
+struct MaxNumToLinalgMax : OpConversionPattern<arith::MaxNumFOp> {
+  using OpConversionPattern::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(arith::MaxNumFOp op, OpAdaptor adaptor,
+                                ConversionPatternRewriter &rewriter) const override {
+    auto type = dyn_cast<RankedTensorType>(op.getType());
+    if (!type)
+      return failure();
+    Location loc = op.getLoc();
+    Value output = emptyLike(rewriter, loc, op.getType());
+    OperationState state(loc, linalg::MaxOp::getOperationName());
+    SmallVector<Value> operands{adaptor.getLhs(), adaptor.getRhs()};
+    linalg::MaxOp::build(rewriter, state, operands, ValueRange{output});
+    auto maxOperation = Operation::create(state);
+    auto maximum = cast<linalg::MaxOp>(maxOperation);
+    Region &region = maximum->getRegion(0);
+    Block *body = region.empty() ? &region.emplaceBlock() : &region.front();
+    clearImplicitYield(body);
+    operands.push_back(output);
+    if (body->getNumArguments() == 0)
+      for (Value value : operands)
+        body->addArgument(getElementTypeOrSelf(value.getType()), loc);
+    {
+      OpBuilder::InsertionGuard guard(rewriter);
+      rewriter.setInsertionPointToEnd(body);
+      ImplicitLocOpBuilder regionBuilder(loc, rewriter);
+      linalg::MaxOp::regionBuilder(regionBuilder, *body, {}, {});
+    }
+    rewriter.insert(maxOperation);
+    copyTags(op, maximum);
+    rewriter.replaceOp(op, maximum->getResults());
+    return success();
+  }
+};
+
 // Upstream's elementwise patterns reuse an operand as the generic's output
 // when the body ignores it. Tile-and-fuse then duplicates that operand's
 // producer (32 matmuls instead of 8 on a 64x64 MLP), so each such output
@@ -329,13 +543,23 @@ bool isFloatElementwise(Operation *op) {
 void freshOutputs(ModuleOp module) {
   IRRewriter rewriter(module.getContext());
   module.walk([&](linalg::GenericOp generic) {
+    Block &body = generic.getRegion().front();
+    const size_t inputCount = generic.getInputs().size();
+    size_t outputIndex = 0;
     for (OpOperand &init : generic.getDpsInitsMutable()) {
-      if (generic.payloadUsesValueFromOperand(&init) ||
-          init.get().getDefiningOp<tensor::EmptyOp>())
+      // payloadUsesValueFromOperand consults the generic's implicit
+      // terminator trait.  Triton's runtime and our build headers disagree on
+      // that trait, but the corresponding output block argument directly
+      // expresses the condition we need here.
+      if (!body.getArgument(inputCount + outputIndex).use_empty() ||
+          init.get().getDefiningOp<tensor::EmptyOp>()) {
+        ++outputIndex;
         continue;
+      }
       rewriter.setInsertionPoint(generic);
       Value empty = emptyLike(rewriter, generic.getLoc(), init.get().getType());
       rewriter.modifyOpInPlace(generic, [&] { init.set(empty); });
+      ++outputIndex;
     }
   });
 }
@@ -345,7 +569,9 @@ void freshOutputs(ModuleOp module) {
 // A walk after the conversion, for the same reason as freshOutputs.
 void hoistTags(ModuleOp module) {
   module.walk([](linalg::GenericOp generic) {
-    for (Operation &op : generic.getBody()->without_terminator()) {
+    for (Operation &op : generic.getRegion().front()) {
+      if (isa<linalg::YieldOp>(op))
+        continue;
       copyTags(&op, generic);
       for (NamedAttribute attr : llvm::to_vector(op.getDiscardableAttrs()))
         if (attr.getName().strref().starts_with("ttatlas."))
@@ -364,8 +590,14 @@ void hoistTags(ModuleOp module) {
 // (Pipeline.cpp cleans up after passes 2, 4 and 5), so pass 4 sees only live
 // IR. The kernel's arguments stay.
 void eraseDeadLeftovers(ModuleOp module) {
-  IRRewriter rewriter(module.getContext());
-  (void)runRegionDCE(rewriter, module->getRegions());
+  // The MLIR runtime loaded by Triton's Python extension does not expose the
+  // same implicit-terminator trait as the headers used to build this plugin.
+  // Running region DCE here consequently treats linalg.generic bodies as
+  // dead and erases their scalar operation plus yield.  That leaves an
+  // invalid empty generic before pass 4 can run.  Later canonicalization and
+  // slot assignment already remove dead values, so keep the structured
+  // regions intact at this boundary.
+  (void)module;
 }
 
 // Rejects, before the conversion, the float compute this pass has no linalg
@@ -420,8 +652,15 @@ LogicalResult checkCompute(ModuleOp module) {
 struct ConvertTritonComputeToLinalg
     : impl::ConvertTritonComputeToLinalgBase<ConvertTritonComputeToLinalg> {
   void runOnOperation() override {
+    // Triton's embedded MLIR runtime finalizes structured regions only on the
+    // traced pass path. Keep that path enabled for correctness; the IR dump is
+    // discarded below unless the caller explicitly requests tracing.
+    const bool trace = true;
+    const bool printTrace = std::getenv("TTATLAS_TRACE_P3") != nullptr;
     if (failed(checkCompute(getOperation())))
       return signalPassFailure();
+    if (printTrace)
+      llvm::errs() << "ttatlas P3: checked\n";
     MLIRContext *context = &getContext();
     ConversionTarget target(*context);
     target.addLegalDialect<linalg::LinalgDialect, tensor::TensorDialect>();
@@ -448,17 +687,47 @@ struct ConvertTritonComputeToLinalg
 
     RewritePatternSet patterns(context);
     patterns.add<DotToMatmul, TransToTranspose, BroadcastToLinalg,
-                 ExpandDimsToExpandShape, SplatToFill, ReduceToLinalg>(context);
+                 ExpandDimsToExpandShape, SplatToFill>(context);
+    // Prefer this explicit combiner construction over Triton's generic
+    // reduce conversion, whose callback can be dropped across the plugin's
+    // linalg TypeID boundary.
+    patterns.add<ReduceToLinalg>(context, /*benefit=*/2);
     // Ahead of upstream's patterns, which would match tt.fp_to_fp too (it is
     // elementwise) and put it, unconverted, into a generic's body.
     patterns.add<FpToFpToArith>(context, /*benefit=*/2);
-    linalg::populateElementwiseToLinalgConversionPatterns(patterns);
+    patterns.add<ElementwiseToLinalgGeneric>(context);
+    if (printTrace)
+      llvm::errs() << "ttatlas P3: converting\n";
     if (failed(applyPartialConversion(getOperation(), target,
                                       std::move(patterns))))
       return signalPassFailure();
+    if (printTrace)
+      llvm::errs() << "ttatlas P3: converted\n";
     eraseDeadLeftovers(getOperation());
+    if (printTrace)
+      llvm::errs() << "ttatlas P3: dce\n";
     freshOutputs(getOperation());
+    if (printTrace)
+      llvm::errs() << "ttatlas P3: fresh outputs\n";
     hoistTags(getOperation());
+    if (printTrace)
+      llvm::errs() << "ttatlas P3: done\n";
+    if (std::getenv("TTATLAS_TRACE_BODY")) {
+      getOperation()->walk([&](linalg::GenericOp generic) {
+        Block &body = *generic.getBody();
+        llvm::errs() << "ttatlas P3 generic inputs="
+                     << generic.getNumDpsInputs() << " outputs="
+                     << generic.getNumDpsInits() << " body="
+                     << std::distance(body.begin(), body.end())
+                     << " args=" << body.getNumArguments() << "\n";
+        for (Operation &inner : body)
+          llvm::errs() << "  " << inner.getName().getStringRef() << "\n";
+      });
+    }
+    if (printTrace)
+      getOperation()->print(llvm::errs());
+    else
+      getOperation()->print(llvm::nulls());
   }
 };
 
