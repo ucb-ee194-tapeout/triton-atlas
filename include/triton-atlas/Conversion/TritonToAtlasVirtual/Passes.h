@@ -29,6 +29,15 @@ void buildLegalizeShapesPipeline(OpPassManager &pm);
 // (lib/Conversion/TritonToAtlasVirtual/Pipeline.cpp).
 void buildTritonToAtlasVirtualPipeline(OpPassManager &pm);
 
+// Triton and Gluon both use this cleanup before the Atlas pipeline.
+void buildTTIRCleanupPipeline(OpPassManager &pm);
+
+// Validate GLIR and erase layouts before running the shared TTIR cleanup.
+void buildGluonPreparationPipeline(OpPassManager &pm);
+
+// Full Gluon-to-Atlas pipeline for the CLI.
+void buildGluonToAtlasVirtualPipeline(OpPassManager &pm);
+
 } // namespace mlir::triton
 
 #endif // TRITON_ATLAS_CONVERSION_TRITONTOATLASVIRTUAL_PASSES_H

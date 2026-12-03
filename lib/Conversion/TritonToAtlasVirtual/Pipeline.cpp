@@ -6,6 +6,7 @@
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Transforms/Passes.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
+#include "triton/Dialect/Triton/Transforms/Passes.h"
 
 namespace mlir::triton {
 
@@ -45,6 +46,30 @@ void buildTritonToAtlasVirtualPipeline(OpPassManager &pm) {
   pm.addPass(createConvertTritonToAtlasVirtual()); // 7
   // Pass 8 (atlas-mlir's verify-atlas-virtual-stream) is not part of this
   // pipeline yet.
+}
+
+// Use the Triton 3.9 TTIR cleanup order for both frontends. Atlas has no
+// tensor descriptor hardware, so always rewrite descriptors into pointers.
+void buildTTIRCleanupPipeline(OpPassManager &pm) {
+  pm.addPass(createInlinerPass());
+  pm.addPass(createTritonRewriteTensorDescriptorToPointer());
+  pm.addPass(createCanonicalizerPass());
+  pm.addPass(createTritonCombineOps());
+  pm.addPass(createTritonReorderBroadcast());
+  pm.addPass(createCSEPass());
+  pm.addPass(createSymbolDCEPass());
+  pm.addPass(createTritonLoopUnroll());
+}
+
+void buildGluonPreparationPipeline(OpPassManager &pm) {
+  pm.addPass(createValidateGluon());
+  pm.addPass(createLowerGluonLayoutsToTTIR());
+  buildTTIRCleanupPipeline(pm);
+}
+
+void buildGluonToAtlasVirtualPipeline(OpPassManager &pm) {
+  buildGluonPreparationPipeline(pm);
+  buildTritonToAtlasVirtualPipeline(pm);
 }
 
 } // namespace mlir::triton
