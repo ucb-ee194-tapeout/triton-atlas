@@ -73,19 +73,6 @@ arith::ConstantOp constantBehind(Value value, bool throughLoad = false) {
   return nullptr;
 }
 
-// The combiner of a tt.reduce that is a max or min (the one op of the region
-// besides tt.reduce.return), else null.
-Operation *maxMinCombiner(Operation *op) {
-  auto reduce = dyn_cast<ReduceOp>(op);
-  if (!reduce)
-    return nullptr;
-  Operation *combiner = &reduce.getCombineOp().front().front();
-  return isa<arith::MaximumFOp, arith::MinimumFOp, arith::MaxNumFOp,
-             arith::MinNumFOp>(combiner)
-             ? combiner
-             : nullptr;
-}
-
 // Whether BF16 holds the number exactly.
 bool exactInBf16(const APFloat &number) {
   APFloat copy = number;
@@ -271,7 +258,10 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
       rule == TTATLAS_RULE(torch_arith_maxnumf_bf16_result) ||
       rule == TTATLAS_RULE(torch_arith_minimumf_bf16_result) ||
       rule == TTATLAS_RULE(torch_arith_minnumf_bf16_result) ||
-      (maxMinCombiner(op) && rule.starts_with("atlas-mlir/tt.reduce:"))) {
+      rule == TTATLAS_RULE(atlas_mlir_tt_reduce_maximumf_bf16_result) ||
+      rule == TTATLAS_RULE(atlas_mlir_tt_reduce_maxnumf_bf16_result) ||
+      rule == TTATLAS_RULE(torch_tt_reduce_minimumf_bf16_result) ||
+      rule == TTATLAS_RULE(torch_tt_reduce_minnumf_bf16_result)) {
     for (Value operand : op->getOperands()) {
       arith::ConstantOp constant = constantBehind(operand, true);
       if (constant && anyFloat(constant.getValue(), [](const APFloat &number) {
@@ -285,9 +275,11 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
     }
   }
   std::optional<ttatlas::numerics::Rule> id = ttatlas::numerics::findRule(rule);
+  if (!id)
+    return success();
   for (const ttatlas::numerics::InputRange &range :
        ttatlas::numerics::kInputRanges) {
-    if (!id || range.rule != *id)
+    if (range.rule != *id)
       continue;
     arith::ConstantOp constant = constantBehind(op->getOperand(range.operand));
     if (constant && anyFloat(constant.getValue(), [&](const APFloat &x) {

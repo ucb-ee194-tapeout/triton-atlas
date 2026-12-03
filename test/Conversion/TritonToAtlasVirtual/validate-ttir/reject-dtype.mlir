@@ -129,6 +129,22 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
+// The same for a min reduction, whose torch rule has the torch authority.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @reduce_min_minus_zero() {
+    %minus_zero = arith.constant dense<-0.000000e+00> : tensor<32x32xbf16>
+    // expected-error @below {{atlas: unsupported tt.reduce: numerics rule torch/tt.reduce:minimumf:bf16.result: a -0 constant operand}}
+    %m = "tt.reduce"(%minus_zero) <{axis = 1 : i32}> ({
+    ^bb0(%u: bf16, %v: bf16):
+      %w = arith.minimumf %u, %v : bf16
+      tt.reduce.return %w : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
 // An infinity is refused under torch when a user other than a max or min reads it: exp's rule excludes it.
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @inf_into_exp() {

@@ -1254,8 +1254,9 @@ Sources: [`hw/vredsum.row.bf16.result`](#source-hwvredsumrowbf16result) (hw) · 
 | Profiles | torch |
 | Meaning | A row maximum runs on the device with the hardware's total bit ordering, from a -inf initializer. Inside softmax, per-tile maxima combine with the element-wise device max. |
 | Lowering | VPU row max; element-wise VPU max for combining tiles. |
-| Domain | all BF16 values, ordered per hw/vmaximum.bf16.compare. |
+| Domain | all BF16 values except -0, ordered per hw/vmaximum.bf16.compare. A -0 constant is refused at compile time; a -0 that arrives as data is not checked. |
 | Differs from torch | raw-bit total order: -0 is below +0, and a NaN is ordered by its bits instead of propagating. |
+| Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 
 Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`atlas-mlir/tt.reduce:maximumf:bf16.result#atlas-mlir`](#source-atlas-mlirttreducemaximumfbf16resultatlas-mlir) (atlas-mlir)
 
@@ -1267,7 +1268,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`a
 | Profiles | torch |
 | Meaning | as atlas-mlir/tt.reduce:maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree. |
 | Lowering | VPU row max; element-wise VPU max for combining tiles. |
-| Domain | as atlas-mlir/tt.reduce:maximumf:bf16.result, and rows free of NaN; a NaN input is refused (triton-atlas/float.nan). |
+| Domain | as atlas-mlir/tt.reduce:maximumf:bf16.result (no -0), and rows free of NaN; a NaN input is refused (triton-atlas/float.nan). |
 | Differs from torch | raw-bit total order: -0 is below +0 (torch treats them as equal); NaN rows are refused. |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 | Note | Triton's default tl.max over a BF16 row (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits the maximumf combiner. The two differ only when an input is NaN. |
@@ -1282,7 +1283,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`a
 | Profiles | torch |
 | Meaning | a row min returns torch's amin, which propagates NaN and treats -0 and +0 as equal. |
 | Lowering | VPU row min. |
-| Domain | rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with torch's amin. |
+| Domain | rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with torch's amin. A -0 constant is refused at compile time; a -0 that arrives as data is not checked. |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 | Note | atlas-mlir compiles no row min; this domain is triton-atlas's own. |
 
@@ -1296,7 +1297,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Profiles | torch |
 | Meaning | as torch/tt.reduce:minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree. |
 | Lowering | VPU row min. |
-| Domain | as torch/tt.reduce:minimumf:bf16.result, and rows free of NaN; a NaN input is refused (triton-atlas/float.nan). |
+| Domain | as torch/tt.reduce:minimumf:bf16.result (no -0 constant), and rows free of NaN; a NaN input is refused (triton-atlas/float.nan). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 | Note | Triton's default tl.min over a BF16 row (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits the maximumf combiner. The two differ only when an input is NaN. |
 

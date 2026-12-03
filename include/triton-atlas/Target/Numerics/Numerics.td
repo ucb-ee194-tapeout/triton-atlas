@@ -762,7 +762,8 @@ def R_atlas_mlir_tt_reduce_maximumf_bf16_result : Rule {  // atlas-mlir/tt.reduc
   let Status = "implemented";
   let Meaning = [{A row maximum runs on the device with the hardware's total bit ordering, from a -inf initializer. Inside softmax, per-tile maxima combine with the element-wise device max.}];
   let Lowering = [{VPU row max; element-wise VPU max for combining tiles.}];
-  let Domain = [{all BF16 values, ordered per hw/vmaximum.bf16.compare.}];
+  let Domain = [{all BF16 values except -0, ordered per hw/vmaximum.bf16.compare. A -0 constant is refused at compile time; a -0 that arrives as data is not checked.}];
+  let AssumesDomain = 1;
   let DiffersFromTorch = [{raw-bit total order: -0 is below +0, and a NaN is ordered by its bits instead of propagating.}];
   let Because = [S_hw_vmaximum_bf16_compare, S_atlas_mlir_tt_reduce_maximumf_bf16_result_by_atlas_mlir];
 }
@@ -774,7 +775,7 @@ def R_atlas_mlir_tt_reduce_maxnumf_bf16_result : Rule {  // atlas-mlir/tt.reduce
   let Status = "implemented";
   let Meaning = [{as atlas-mlir/tt.reduce:maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree.}];
   let Lowering = [{VPU row max; element-wise VPU max for combining tiles.}];
-  let Domain = [{as atlas-mlir/tt.reduce:maximumf:bf16.result, and rows free of NaN; a NaN input is refused (triton-atlas/float.nan).}];
+  let Domain = [{as atlas-mlir/tt.reduce:maximumf:bf16.result (no -0), and rows free of NaN; a NaN input is refused (triton-atlas/float.nan).}];
   let DiffersFromTorch = [{raw-bit total order: -0 is below +0 (torch treats them as equal); NaN rows are refused.}];
   let AssumesDomain = 1;
   let Note = [{Triton's default tl.max over a BF16 row (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits the maximumf combiner. The two differ only when an input is NaN.}];
@@ -789,7 +790,7 @@ def R_torch_tt_reduce_minimumf_bf16_result : Rule {  // torch/tt.reduce:minimumf
   let Status = "implemented";
   let Meaning = [{a row min returns torch's amin, which propagates NaN and treats -0 and +0 as equal.}];
   let Lowering = [{VPU row min.}];
-  let Domain = [{rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with torch's amin.}];
+  let Domain = [{rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with torch's amin. A -0 constant is refused at compile time; a -0 that arrives as data is not checked.}];
   let AssumesDomain = 1;
   let Note = [{atlas-mlir compiles no row min; this domain is triton-atlas's own.}];
   let See = ["atlas-mlir/tt.reduce:maximumf:bf16.result"];
@@ -803,7 +804,7 @@ def R_torch_tt_reduce_minnumf_bf16_result : Rule {  // torch/tt.reduce:minnumf:b
   let Status = "implemented";
   let Meaning = [{as torch/tt.reduce:minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree.}];
   let Lowering = [{VPU row min.}];
-  let Domain = [{as torch/tt.reduce:minimumf:bf16.result, and rows free of NaN; a NaN input is refused (triton-atlas/float.nan).}];
+  let Domain = [{as torch/tt.reduce:minimumf:bf16.result (no -0 constant), and rows free of NaN; a NaN input is refused (triton-atlas/float.nan).}];
   let AssumesDomain = 1;
   let Note = [{Triton's default tl.min over a BF16 row (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits the maximumf combiner. The two differ only when an input is NaN.}];
   let See = ["torch/tt.reduce:minimumf:bf16.result", "atlas-mlir/tt.reduce:maximumf:bf16.result"];
