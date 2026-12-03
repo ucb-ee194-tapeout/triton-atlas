@@ -641,6 +641,7 @@ struct Emitter {
       for (int64_t value : op.getStaticStrides())
         llvm::errs() << value << ",";
       llvm::errs() << "\n";
+      op->dump();
     }
     FailureOr<SmallVector<unsigned>> flat =
         region(op, source, op.getStaticOffsets(), op.getStaticSizes(),
