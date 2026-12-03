@@ -208,6 +208,13 @@ struct Emitter {
     if (auto constant = value.getDefiningOp<arith::ConstantOp>())
       if (auto scalar = dyn_cast<FloatAttr>(constant.getValue()))
         return addCell(splat(bf16Bits(scalar.getValue())));
+    if (std::getenv("TTATLAS_TRACE_OPS")) {
+      Operation *def = value.getDefiningOp();
+      llvm::errs() << "ttatlas missing tile type=" << value.getType()
+                   << " def="
+                   << (def ? def->getName().getStringRef() : "block-arg")
+                   << "\n";
+    }
     return reject(user, "an operand is not one defined tile (pass 4 leaves one "
                         "tile per compute value)");
   }
