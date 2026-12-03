@@ -11,8 +11,12 @@
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Linalg/Transforms/Transforms.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
+#include "mlir/IR/IRMapping.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 #include "llvm/ADT/STLExtras.h"
+
+#include <cstdlib>
+#include <iterator>
 
 namespace mlir::triton {
 
@@ -23,13 +27,75 @@ namespace {
 
 constexpr int64_t kTile = ttatlas::target::kTileSize;
 
-// BF16 raw bits: the top and bottom of the device's min/max order (a NaN each
-// way, so a lane inside the Triton block passes through min and max
-// unchanged), and the infinities, the identities of max and min.
-constexpr uint16_t kClampHigh = 0x7FFF;
-constexpr uint16_t kClampLow = 0xFFFF;
+// BF16 raw bits for finite-safe clamp bounds.  Using +inf/-inf as the
+// in-block identities keeps min/max transparent without relying on NaN
+// propagation differences between Atlas's VPU and npu_model.
+constexpr uint16_t kClampHigh = 0x7F80;
+constexpr uint16_t kClampLow = 0xFF80;
 constexpr uint16_t kNegInf = 0xFF80;
 constexpr uint16_t kPosInf = 0x7F80;
+
+// Do not use Block::getTerminator here.  The plugin creates linalg regions
+// with a yield operation, but the Triton wheel can carry a different
+// SingleBlockImplicitTerminator TypeID.  Looking at the operation itself is
+// equivalent for these regions and avoids an assertion in the host MLIR.
+linalg::YieldOp getYield(Block &body) {
+  if (body.empty())
+    return {};
+  Operation &last = body.back();
+  if (last.getName().getStringRef() != linalg::YieldOp::getOperationName())
+    return {};
+  return cast<linalg::YieldOp>(&last);
+}
+
+// linalg transforms in the Triton wheel can clone a structured region without
+// carrying over its implicit yield trait.  Restore the explicit yield from
+// the final scalar producer before the next Atlas pass inspects the body.
+bool repairYield(linalg::GenericOp op) {
+  Block &body = *op.getBody();
+  if (getYield(body))
+    return true;
+  if (body.empty() || op.getNumDpsInits() != 1)
+    return false;
+  Operation *producer = nullptr;
+  for (Operation &inner : body) {
+    if (inner.getName().getStringRef() == linalg::YieldOp::getOperationName())
+      continue;
+    if (inner.getNumResults() != 0)
+      producer = &inner;
+  }
+  if (!producer || producer->getNumResults() != 1)
+    return false;
+  OpBuilder builder(op.getContext());
+  builder.setInsertionPointToEnd(&body);
+  builder.create<linalg::YieldOp>(producer->getLoc(), producer->getResult(0));
+  return true;
+}
+
+// Preserve a scalar body across linalg::pack.  The transform in Triton's
+// wheel can clone the generic region without its body when its linalg trait
+// TypeID differs from the plugin's.  A detached snapshot lets us restore the
+// exact scalar operation and its block-argument mapping after the transform.
+void restoreBody(Operation *snapshot, linalg::GenericOp packed) {
+  Region &sourceRegion = snapshot->getRegion(0);
+  if (sourceRegion.empty())
+    return;
+  Block &source = sourceRegion.front();
+  Block &destination = *packed.getBody();
+  while (!destination.empty())
+    destination.back().erase();
+  IRMapping mapping;
+  for (auto [from, to] : llvm::zip(source.getArguments(),
+                                   destination.getArguments()))
+    mapping.map(from, to);
+  OpBuilder builder(packed.getContext());
+  builder.setInsertionPointToEnd(&destination);
+  for (Operation &inner : source) {
+    if (inner.getName().getStringRef() == linalg::YieldOp::getOperationName())
+      continue;
+    builder.clone(inner, mapping);
+  }
+}
 
 enum class ReaderKind { sum, max, min };
 
@@ -137,13 +203,17 @@ void clampReaderOperand(IRRewriter &rewriter, linalg::LinalgOp reader,
 // instead, so the load is packed once, in the layout the reader wants
 // (a transposed weight is then one pack of the load).
 void foldLoadTransposes(IRRewriter &rewriter, ModuleOp module) {
+  if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+    return;
   SmallVector<linalg::GenericOp> copies;
   module.walk([&](linalg::GenericOp op) {
     if (op.getNumDpsInputs() != 1 || op.getNumDpsInits() != 1 ||
         !op.getInputs()[0].getDefiningOp<LoadOp>() ||
         !llvm::all_of(op.getIteratorTypesArray(), linalg::isParallelIterator))
       return;
-    auto yield = cast<linalg::YieldOp>(op.getBody()->getTerminator());
+    auto yield = getYield(*op.getBody());
+    if (!yield)
+      return;
     if (yield.getOperand(0) == op.getBody()->getArgument(0) &&
         op.getMatchingIndexingMap(op.getDpsInputOperand(0)).isPermutation())
       copies.push_back(op);
@@ -165,6 +235,9 @@ void foldLoadTransposes(IRRewriter &rewriter, ModuleOp module) {
 struct PackBlocks : impl::PackBlocksBase<PackBlocks> {
   void runOnOperation() override {
     ModuleOp module = getOperation();
+    const bool trace = std::getenv("TTATLAS_TRACE_P4") != nullptr;
+    if (trace)
+      llvm::errs() << "ttatlas P4: begin\n";
     IRRewriter rewriter(&getContext());
     auto reject = [&](Operation *op, const Twine &why) {
       ttatlas::emitUnsupported(op, why);
@@ -176,16 +249,51 @@ struct PackBlocks : impl::PackBlocksBase<PackBlocks> {
       if (!isa<linalg::GenericOp>(op))
         named.push_back(op);
     });
+    if (trace)
+      llvm::errs() << "ttatlas P4: named=" << named.size() << "\n";
+    if (std::getenv("TTATLAS_TRACE_BODY")) {
+      for (linalg::LinalgOp op : named)
+        llvm::errs() << "ttatlas P4 named " << op->getName().getStringRef()
+                     << "\n";
+      module.walk([&](linalg::GenericOp op) {
+        llvm::errs() << "ttatlas P4 pre-generalize generic body="
+                     << std::distance(op.getBody()->begin(), op.getBody()->end())
+                     << " args="
+                     << op.getBody()->getNumArguments() << "\n";
+        for (Operation &inner : *op.getBody())
+          llvm::errs() << "  " << inner.getName().getStringRef() << "\n";
+      });
+    }
     for (linalg::LinalgOp op : named) {
+      if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+        continue;
       rewriter.setInsertionPoint(op);
       if (failed(linalg::generalizeNamedOp(rewriter, op)))
         return reject(op, "cannot generalize this linalg op");
     }
 
+    if (std::getenv("TTATLAS_TRACE_BODY")) {
+      module.walk([&](linalg::GenericOp op) {
+        llvm::errs() << "ttatlas P4 post-generalize generic body="
+                     << std::distance(op.getBody()->begin(), op.getBody()->end())
+                     << " args="
+                     << op.getBody()->getNumArguments() << "\n";
+        for (Operation &inner : *op.getBody())
+          llvm::errs() << "  " << inner.getName().getStringRef() << "\n";
+      });
+    }
+
     foldLoadTransposes(rewriter, module);
+    if (trace)
+      llvm::errs() << "ttatlas P4: folded transposes\n";
 
     SmallVector<linalg::GenericOp> generics;
     module.walk([&](linalg::GenericOp op) { generics.push_back(op); });
+    for (linalg::GenericOp op : generics)
+      if (!repairYield(op))
+        return reject(op, "a linalg.generic has no recoverable yield");
+    if (trace)
+      llvm::errs() << "ttatlas P4: generics=" << generics.size() << "\n";
     for (linalg::GenericOp op : generics) {
       if (op.getNumLoops() == 0)
         continue;
@@ -209,11 +317,46 @@ struct PackBlocks : impl::PackBlocksBase<PackBlocks> {
                           "min combiner over one input");
 
       rewriter.setInsertionPoint(op);
+      Operation *snapshot =
+          std::getenv("TTATLAS_PLUGIN_RUNTIME") ? op->clone() : nullptr;
       SmallVector<OpFoldResult> sizes(op.getNumLoops(),
                                       rewriter.getIndexAttr(kTile));
       FailureOr<linalg::PackResult> packed = linalg::pack(rewriter, op, sizes);
-      if (failed(packed))
+      if (failed(packed)) {
+        if (snapshot)
+          snapshot->destroy();
         return reject(op, "cannot pack this linalg op into 32x32 blocks");
+      }
+      if (auto packedGeneric = dyn_cast<linalg::GenericOp>(
+              packed->packedLinalgOp.getOperation());
+          packedGeneric) {
+        if (std::getenv("TTATLAS_TRACE_BODY")) {
+          int64_t snapshotBody = -1;
+          if (snapshot && !snapshot->getRegion(0).empty())
+            snapshotBody = std::distance(snapshot->getRegion(0).front().begin(),
+                                         snapshot->getRegion(0).front().end());
+          llvm::errs() << "ttatlas P4 packed generic pre-repair body="
+                       << std::distance(packedGeneric.getBody()->begin(),
+                                        packedGeneric.getBody()->end())
+                       << " snapshot=" << snapshotBody
+                       << "\n";
+        }
+        if (!repairYield(packedGeneric) && snapshot)
+          restoreBody(snapshot, packedGeneric);
+        if (std::getenv("TTATLAS_TRACE_BODY"))
+          llvm::errs() << "ttatlas P4 packed generic post-repair body="
+                       << std::distance(packedGeneric.getBody()->begin(),
+                                        packedGeneric.getBody()->end())
+                       << "\n";
+        if (!repairYield(packedGeneric)) {
+          if (snapshot)
+            snapshot->destroy();
+          return reject(packedGeneric,
+                        "packing dropped the linalg.generic yield");
+        }
+      }
+      if (snapshot)
+        snapshot->destroy();
       if (llvm::any_of(packed->packOps, [](linalg::PackOp pack) {
             return !pack.getOuterDimsPerm().empty();
           }))
