@@ -97,10 +97,11 @@ std::string siteKey(Operation *op) {
 // Pass 1 picks the numerics rule of every accepted op with the generated
 // selectRule() and records it on the module (ttatlas.numerics_rules). It
 // decides here because pass 1 sees every TTIR op and the kernel options, and a
-// refusal still points at the user's op. An op is refused when it has no rule,
-// when the profile forbids a setting in effect, or when its rule's status is
-// refused. Rules that depend on matmul_unit are recorded by pass 7, which emits
-// the K chains on that unit.
+// refusal still points at the user's op. An op is refused in four cases: it
+// has no rule; the profile forbids a setting in effect; its rule's status is
+// refused; or a check in ProfileChecks.cpp finds it outside the rule's domain.
+// Rules that depend on matmul_unit are recorded by pass 7, which emits the K
+// chains on that unit.
 LogicalResult recordRules(ModuleOp module) {
   num::Options options = tta::moduleOptions(module);
   StringRef profile = tta::numericsOption(module, "numerics_profile");
@@ -108,6 +109,15 @@ LogicalResult recordRules(ModuleOp module) {
     // The combiner of a tt.reduce belongs to the tt.reduce site.
     if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
       return WalkResult::advance();
+    auto emitRule = [&](const Twine &reason, StringRef rule) {
+      // The id goes in the text too, so a message names its rule.
+      tta::emitUnsupported(op, "numerics rule " + rule + ": " + reason, rule);
+    };
+    // Before the unit check below skips every tt.dot: torch takes only the
+    // accumulators its rules cover.
+    if (auto dot = dyn_cast<DotOp>(op);
+        dot && profile == "torch" && failed(checkTorchDot(dot, emitRule)))
+      return WalkResult::interrupt();
     StringRef name = op->getName().getStringRef();
     std::string key = siteKey(op);
     std::optional<num::Site> site = num::findSite(key);
@@ -142,6 +152,8 @@ LogicalResult recordRules(ModuleOp module) {
       tta::emitUnsupported(op, "refused by numerics rule " + id, id);
       return WalkResult::interrupt();
     }
+    if (failed(checkRuleDomain(op, num::ruleInfo(*chosen.rule).id, emitRule)))
+      return WalkResult::interrupt();
     tta::recordRule(module, *chosen.rule, siteName, op->getLoc());
     return WalkResult::advance();
   });

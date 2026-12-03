@@ -6,6 +6,7 @@
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/TypeUtilities.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include "triton/Dialect/Triton/IR/Dialect.h"
 #include "triton/Dialect/Triton/IR/Types.h"
 
 namespace mlir::triton::validate {
@@ -29,6 +30,21 @@ void populateDropPatterns(RewritePatternSet &patterns);
 // The condition of a conditionally legal op, e.g. "tt.reduce on axis 1 only"
 // (Conditions.cpp). Success for every other op.
 LogicalResult checkConditions(Operation *op, EmitFn emit);
+
+// Like EmitFn, with the id of the numerics rule the refusal is about.
+using RuleEmitFn = function_ref<void(const Twine &reason, StringRef rule)>;
+
+// Pass 1's checks that need the numerics profile (ProfileChecks.cpp).
+// numerics_profile = torch accepts a tt.dot only when its accumulator is a +0
+// constant or the iter_arg of a K loop that starts from +0; a link from
+// another dot, or a bias, is refused naming the rule that is not lowered yet.
+LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit);
+
+// Checks the domain of the rule chosen for `op`, when that rule has a check
+// that Conditions.cpp can't make: an f32 to BF16 cast must read a matmul
+// result, an f32 constant must be exactly a BF16 value. Success for every other
+// rule.
+LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit);
 
 // The element type a load or store moves in host memory: the pointee of its
 // pointer operand (one pointer or a tensor of them). Triton's type verifier

@@ -364,6 +364,7 @@ def R_torch_arith_truncf_f32_bf16_result : Rule {  // torch/arith.truncf:f32->bf
   let Subject = Site_arith_truncf_f32_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{arith.truncf rounds an f32 value once to the nearest BF16, ties to even.}];
   let Lowering = [{no instruction: the cast is admitted only on a `tl.dot` result or its zero-started K32 accumulator chain, which the MXU already reads out as BF16, so it is exact.}];
   let Domain = [{`tl.dot` results and zero-started K32 chains only. Every other f32 to BF16 cast is refused with a named error.}];
@@ -376,6 +377,7 @@ def R_torch_tt_fp_to_fp_f32_bf16_result : Rule {  // torch/tt.fp_to_fp:f32->bf16
   let Subject = Site_tt_fp_to_fp_f32_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{tt.fp_to_fp rounds an f32 value once to the nearest BF16, ties to even.}];
   let Lowering = [{no instruction: the cast is admitted only on a `tl.dot` result or its zero-started K32 accumulator chain, which the MXU already reads out as BF16, so it is exact.}];
   let Domain = [{`tl.dot` results and zero-started K32 chains only. Every other f32 to BF16 cast is refused with a named error.}];
@@ -1245,6 +1247,7 @@ def R_triton_atlas_scf_for_result : Rule {  // triton-atlas/scf.for.result
   let Subject = Site_scf_for;
   let Profiles = [Profile_isa, Profile_torch];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{iterations run in program order; loop-carried float values are never reassociated across iterations}];
   let Lowering = [{the loop body unrolled or iterated in program order.}];
   let Domain = [{loops with compile-time trip counts; runtime control flow is refused by pass 1.}];
@@ -1268,6 +1271,7 @@ def R_triton_atlas_arith_constant_f32_result_f32_arithmetic_refuse : Rule {  // 
   let When = [Setting<f32_arithmetic, "refuse">];
   let Profiles = [Profile_isa, Profile_torch];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{an f32 constant is accepted when it is exactly a BF16 value, else refused}];
   let Lowering = [{the constant used as its BF16 value.}];
   let Domain = [{f32 constants that are exactly BF16 values.}];

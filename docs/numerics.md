@@ -79,7 +79,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Rule | Profiles | Status |
 |---|---|---|
 | [`triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16`](#triton-atlasarithconstantf32resultf32_arithmeticbf16) | isa | planned |
-| [`triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse`](#triton-atlasarithconstantf32resultf32_arithmeticrefuse) | isa, torch | planned |
+| [`triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse`](#triton-atlasarithconstantf32resultf32_arithmeticrefuse) | isa, torch | implemented |
 
 #### `triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16`
 
@@ -97,7 +97,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa, torch |
 | Meaning | an f32 constant is accepted when it is exactly a BF16 value, else refused |
 | Lowering | the constant used as its BF16 value. |
@@ -436,14 +436,14 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith
 
 | Rule | Profiles | Status |
 |---|---|---|
-| [`torch/arith.truncf:f32->bf16.result`](#torcharithtruncff32-bf16result) | torch | planned |
+| [`torch/arith.truncf:f32->bf16.result`](#torcharithtruncff32-bf16result) | torch | implemented |
 | [`triton-atlas/arith.truncf:f32->bf16.result`](#triton-atlasarithtruncff32-bf16result) | isa | planned |
 
 #### `torch/arith.truncf:f32->bf16.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | arith.truncf rounds an f32 value once to the nearest BF16, ties to even. |
 | Lowering | no instruction: the cast is admitted only on a `tl.dot` result or its zero-started K32 accumulator chain, which the MXU already reads out as BF16, so it is exact. |
@@ -736,13 +736,13 @@ Sources: [`hw/math.tanh:bf16.result#hw`](#source-hwmathtanhbf16resulthw) (hw) ·
 
 | Rule | Profiles | Status |
 |---|---|---|
-| [`triton-atlas/scf.for.result`](#triton-atlasscfforresult) | isa, torch | planned |
+| [`triton-atlas/scf.for.result`](#triton-atlasscfforresult) | isa, torch | implemented |
 
 #### `triton-atlas/scf.for.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | isa, torch |
 | Meaning | iterations run in program order; loop-carried float values are never reassociated across iterations |
 | Lowering | the loop body unrolled or iterated in program order. |
@@ -1085,7 +1085,7 @@ Sources: [`triton-atlas/tt.extern_elementwise:other.support#triton`](#source-tri
 | Rule | Profiles | Status |
 |---|---|---|
 | [`torch/tt.fp_to_fp:bf16->f32.result`](#torchttfp_to_fpbf16-f32result) | torch | planned |
-| [`torch/tt.fp_to_fp:f32->bf16.result`](#torchttfp_to_fpf32-bf16result) | torch | planned |
+| [`torch/tt.fp_to_fp:f32->bf16.result`](#torchttfp_to_fpf32-bf16result) | torch | implemented |
 | [`triton-atlas/tt.fp_to_fp:bf16->f32.result`](#triton-atlasttfp_to_fpbf16-f32result) | isa | planned |
 | [`triton-atlas/tt.fp_to_fp:f32->bf16.result`](#triton-atlasttfp_to_fpf32-bf16result) | isa | planned |
 
@@ -1105,7 +1105,7 @@ Sources: [`torch/arith.extf:bf16->f32.result#atlas-mlir`](#source-torcharithextf
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | tt.fp_to_fp rounds an f32 value once to the nearest BF16, ties to even. |
 | Lowering | no instruction: the cast is admitted only on a `tl.dot` result or its zero-started K32 accumulator chain, which the MXU already reads out as BF16, so it is exact. |
