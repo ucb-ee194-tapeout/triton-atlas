@@ -74,8 +74,9 @@ the option tables, and fails when the spec is incomplete or unbacked: an op site
 and value of each option its rules depend on, a duplicate rule, a rule with no source, a source no rule cites, or a
 rule whose sources don't include its own authority (a `torch/` rule must cite PyTorch). Pass 1 records the rule of
 every op it accepts on the module, and pass 7 adds the matmul rule for the unit it used; the kernel manifest lists
-each rule with its op site and count. The build also writes every rule next to its sources to
-`build/plugin/include/TTAtlas/numerics.md`, for review. `make spec.refs` checks that every cited source line exists;
+each rule with its op site and count. Every rule and its sources can be read in
+[`docs/numerics.md`](docs/numerics.md), a page generated from the spec; after changing the spec, run `make spec.md`
+and commit the page with it (`make test` fails when it is stale). `make spec.refs` checks that every cited source line exists;
 it is the only target that needs network.
 
 **How this differs from upstream Triton.** Upstream chooses precision per `tl.dot`, with `input_precision` (on

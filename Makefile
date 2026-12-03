@@ -163,12 +163,17 @@ test.numerical: build.tools ## run matmul_relu on npu_model and compare every ou
 # ----------------------------------------------------------------------------------------------------------------------
 # Spec: include/TTAtlas/TTAtlasNumerics.td and TTAtlasNumericsSources.td
 # ----------------------------------------------------------------------------------------------------------------------
-# The build checks the spec and its sources (tools/numerics-tblgen) and writes the rules table for review to
-# build/plugin/include/TTAtlas/numerics.md.
+# The build checks the spec and its sources (tools/numerics-tblgen) and writes the rules page to
+# build/plugin/include/TTAtlas/numerics.md. A copy is committed as docs/numerics.md, so it can be read on GitHub;
+# test/spec/numerics-md-fresh.test fails when the copy is stale.
 
 PYTHON ?= .venv/bin/python
 
 # Network only here, never in make test. NUMERICS_REFS_DIR=<dir> holds one clone per repo (default build/spec-refs).
+.PHONY: spec.md
+spec.md: build.plugin ## refresh docs/numerics.md, the committed rules page, after a change to the spec
+	cp build/plugin/include/TTAtlas/numerics.md docs/numerics.md
+
 .PHONY: spec.refs
 spec.refs: build.plugin ## check every source ref exists at its pinned commit; clones the repos if missing (needs network)
 	$(PYTHON) scripts/check_numerics_refs.py --fetch

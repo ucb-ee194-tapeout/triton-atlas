@@ -1,0 +1,5 @@
+# The committed rules page, docs/numerics.md, is what the spec generates. If this fails, run `make spec.md` and
+# commit docs/numerics.md with the .td change.
+#
+# RUN: numerics-tblgen %S/../../include/TTAtlas/TTAtlasNumerics.td -I %S/../../include -o %t.inc --table %t.md
+# RUN: diff %S/../../docs/numerics.md %t.md
