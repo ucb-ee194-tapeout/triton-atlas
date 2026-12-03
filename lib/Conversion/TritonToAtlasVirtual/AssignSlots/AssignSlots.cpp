@@ -39,27 +39,6 @@ using ttatlas::SlotRole;
 using ttatlas::VectorLayout;
 constexpr int64_t kTile = ttatlas::target::kTileSize;
 
-// In the plugin runtime, a load can reach its linalg.pack through a tensor
-// view (the standalone transpose-fold pass is deliberately unavailable across
-// the Triton/MLIR runtime boundary).  Such a load is still a host input; do
-// not attach direct-tile slots to it or the emitter will try to tile the view
-// itself.
-bool feedsPack(Value value, DenseSet<Value> &seen) {
-  if (!seen.insert(value).second)
-    return false;
-  for (Operation *user : value.getUsers()) {
-    if (isa<linalg::PackOp>(user))
-      return true;
-    if (!isa<tensor::ExtractSliceOp, tensor::CollapseShapeOp,
-              tensor::ExpandShapeOp, arith::ExtFOp, arith::TruncFOp,
-              FpToFpOp>(user))
-      continue;
-    if (user->getNumResults() == 1 && feedsPack(user->getResult(0), seen))
-      return true;
-  }
-  return false;
-}
-
 // What one tt.load or tt.store says about memory.
 struct Access {
   Operation *op;
@@ -684,8 +663,10 @@ struct Assigner {
         return false;
     for (Operation *op : memoryOps) {
       auto load = dyn_cast<LoadOp>(op);
-      DenseSet<Value> seen;
-      bool packed = load && feedsPack(load.getResult(), seen);
+      bool packed =
+          load && llvm::any_of(load->getUsers(), [](Operation *user) {
+            return isa<linalg::PackOp, arith::ExtFOp, arith::TruncFOp>(user);
+          });
       if (load && !packed && !load->use_empty() && !assignCopy(op, true))
         return false;
     }
