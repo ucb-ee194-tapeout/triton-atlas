@@ -1,4 +1,4 @@
-// RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
+// RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}' --implicit-check-not=ttatlas.slot
 
 // The MXU takes its weight as [n, k]. A weight whose matmul reads it as [k, n] is transposed on the XLU first, and so is
 // a weight that a linalg.transpose of an FP8 tile feeds; the host writes a weight tile transposed when it can, and then

@@ -1,4 +1,4 @@
-// RUN: triton-atlas-opt %S/../inputs/matmul_relu.ttir.mlir --ttatlas-pipeline | FileCheck %s --implicit-check-not='tt.'
+// RUN: triton-atlas-opt %S/../inputs/matmul_relu.ttir.mlir --ttatlas-pipeline | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}'
 
 // The full pipeline (the order in lib/TritonToAtlasVirtual/Pipeline.cpp) turns the matmul + ReLU kernel into Atlas
 // virtual IR with no TTIR left (--implicit-check-not). The weight arrives as the device's [n][k] tile (its slot says

@@ -1,4 +1,5 @@
 """Compile-only regression using the real JIT kernel; no model dependency."""
+import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -10,20 +11,27 @@ import unittest
 
 from compile_matmul_relu import DEFAULT_TRITON_ATLAS_OPT, ROOT, run
 
+# Installed next to the plugin by the build (numerics-tblgen).
+NUMERICS_FILE = Path(
+    importlib.metadata.distribution("triton-atlas-backend").locate_file("triton_atlas_backend/numerics.json"))
+
 
 class HandoffTest(unittest.TestCase):
 
     def assert_preserved(self, baseline, finalized):
         header, body = baseline.split("\n", 1)
         self.assertEqual(body, finalized.split("\n", 1)[1])
-        self.assertEqual(
-            set(re.findall(r"ttatlas\.[a-z_]+", header)),
-            {"ttatlas.dram_base", "ttatlas.fold_bias_into_dot", "ttatlas.layout", "ttatlas.precision_policy"})
+        # The numerics options (fold_bias_into_dot among them) come from the spec, through the generated JSON.
+        numerics = ["numerics_explicit", *json.loads((NUMERICS_FILE).read_text())["options"]]
+        self.assertEqual(set(re.findall(r"ttatlas\.[a-z_0-9]+", header)),
+                         {"ttatlas.dram_base", "ttatlas.layout", "ttatlas.precision_policy"}
+                         | {f"ttatlas.{name}"
+                            for name in numerics})
         # Expected-text filtering only: the production transformation uses MLIR.
         # Compare every instruction, location and non-TTAtlas module attribute.
-        for pattern in (r', ttatlas\.dram_base = \d+ : i64', r', ttatlas\.fold_bias_into_dot = (?:true|false)',
-                        r', ttatlas\.layout = #ttatlas<layout row_major>',
-                        r', ttatlas\.precision_policy = "fp8-bf16-v1"'):
+        for pattern in (r', ttatlas\.dram_base = \d+ : i64', r', ttatlas\.layout = #ttatlas<layout row_major>',
+                        r', ttatlas\.precision_policy = "fp8-bf16-v1"',
+                        *(rf', ttatlas\.{name} = (?:true|false|"[^"]*")' for name in numerics)):
             header, count = re.subn(pattern, "", header)
             self.assertEqual(count, 1)
         self.assertEqual(header + "\n" + body, finalized)

@@ -31,8 +31,17 @@ struct FinalizeMachineHandoff
         failed(atlas::verifyAtlasTimingState(module, /*requireTimed=*/true)))
       return signalPassFailure();
 
-    SmallVector<StringRef> obsolete = {kLayout, kDramBase, kFoldBiasIntoDot,
-                                       kPrecisionPolicy};
+    // The numerics option tags (fold_bias_into_dot among them), the names the
+    // user set and the rules the lowering recorded: the manifest already holds
+    // them.
+    auto isObsolete = [](StringRef name) {
+      return llvm::is_contained({StringRef(kLayout), StringRef(kDramBase),
+                                 StringRef(kPrecisionPolicy),
+                                 StringRef(kNumericsExplicit),
+                                 StringRef(kNumericsRules)},
+                                name) ||
+             isNumericsOptionTag(name);
+    };
     bool invalid = false;
     module.walk([&](Operation *op) {
       if (op != module.getOperation() &&
@@ -43,8 +52,7 @@ struct FinalizeMachineHandoff
       for (NamedAttribute attr : op->getAttrs()) {
         StringRef name = attr.getName().getValue();
         if (name.starts_with("ttatlas.") &&
-            (op != module.getOperation() ||
-             !llvm::is_contained(obsolete, name))) {
+            (op != module.getOperation() || !isObsolete(name))) {
           op->emitError("unexpected TTAtlas metadata at machine handoff: ")
               << name;
           invalid = true;
@@ -59,7 +67,11 @@ struct FinalizeMachineHandoff
 
     // No operation, Atlas contract, address, or timing attribute is modified.
     // The driver retains the exported ttatlas.kernel manifest separately.
-    for (StringRef name : obsolete)
+    SmallVector<StringAttr> drop;
+    for (NamedAttribute attr : module->getAttrs())
+      if (isObsolete(attr.getName().getValue()))
+        drop.push_back(attr.getName());
+    for (StringAttr name : drop)
       module->removeAttr(name);
   }
 };

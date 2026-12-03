@@ -19,7 +19,7 @@ namespace {
 
 LogicalResult fail(EmitFn emit, const Twine &reason) {
   if (emit)
-    emit() << reason;
+    emit(reason);
   return failure();
 }
 

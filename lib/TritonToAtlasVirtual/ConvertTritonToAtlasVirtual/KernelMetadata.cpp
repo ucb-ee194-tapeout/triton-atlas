@@ -1,10 +1,12 @@
-// Pass 7: the DRAM bases and ttatlas.kernel (schema v2), from the slots the
-// emission walk read.
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v3), from the slots the
+// emission walk read and the numerics tags on the module.
 #include "Emitter.h"
 #include "TTAtlas/AtlasTarget.h"
 
 #include "Atlas/AtlasBoundaryABI.h"
 #include "llvm/Support/JSON.h"
+
+#include <set>
 
 namespace mlir::triton {
 namespace {
@@ -59,6 +61,59 @@ llvm::json::Object slotJson(ttatlas::SlotAttr slot) {
   return out;
 }
 
+// A JSON list held in a string tag; empty when the tag is absent.
+llvm::json::Array jsonListTag(ModuleOp module, const Twine &tag) {
+  auto text = module->getAttrOfType<StringAttr>(tag.str());
+  if (!text)
+    return {};
+  llvm::Expected<llvm::json::Value> parsed = llvm::json::parse(text.getValue());
+  if (!parsed) {
+    llvm::consumeError(parsed.takeError());
+    return {};
+  }
+  const llvm::json::Array *list = parsed->getAsArray();
+  return list ? *list : llvm::json::Array();
+}
+
+// The manifest's `numerics` block (schema: ttatlas.kernel.v3.schema.json):
+// every option's effective value and whether the user set it, and the rules
+// recorded on the module (recordRule in TTAtlasNumerics.h). The module's tags
+// were verified when they were set.
+llvm::json::Object numericsJson(ModuleOp module) {
+  llvm::json::Array explicitNames =
+      jsonListTag(module, ttatlas::kNumericsExplicit);
+  auto isExplicit = [&](StringRef name) {
+    return llvm::any_of(explicitNames, [&](const llvm::json::Value &value) {
+      return value.getAsString() == name;
+    });
+  };
+
+  llvm::json::Object options;
+  auto add = [&](StringRef name, StringRef kind) {
+    llvm::json::Value value = nullptr;
+    if (kind == "dot_scales")
+      value = jsonListTag(module, Twine(ttatlas::kNumericsPrefix) + name);
+    else if (kind == "bool")
+      value = ttatlas::numericsOption(module, name) == "true";
+    else
+      value = ttatlas::numericsOption(module, name).str();
+    options[name] = llvm::json::Object{{"value", std::move(value)},
+                                       {"explicit", isExplicit(name)}};
+  };
+#define TTATLAS_NUMERICS_OPTION(name, kind, def, values) add(name, #kind);
+#include "TTAtlas/numerics_options.inc"
+
+  llvm::json::Array rules;
+  if (auto records = module->getAttrOfType<ArrayAttr>(ttatlas::kNumericsRules))
+    for (auto record : records.getAsRange<DictionaryAttr>())
+      rules.push_back(llvm::json::Object{
+          {"id", cast<StringAttr>(record.get("id")).getValue()},
+          {"site", cast<StringAttr>(record.get("site")).getValue()},
+          {"count", cast<IntegerAttr>(record.get("count")).getInt()}});
+  return llvm::json::Object{{"options", std::move(options)},
+                            {"rules", std::move(rules)}};
+}
+
 } // namespace
 
 LogicalResult attachKernelMetadata(func::FuncOp function,
@@ -99,7 +154,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return failure();
 
   llvm::json::Object manifest;
-  manifest["version"] = 2;
+  manifest["version"] = 3;
   manifest["name"] = function.getSymName();
   manifest["dram_base"] =
       llvm::json::Object{{"input", base}, {"output", outputBase}};
@@ -113,6 +168,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     manifest[name] = std::move(slots);
   }
   manifest["grid"] = llvm::json::Array{1, 1, 1};
+  manifest["numerics"] = numericsJson(module);
   std::string text;
   llvm::raw_string_ostream(text) << llvm::json::Value(std::move(manifest));
   function->setAttr(ttatlas::kKernel, builder.getStringAttr(text));

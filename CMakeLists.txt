@@ -138,7 +138,7 @@ add_subdirectory(third_party/atlas-mlir ${CMAKE_CURRENT_BINARY_DIR}/atlas-mlir E
 add_subdirectory(include)
 
 add_library(TritonAtlasBackend SHARED plugin.cpp)
-add_dependencies(TritonAtlasBackend MLIRAtlas TTAtlasIncGen TritonToAtlasVirtualPassIncGen)
+add_dependencies(TritonAtlasBackend MLIRAtlas TTAtlasIncGen TritonToAtlasVirtualPassIncGen NumericsGen)
 set_target_properties(TritonAtlasBackend PROPERTIES OUTPUT_NAME triton_atlas_backend)
 add_subdirectory(lib)
 add_subdirectory(tools)
@@ -193,3 +193,9 @@ file(
 )
 
 install(TARGETS TritonAtlasBackend LIBRARY DESTINATION triton_atlas_backend COMPONENT plugin)
+# The numerics spec as JSON (include/TTAtlas/CMakeLists.txt), next to the plugin; the Python package reads it.
+install(
+    FILES "${CMAKE_CURRENT_BINARY_DIR}/include/TTAtlas/numerics.json"
+    DESTINATION triton_atlas_backend
+    COMPONENT plugin
+)

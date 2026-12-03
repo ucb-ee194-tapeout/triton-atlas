@@ -12,6 +12,8 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 
+#include <string>
+
 #include "TTAtlas/TTAtlasEnums.h.inc"
 
 #define GET_ATTRDEF_CLASSES
@@ -40,8 +42,33 @@ inline constexpr llvm::StringLiteral kDramBase =
 inline constexpr llvm::StringLiteral kFoldBiasIntoDot =
     "ttatlas.fold_bias_into_dot"; // bool, on the module (backend option; pass
                                   // 2)
+// Numerics options (the Option records of TTAtlasNumerics.td). The backend
+// writes each one the user can set on the module as ttatlas.<name> (compiler.py
+// make_atlas_virtual): a string for a choice, a bool for a bool, and for
+// dot_fp8_scales a JSON string [{"loc", "s_x", "s_w"}, ...], since Python's IR
+// bindings build no arrays. The verifier checks values, profile_forbids,
+// requires and used_with from the generated table (numerics_options.inc), so
+// this file lists only the names passes read.
+inline constexpr llvm::StringLiteral kNumericsPrefix = "ttatlas.";
+inline constexpr llvm::StringLiteral kNumericsProfile =
+    "ttatlas.numerics_profile"; // string, on the module
+inline constexpr llvm::StringLiteral kDotFp8Scales =
+    "ttatlas.dot_fp8_scales"; // JSON string, on the module
+inline constexpr llvm::StringLiteral kNumericsExplicit =
+    "ttatlas.numerics_explicit"; // JSON string: the option names the user set;
+                                 // the rest are defaults. On the module
+// atlas-hw: an E8M0 scale code c has effective exponent min(c - 127, 127), so
+// a power-of-two scale exponent lies in -127..127 (TTAtlasNumericsSources.td,
+// export/e8m0.encoding).
+inline constexpr int kE8m0MinExponent = -127;
+inline constexpr int kE8m0MaxExponent = 127;
+// The numerics rules the lowering applied (recordRule in TTAtlasNumerics.h),
+// which pass 7 copies into each function's manifest.
+inline constexpr llvm::StringLiteral kNumericsRules =
+    "ttatlas.numerics_rules"; // [{id, site, count, loc}] sorted by id,
+                              // site; on the module
 inline constexpr llvm::StringLiteral kKernel =
-    "ttatlas.kernel"; // JSON string (schema v2), on the function (pass 7)
+    "ttatlas.kernel"; // JSON string (schema v3), on the function (pass 7)
 // Precision policies the passes know. Names are versioned, so changing what a
 // policy does means a new name.
 inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};
@@ -49,7 +76,29 @@ inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};
 // Every rejection goes through this, so all passes report the same way and
 // tests can match the text: "atlas: unsupported <op-name>: <reason>" at the
 // op's source location (the kernel's Python line).
-InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason);
+// Each call in a named compile (beginCompile) is also recorded, so the Python
+// backend can raise an exception that names the op, location, reason and
+// `rule`, the id of the numerics rule that refused the op, if one did
+// (ttatlas_take_refusals in Diagnostics.cpp).
+InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason,
+                                   StringRef rule = {});
+
+// Names the compile that runs in `context`, so emitUnsupported records its
+// rejections under `compile`; the plugin's pipeline callback calls it.
+void beginCompile(MLIRContext *context, StringRef compile);
+
+// A location as the manifest and dot_fp8_scales write it: "file:line:col" of
+// the first file location inside `loc`, else the printed location.
+std::string locationKey(Location loc);
+
+// The effective value of numerics option `name` (without the ttatlas. prefix)
+// on `module`, as the spec writes it ("true"/"false" for a bool): the module's
+// tag, else the profile's default, else the option's default. Empty for an
+// unknown name or for dot_fp8_scales.
+llvm::StringRef numericsOption(Operation *module, llvm::StringRef name);
+
+// Whether `tag` is ttatlas.<option> for a numerics option.
+bool isNumericsOptionTag(llvm::StringRef tag);
 
 } // namespace mlir::ttatlas
 

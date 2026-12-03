@@ -9,3 +9,15 @@ tt.func @f32_load(%p: !tt.ptr<f32>) {
   %v = tt.load %ps : tensor<32x32x!tt.ptr<f32>>
   tt.return
 }
+
+// -----
+
+// Under torch, f32 element-wise work is refused for now: torch defines only a single f32 op rounded once to BF16
+// (planned), and no pass detects that case yet.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @f32_add_torch(%x: tensor<32x32xf32>) {
+    // expected-error @below {{atlas: unsupported arith.addf: refused by numerics rule triton-atlas/f32.support@f32_arithmetic=refuse}}
+    %r = arith.addf %x, %x : tensor<32x32xf32>
+    tt.return
+  }
+}

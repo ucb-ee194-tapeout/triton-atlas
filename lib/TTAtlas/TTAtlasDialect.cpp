@@ -6,10 +6,12 @@
 
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/Builders.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/JSON.h"
 
@@ -238,10 +240,190 @@ static LogicalResult verifyKernelJson(Operation *op, Attribute value) {
            << kKernel
            << " is not valid JSON: " << llvm::toString(parsed.takeError());
   const llvm::json::Object *object = parsed->getAsObject();
-  if (!object || object->getInteger("version") != 2)
+  if (!object || object->getInteger("version") != 3)
     return op->emitOpError()
-           << kKernel << " must be a JSON object with \"version\": 2";
+           << kKernel << " must be a JSON object with \"version\": 3";
   return success();
+}
+
+// The numerics option tables, generated from TTAtlasNumerics.td by
+// numerics-tblgen.
+namespace {
+struct NumericsOption {
+  StringRef name, kind, defaultValue, values; // values joined with '|'
+};
+struct NumericsAssignment {
+  StringRef profile, name, value;
+};
+struct NumericsLink {
+  StringRef name, value, other; // REQUIRES: name=value needs other non-empty
+};
+struct NumericsUsedWith {
+  StringRef name, other, value; // name non-empty only with other=value
+};
+constexpr NumericsOption kNumericsOptions[] = {
+#define TTATLAS_NUMERICS_OPTION(name, kind, def, values)                       \
+  {name, #kind, def, values},
+#include "TTAtlas/numerics_options.inc"
+};
+constexpr NumericsAssignment kNumericsForbids[] = {
+#define TTATLAS_NUMERICS_FORBID(profile, name, value) {profile, name, value},
+#include "TTAtlas/numerics_options.inc"
+};
+constexpr NumericsAssignment kNumericsProfileDefaults[] = {
+#define TTATLAS_NUMERICS_PROFILE_DEFAULT(profile, name, value)                 \
+  {profile, name, value},
+#include "TTAtlas/numerics_options.inc"
+};
+constexpr NumericsLink kNumericsRequires[] = {
+#define TTATLAS_NUMERICS_REQUIRES(name, value, other) {name, value, other},
+#include "TTAtlas/numerics_options.inc"
+};
+constexpr NumericsUsedWith kNumericsUsedWith[] = {
+#define TTATLAS_NUMERICS_USED_WITH(name, other, value) {name, other, value},
+#include "TTAtlas/numerics_options.inc"
+};
+} // namespace
+
+// The option a tag names (ttatlas.<option>), or null.
+static const NumericsOption *findNumericsOption(StringRef tag) {
+  if (!tag.consume_front(kNumericsPrefix))
+    return nullptr;
+  for (const NumericsOption &option : kNumericsOptions)
+    if (option.name == tag)
+      return &option;
+  return nullptr;
+}
+
+// The spec's text for a tag value: the string, or "true"/"false"; empty if the
+// attribute is neither.
+static StringRef optionText(Attribute value) {
+  if (auto text = dyn_cast_or_null<StringAttr>(value))
+    return text.getValue();
+  if (auto flag = dyn_cast_or_null<BoolAttr>(value))
+    return flag.getValue() ? "true" : "false";
+  return "";
+}
+
+bool isNumericsOptionTag(StringRef tag) {
+  return findNumericsOption(tag) != nullptr;
+}
+
+StringRef numericsOption(Operation *module, StringRef name) {
+  const NumericsOption *option =
+      findNumericsOption((Twine(kNumericsPrefix) + name).str());
+  if (!option || option->kind == "dot_scales")
+    return "";
+  if (Attribute tag = module->getAttr((Twine(kNumericsPrefix) + name).str()))
+    return optionText(tag);
+  StringRef profile = name == "numerics_profile"
+                          ? StringRef()
+                          : numericsOption(module, "numerics_profile");
+  for (const NumericsAssignment &d : kNumericsProfileDefaults)
+    if (d.profile == profile && d.name == name)
+      return d.value;
+  return option->defaultValue;
+}
+
+// Parses a dot_fp8_scales value: a JSON string holding a list of
+// {"loc", "s_x", "s_w"} with a non-empty loc, each loc once, and exponents in
+// the E8M0 range. Returns the number of entries, or an error text.
+static FailureOr<size_t> parseDotScales(Attribute value, std::string &error) {
+  auto text = dyn_cast<StringAttr>(value);
+  std::optional<llvm::json::Value> parsed;
+  if (text) {
+    llvm::Expected<llvm::json::Value> json = llvm::json::parse(text.getValue());
+    if (json)
+      parsed = std::move(*json);
+    else
+      llvm::consumeError(json.takeError());
+  }
+  const llvm::json::Array *list = parsed ? parsed->getAsArray() : nullptr;
+  if (!list) {
+    error = "a JSON list in a string";
+    return failure();
+  }
+  llvm::StringSet<> locs;
+  for (const llvm::json::Value &entry : *list) {
+    const llvm::json::Object *object = entry.getAsObject();
+    std::optional<StringRef> loc =
+        object ? object->getString("loc") : std::nullopt;
+    if (!object || object->size() != 3 || !loc || loc->empty() ||
+        !object->getInteger("s_x") || !object->getInteger("s_w")) {
+      error = "a list of {loc, s_x, s_w} entries with a loc and two integers";
+      return failure();
+    }
+    if (!locs.insert(*loc).second) {
+      error =
+          ("a list naming each loc once; " + *loc + " is there twice").str();
+      return failure();
+    }
+    for (StringRef key : {"s_x", "s_w"}) {
+      int64_t exponent = *object->getInteger(key);
+      if (exponent < kE8m0MinExponent || exponent > kE8m0MaxExponent) {
+        error = ("exponents within [" + Twine(kE8m0MinExponent) + ", " +
+                 Twine(kE8m0MaxExponent) + "] (E8M0 effective range)")
+                    .str();
+        return failure();
+      }
+    }
+  }
+  return list->size();
+}
+
+// Whether a dot_scales option is absent or empty on the module. False when
+// its value is malformed: its own check reports that.
+static bool lacksDotScales(Operation *module, StringRef name) {
+  std::string error;
+  Attribute value = module->getAttr((Twine(kNumericsPrefix) + name).str());
+  if (!value)
+    return true;
+  FailureOr<size_t> count = parseDotScales(value, error);
+  return succeeded(count) && *count == 0;
+}
+
+// The checks between module tags that the spec states: profile_forbids,
+// requires and used_with. Each is reported from the tag it names, so a
+// conflict is reported once; an absent tag takes its effective default.
+static LogicalResult verifyNumericsConflicts(ModuleOp module,
+                                             const NumericsOption &option) {
+  StringRef tag = option.name;
+  auto conflict = [&](const Twine &what) {
+    return module.emitOpError() << kNumericsPrefix << tag << " " << what;
+  };
+  StringRef profile = numericsOption(module, "numerics_profile");
+  StringRef value = numericsOption(module, tag);
+  for (const NumericsAssignment &f : kNumericsForbids)
+    if (f.name == tag && f.profile == profile && f.value == value)
+      return conflict("= " + value +
+                      " is not allowed with numerics_profile = " + profile);
+  for (const NumericsLink &r : kNumericsRequires)
+    if (r.name == tag && r.value == value && lacksDotScales(module, r.other))
+      return conflict("= " + value + " needs a non-empty " + kNumericsPrefix +
+                      r.other);
+  for (const NumericsUsedWith &u : kNumericsUsedWith)
+    if (u.name == tag && !lacksDotScales(module, tag) &&
+        numericsOption(module, u.other) != u.value)
+      return conflict("is used only with " + u.other + " = " + u.value);
+  return success();
+}
+
+// A numerics option tag's own value.
+static LogicalResult
+verifyNumericsValue(const NumericsOption &option, Attribute value,
+                    llvm::function_ref<LogicalResult(const Twine &)> fail) {
+  if (option.kind == "bool")
+    return isa<BoolAttr>(value) ? success() : fail("a bool");
+  if (option.kind == "dot_scales") {
+    std::string error;
+    return succeeded(parseDotScales(value, error)) ? success() : fail(error);
+  }
+  SmallVector<StringRef> values;
+  option.values.split(values, '|');
+  auto text = dyn_cast<StringAttr>(value);
+  if (text && llvm::is_contained(values, text.getValue()))
+    return success();
+  return fail("one of " + llvm::join(values, ", "));
 }
 
 // Checks one ttatlas.* tag's value. `op` is where errors are reported.
@@ -278,8 +460,46 @@ static LogicalResult verifyTag(Operation *op, NamedAttribute attr) {
                            std::end(kPrecisionPolicies), ", ") +
                 ")");
   }
-  if (name == kFoldBiasIntoDot)
-    return isa<BoolAttr>(value) ? success() : fail("a bool");
+  if (const NumericsOption *option = findNumericsOption(name)) {
+    if (failed(verifyNumericsValue(*option, value, fail)))
+      return failure();
+    if (auto module = dyn_cast<ModuleOp>(op))
+      return verifyNumericsConflicts(module, *option);
+    return success();
+  }
+  if (name == kNumericsRules) {
+    auto list = dyn_cast<ArrayAttr>(value);
+    auto isRecord = [](Attribute a) {
+      auto d = dyn_cast<DictionaryAttr>(a);
+      auto count = d ? dyn_cast_or_null<IntegerAttr>(d.get("count")) : nullptr;
+      return d && d.size() == 4 && isa_and_nonnull<StringAttr>(d.get("id")) &&
+             isa_and_nonnull<StringAttr>(d.get("site")) &&
+             isa_and_nonnull<StringAttr>(d.get("loc")) && count &&
+             count.getInt() >= 1;
+    };
+    return list && llvm::all_of(list, isRecord)
+               ? success()
+               : fail("a list of {id, site, count, loc} records");
+  }
+  if (name == kNumericsExplicit) {
+    auto isOption = [](const llvm::json::Value &v) {
+      std::optional<StringRef> s = v.getAsString();
+      return s && findNumericsOption((Twine(kNumericsPrefix) + *s).str());
+    };
+    auto text = dyn_cast<StringAttr>(value);
+    if (text) {
+      llvm::Expected<llvm::json::Value> parsed =
+          llvm::json::parse(text.getValue());
+      if (parsed) {
+        const llvm::json::Array *list = parsed->getAsArray();
+        if (list && llvm::all_of(*list, isOption))
+          return success();
+      } else {
+        llvm::consumeError(parsed.takeError());
+      }
+    }
+    return fail("a JSON list of option names in a string");
+  }
   if (name == kKernel)
     return verifyKernelJson(op, value);
   return op->emitOpError() << "unknown tag " << name;

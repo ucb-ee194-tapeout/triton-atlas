@@ -13,9 +13,10 @@ namespace mlir::triton::validate {
 // The error text of each illegal op in the inventory, "<kind>: <detail>".
 using Reasons = DenseMap<OperationName, std::string>;
 
-// Reports why an op breaks a condition. Null when the caller only asks whether
+// Reports why an op breaks a condition, given the whole reason at once (so
+// emitUnsupported records it complete). Null when the caller only asks whether
 // the condition holds (a legality callback).
-using EmitFn = function_ref<InFlightDiagnostic()>;
+using EmitFn = function_ref<void(const Twine &)>;
 
 // The op inventory as a ConversionTarget (OpInventory.cpp): every op TTIR can
 // contain is legal, legal under a condition, illegal or dropped. Fills

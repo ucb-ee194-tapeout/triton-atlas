@@ -63,10 +63,14 @@ static void registerAtlasPasses() {
       [](mlir::OpPassManager &pm) { buildTritonToAtlasVirtualPipeline(pm); });
 }
 
-// Python sees this as passes.plugin.add_atlas_virtual_pipeline(pm). The
+// Python sees this as passes.plugin.add_atlas_virtual_pipeline(pm, args). The
 // callback gets the whole PassManager, so one call adds our full pipeline.
+// args[0], if given, names the compile whose rejections the backend takes
+// afterwards (ttatlas_take_refusals).
 static void addAtlasVirtualPipeline(mlir::PassManager *pm,
-                                    const std::vector<std::string> &) {
+                                    const std::vector<std::string> &args) {
+  if (!args.empty())
+    mlir::ttatlas::beginCompile(pm->getContext(), args[0]);
   buildTritonToAtlasVirtualPipeline(*pm);
 }
 
