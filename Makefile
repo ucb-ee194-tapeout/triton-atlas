@@ -171,7 +171,7 @@ demo.compile: build.tools ## compile KERNEL_SPEC through Atlas and write its com
 	scripts/build.sh compile_kernel "$(KERNEL_SPEC)" "$(OUT)" $(DEMO_ARGS)
 
 .PHONY: demo.autotune.matrix
-demo.autotune.matrix: build.tools ## model-measure BF16 elementwise and FP8/BF16 MLP candidate families
+demo.autotune.matrix: build.tools ## model-measure the full VLA-oriented kernel-family matrix
 	scripts/build.sh autotune_matrix
 
 # ----------------------------------------------------------------------------------------------------------------------

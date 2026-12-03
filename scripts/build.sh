@@ -128,9 +128,10 @@ compile_kernel() {
     python tools/demo/compile_triton_kernel.py "$spec" --out "$out" "$@"
 }
 
-# Exercise autotuning on non-matmul-only kernels: a BF16 elementwise tile and
-# an FP8-to-BF16 MLP tile.  The same emitted-program and npu_model checks are
-# used by the single-kernel demo.
+# Exercise autotuning across the VLA-oriented kernel matrix: elementwise,
+# reductions, softmax, exp/reciprocal, attention scores, residuals,
+# normalization, patch projection, MLP, and action-head tiles. The same
+# emitted-program and npu_model checks are used by the single-kernel demo.
 autotune_matrix() {
     local problem
     problem="$(npu_model_check)" || die "$problem"
