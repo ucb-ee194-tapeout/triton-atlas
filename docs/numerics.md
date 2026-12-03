@@ -53,6 +53,7 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw)
 | Meaning | a + b is rounded once to the nearest BF16, ties to even, as torch's BF16 add does. Every bias add, residual add and other source add follows this. |
 | Lowering | one of two exact routes: (1) a single VPU add where the inputs are proven to make the FP32 sum exactly representable in BF16, so the hardware's truncation changes nothing; (2) the qualified round-to-nearest sequence: the truncating VPU add plus a residual correction. |
 | Domain | route 1: as proven per use. Route 2: signed zero or \|x\| in [2^-32, 2^32], BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80. |
+| Note | Pass 1 refuses every BF16 add and sub under torch, naming this rule, until the exact add lands: the VPU add truncates (hw/arith.addf:bf16.result), so one VPU add would give other bits. A rounded-once f32 add is refused the same way. |
 
 Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith.addf:bf16.result#atlas-mlir`](#source-torcharithaddfbf16resultatlas-mlir) (atlas-mlir) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
 
@@ -142,14 +143,14 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`torch/arith.extf:bf16->f32.result`](#torcharithextfbf16-f32result) | torch | planned |  |
+| [`torch/arith.extf:bf16->f32.result`](#torcharithextfbf16-f32result) | torch | implemented |  |
 | [`triton-atlas/arith.extf:bf16->f32.result`](#triton-atlasarithextfbf16-f32result) | isa | implemented |  |
 
 #### `torch/arith.extf:bf16->f32.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | arith.extf widens BF16 to f32 exactly, for every code. |
 | Lowering | a 16-bit left shift of the raw bits. |
@@ -308,7 +309,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.mulf:bf16.result`](#hwarithmulfbf16result) | isa | implemented |  |
-| [`torch/arith.mulf:bf16.result`](#torcharithmulfbf16result) | torch | planned |  |
+| [`torch/arith.mulf:bf16.result`](#torcharithmulfbf16result) | torch | implemented |  |
 
 #### `hw/arith.mulf:bf16.result`
 
@@ -327,7 +328,7 @@ Sources: [`hw/vmul.bf16.result`](#source-hwvmulbf16result) (hw)
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | a * b is rounded once to the nearest BF16, ties to even. |
 | Lowering | one VPU mul. |
@@ -430,7 +431,7 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw)
 | Meaning | a - b is rounded once to the nearest BF16, ties to even, as torch's BF16 sub does. |
 | Lowering | one of two exact routes: (1) a single VPU add or sub where the inputs are proven to make the FP32 result exactly representable in BF16, so the hardware's truncation changes nothing; (2) the qualified round-to-nearest sequence: the truncating VPU op plus a residual correction. |
 | Domain | route 1: as proven per use. Route 2: signed zero or \|x\| in [2^-32, 2^32], BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80. |
-| Note | qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. |
+| Note | qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Pass 1 refuses every BF16 sub under torch, naming this rule, until the exact add lands: the VPU sub truncates (hw/arith.subf:bf16.result), so one VPU sub would give other bits. A rounded-once f32 sub is refused the same way. |
 
 Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith.subf:bf16.result#atlas-mlir`](#source-torcharithsubfbf16resultatlas-mlir) (atlas-mlir) · [`torch/sub.bf16`](#source-torchsubbf16) (torch) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
 
@@ -448,8 +449,8 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith
 | Status | implemented |
 | Profiles | torch |
 | Meaning | arith.truncf rounds an f32 value once to the nearest BF16, ties to even. |
-| Lowering | no instruction: the cast is admitted only on a `tl.dot` result or its zero-started K32 accumulator chain, which the MXU already reads out as BF16, so it is exact. |
-| Domain | `tl.dot` results and zero-started K32 chains only. Every other f32 to BF16 cast is refused with a named error. |
+| Lowering | no instruction. On a `tl.dot` result or its zero-started K32 accumulator chain the MXU already reads out BF16, so the cast is exact. On a rounded-once f32 op (triton-atlas/f32.arith.rounded_once) the cast is the BF16 op's own rounding: pass 2 drops it with the op. |
+| Domain | `tl.dot` results, zero-started K32 chains, and the one f32 add, sub, mul or div of BF16 values that this cast alone reads. Every other f32 to BF16 cast is refused with a named error. |
 | Note | Triton 3.9.0 makes a dot's output f32, so kernels cast it. The VPU has no f32 arithmetic, and the compiler rejects f32 input buffers, so a kernel's inputs arrive as BF16 that the caller rounded. Under isa, triton-atlas/f32.result@f32_arithmetic=bf16 covers f32 values instead. |
 
 Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vmatmul.mxu1.result#atlas-mlir`](#source-hwvmatmulmxu1resultatlas-mlir) (atlas-mlir) · [`hw/vmatmul.mxu0.result`](#source-hwvmatmulmxu0result) (hw) · [`torch/arith.truncf:f32->bf16.result#atlas-mlir`](#source-torcharithtruncff32-bf16resultatlas-mlir) (atlas-mlir) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
@@ -1092,7 +1093,7 @@ Sources: [`triton-atlas/tt.extern_elementwise:other.support#triton`](#source-tri
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`torch/tt.fp_to_fp:bf16->f32.result`](#torchttfp_to_fpbf16-f32result) | torch | planned |  |
+| [`torch/tt.fp_to_fp:bf16->f32.result`](#torchttfp_to_fpbf16-f32result) | torch | implemented |  |
 | [`torch/tt.fp_to_fp:f32->bf16.result`](#torchttfp_to_fpf32-bf16result) | torch | implemented |  |
 | [`triton-atlas/tt.fp_to_fp:bf16->f32.result`](#triton-atlasttfp_to_fpbf16-f32result) | isa | implemented |  |
 | [`triton-atlas/tt.fp_to_fp:f32->bf16.result`](#triton-atlasttfp_to_fpf32-bf16result) | isa | implemented |  |
@@ -1101,7 +1102,7 @@ Sources: [`triton-atlas/tt.extern_elementwise:other.support#triton`](#source-tri
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
 | Meaning | tt.fp_to_fp widens BF16 to f32 exactly, for every code. |
 | Lowering | a 16-bit left shift of the raw bits. |
@@ -1116,8 +1117,8 @@ Sources: [`torch/arith.extf:bf16->f32.result#atlas-mlir`](#source-torcharithextf
 | Status | implemented |
 | Profiles | torch |
 | Meaning | tt.fp_to_fp rounds an f32 value once to the nearest BF16, ties to even. |
-| Lowering | no instruction: the cast is admitted only on a `tl.dot` result or its zero-started K32 accumulator chain, which the MXU already reads out as BF16, so it is exact. |
-| Domain | `tl.dot` results and zero-started K32 chains only. Every other f32 to BF16 cast is refused with a named error. |
+| Lowering | no instruction. On a `tl.dot` result or its zero-started K32 accumulator chain the MXU already reads out BF16, so the cast is exact. On a rounded-once f32 op (triton-atlas/f32.arith.rounded_once) the cast is the BF16 op's own rounding: pass 2 drops it with the op. |
+| Domain | `tl.dot` results, zero-started K32 chains, and the one f32 add, sub, mul or div of BF16 values that this cast alone reads. Every other f32 to BF16 cast is refused with a named error. |
 | Note | Triton 3.9.0 makes a dot's output f32, so kernels cast it. The VPU has no f32 arithmetic, and the compiler rejects f32 input buffers, so a kernel's inputs arrive as BF16 that the caller rounded. Under isa, triton-atlas/f32.result@f32_arithmetic=bf16 covers f32 values instead. |
 
 Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vmatmul.mxu1.result#atlas-mlir`](#source-hwvmatmulmxu1resultatlas-mlir) (atlas-mlir) · [`hw/vmatmul.mxu0.result`](#source-hwvmatmulmxu0result) (hw) · [`torch/arith.truncf:f32->bf16.result#atlas-mlir`](#source-torcharithtruncff32-bf16resultatlas-mlir) (atlas-mlir) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
@@ -1373,17 +1374,17 @@ Sites: `arith.addf:f32`, `arith.subf:f32`, `arith.mulf:f32`, `arith.divf:f32`.
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/f32.arith.rounded_once`](#triton-atlasf32arithrounded_once) | torch | planned |  |
+| [`triton-atlas/f32.arith.rounded_once`](#triton-atlasf32arithrounded_once) | torch | implemented |  |
 
 #### `triton-atlas/f32.arith.rounded_once`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Profiles | torch |
-| Meaning | One f32 add, sub, mul or div whose operands come from BF16 (a BF16 load or arith.extf from BF16), with its result rounded to BF16 by arith.truncf (to nearest even) before any other rounding op, equals the BF16 op rounded to nearest even on the same operands, bit for bit. Only exact ops may sit between the op and the truncf: max, min, neg, relu, or a select of already-rounded values. |
-| Lowering | the BF16 op rounded to nearest even, as torch/arith.addf:bf16.result and its siblings lower it. |
-| Domain | BF16-derived operands; every value, subnormals and overflow included. |
+| Meaning | One f32 add, sub, mul or div whose two operands each come straight from a widening cast of a BF16 value (arith.extf or tt.fp_to_fp) or are a constant BF16 holds exactly, and whose only user is the arith.truncf or tt.fp_to_fp that rounds it to BF16 (to nearest even), equals the BF16 op rounded to nearest even on the same operands, bit for bit. Deliberately narrower than the equality: no other op may sit between the op and the cast, not even an exact one such as a max. |
+| Lowering | pass 2 rewrites the f32 op and its cast to the BF16 op on the BF16 values; that op is lowered by its own rule (torch/arith.mulf:bf16.result, atlas-mlir/arith.divf:bf16.result; add and sub are refused, see their rules), and pass 1 records both rules. |
+| Domain | the domain of the BF16 op's rule, checked on constants the same way. |
 
 Sources: [`triton-atlas/f32-rounded-once`](#source-triton-atlasf32-rounded-once) (triton-atlas)
 
@@ -1403,7 +1404,7 @@ Sites: `arith.addf:f32`, `arith.subf:f32`, `arith.mulf:f32`, `arith.divf:f32`, `
 |---|---|
 | Status | refused |
 | Profiles | torch |
-| Meaning | An f32 chain with more than one rounding op before its arith.truncf to BF16 (a*b+c kept in f32), or f32 values not derived from BF16, is refused with an error naming the op: torch rounds each step in f32, which BF16 arithmetic cannot reproduce. |
+| Meaning | An f32 add, sub, mul or div that is not the single rounded-once op (triton-atlas/f32.arith.rounded_once): a*b+c kept in f32, an operand that is not a widened BF16 value or an exact constant, a result with more than one user or one that no BF16 cast rounds right away. It is refused with an error naming the op: torch rounds each step in f32, which BF16 arithmetic cannot reproduce. |
 | Domain | none; refused with a named error. |
 
 Sources: [`triton-atlas/f32-rounded-once`](#source-triton-atlasf32-rounded-once) (triton-atlas) · [`triton-atlas/f32-arithmetic-policy`](#source-triton-atlasf32-arithmetic-policy) (triton-atlas)
@@ -1428,7 +1429,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 |---|---|
 | Status | refused |
 | Profiles | isa, torch |
-| Meaning | f32 element-wise arithmetic is refused with a named error, except casts at load and store and a `tl.dot` result with its zero-started K32 accumulator chain. Under torch this rule always applies for now: torch defines only a single f32 op rounded once to BF16 (triton-atlas/f32.arith.rounded_once, planned), and no pass detects or lowers that case yet. |
+| Meaning | f32 element-wise arithmetic is refused with a named error, except casts at load and store and a `tl.dot` result with its zero-started K32 accumulator chain. Under torch this rule applies to every f32 op except an add, sub, mul or div: torch defines only a single f32 op rounded once to BF16 (triton-atlas/f32.arith.rounded_once), and any other f32 add, sub, mul or div is triton-atlas/f32.chain. |
 | Domain | none for the refused ops. |
 
 Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsfbf16supporthw) (hw) · [`triton-atlas/f32-arithmetic-policy`](#source-triton-atlasf32-arithmetic-policy) (triton-atlas) · [`triton-atlas/refuse-no-exact-route`](#source-triton-atlasrefuse-no-exact-route) (triton-atlas)

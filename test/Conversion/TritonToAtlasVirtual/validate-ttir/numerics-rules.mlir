@@ -30,12 +30,15 @@ module attributes {ttatlas.exp_clamp = false} {
 
 // -----
 
-// The profile picks the authority: arith.addf is the VPU add under isa and torch's rounded add under torch.
+// The profile picks the authority: arith.mulf is the VPU mul under isa and torch's rounded mul under torch (the VPU
+// rounds to nearest even too). A BF16 add is the hw add under isa; torch refuses it (reject-f32-source.mlir).
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "hw/arith.addf:bf16.result"
+// CHECK-SAME: id = "hw/arith.mulf:bf16.result"
 module {
-  tt.func @add_isa(%a: tensor<32x32xbf16>) {
-    %r = arith.addf %a, %a : tensor<32x32xbf16>
+  tt.func @mul_add_isa(%a: tensor<32x32xbf16>) {
+    %r = arith.mulf %a, %a : tensor<32x32xbf16>
+    %s = arith.addf %a, %a : tensor<32x32xbf16>
     tt.return
   }
 }
@@ -43,10 +46,38 @@ module {
 // -----
 
 // CHECK-LABEL: module attributes
-// CHECK-SAME: id = "torch/arith.addf:bf16.result"
+// CHECK-SAME: id = "torch/arith.mulf:bf16.result"
 module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @add_torch(%a: tensor<32x32xbf16>) {
-    %r = arith.addf %a, %a : tensor<32x32xbf16>
+  tt.func @mul_torch(%a: tensor<32x32xbf16>) {
+    %r = arith.mulf %a, %a : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// Under torch an f32 op on two BF16 values, rounded to BF16 right away, is the BF16 op rounded once: pass 1 records
+// the f32 rule, both widening casts, the narrowing casts, the f32 constant, and the BF16 op's own rule (the mul's
+// torch rule, the divide's declared approximation). The operands may be a widening arith.extf, a tt.fp_to_fp, or a
+// constant BF16 holds exactly; the narrowing cast may be an arith.truncf or a tt.fp_to_fp.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "atlas-mlir/arith.divf:bf16.result"
+// CHECK-SAME: id = "torch/arith.extf:bf16->f32.result"
+// CHECK-SAME: id = "torch/arith.mulf:bf16.result"
+// CHECK-SAME: id = "torch/arith.truncf:f32->bf16.result"
+// CHECK-SAME: id = "torch/tt.fp_to_fp:bf16->f32.result"
+// CHECK-SAME: id = "torch/tt.fp_to_fp:f32->bf16.result"
+// CHECK-SAME: id = "triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse"
+// CHECK-SAME: id = "triton-atlas/f32.arith.rounded_once"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @rounded_once(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+    %two = arith.constant dense<2.000000e+00> : tensor<32x32xf32>
+    %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
+    %bf = tt.fp_to_fp %b : tensor<32x32xbf16> -> tensor<32x32xf32>
+    %p = arith.mulf %af, %bf : tensor<32x32xf32>
+    %pb = arith.truncf %p : tensor<32x32xf32> to tensor<32x32xbf16>
+    %q = arith.divf %af, %two : tensor<32x32xf32>
+    %qb = tt.fp_to_fp %q, rounding = rtne : tensor<32x32xf32> -> tensor<32x32xbf16>
     tt.return
   }
 }

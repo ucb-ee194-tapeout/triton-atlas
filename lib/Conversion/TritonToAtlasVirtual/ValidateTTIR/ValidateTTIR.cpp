@@ -175,7 +175,13 @@ LogicalResult recordRules(ModuleOp module) {
     }
     if (num::variesWith(*site, num::Slot::value, "matmul_unit"))
       return WalkResult::advance();
-    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
+    // Under torch an f32 add, sub, mul or div is the one rounded-once op, or
+    // a chain that is refused: f32.chain, from the same refusal path below.
+    num::Slot slot = num::Slot::value;
+    if (profile == "torch" && key.ends_with(":f32") &&
+        isa<arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp>(op))
+      slot = isRoundedOnce(op) ? num::Slot::rounded_once : num::Slot::chain;
+    num::Selection chosen = num::selectRule(*site, slot, options);
     StringRef siteName = num::siteInfo(*site).key;
     if (chosen.kind == num::Selection::Forbidden) {
       tta::emitUnsupported(op, "numerics_profile = " + profile + " forbids " +
@@ -194,22 +200,34 @@ LogicalResult recordRules(ModuleOp module) {
       tta::emitUnsupported(op, "refused by numerics rule " + id, id);
       return WalkResult::interrupt();
     }
-    // An f32 op retyped to BF16 has the domain of the isa rule its BF16 site
-    // would select: the f32 rule says "as each op's isa entry".
+    // An f32 op retyped to BF16, or rounded once under torch, has the domain
+    // of the rule its BF16 site selects: the f32 rule says "as each op's isa
+    // entry" or "as the BF16 op".
     StringRef domainRule = num::ruleInfo(*chosen.rule).id;
-    if (domainRule == "triton-atlas/f32.result@f32_arithmetic=bf16" &&
+    bool roundedOnce = domainRule == "triton-atlas/f32.arith.rounded_once";
+    std::optional<num::Site> bf16Site;
+    std::optional<num::Rule> bf16Rule;
+    if ((roundedOnce ||
+         domainRule == "triton-atlas/f32.result@f32_arithmetic=bf16") &&
         siteName.ends_with(":f32")) {
       std::string bf16Key = siteName.drop_back(3).str() + "bf16";
-      if (std::optional<num::Site> bf16Site = num::findSite(bf16Key)) {
+      if ((bf16Site = num::findSite(bf16Key))) {
         num::Selection same =
             num::selectRule(*bf16Site, num::Slot::value, options);
-        if (same.kind == num::Selection::Selected)
+        if (same.kind == num::Selection::Selected) {
+          bf16Rule = *same.rule;
           domainRule = num::ruleInfo(*same.rule).id;
+        }
       }
     }
     if (failed(checkRuleDomain(op, domainRule, emitRule)))
       return WalkResult::interrupt();
     tta::recordRule(module, *chosen.rule, siteName, op->getLoc());
+    // The BF16 op that pass 2 rewrites a rounded-once op to is lowered by its
+    // own rule, so the manifest lists it too.
+    if (roundedOnce && bf16Rule)
+      tta::recordRule(module, *bf16Rule, num::siteInfo(*bf16Site).key,
+                      op->getLoc());
     return WalkResult::advance();
   });
   return failure(walked.wasInterrupted());

@@ -64,6 +64,26 @@ arith::ConstantOp constantBehind(Value value) {
   return nullptr;
 }
 
+// Whether BF16 holds the number exactly.
+bool exactInBf16(const APFloat &number) {
+  APFloat copy = number;
+  bool lost;
+  copy.convert(APFloat::BFloat(), APFloat::rmNearestTiesToEven, &lost);
+  return !lost;
+}
+
+// An f32 operand that comes from BF16: the result of a widening arith.extf or
+// tt.fp_to_fp, or a constant BF16 holds exactly.
+bool derivedFromBf16(Value value) {
+  Operation *op = value.getDefiningOp();
+  if (isa_and_nonnull<arith::ExtFOp, FpToFpOp>(op))
+    return getElementTypeOrSelf(op->getOperand(0).getType()).isBF16();
+  arith::ConstantOp constant = constantBehind(value);
+  return constant && !anyFloat(constant.getValue(), [](const APFloat &number) {
+           return !exactInBf16(number);
+         });
+}
+
 // A constant input that a table rule's Domain excludes. A value that arrives
 // as data is not checked here; the rule states its domain.
 struct TableDomain {
@@ -150,6 +170,26 @@ bool onlyMaxMinUsers(Value value) {
   });
 }
 
+// An f32 add, sub, mul or div of two BF16-derived operands whose only user
+// rounds the result to BF16 (to nearest even) is the BF16 op, rounded once:
+// triton-atlas/f32.arith.rounded_once. A narrowing with another rounding mode
+// is not the pattern: for tt.fp_to_fp Conditions.cpp refuses it; for
+// arith.truncf this returns false, so the op is refused as
+// triton-atlas/f32.chain. False for a null `op`.
+bool isRoundedOnce(Operation *op) {
+  if (!isa_and_nonnull<arith::AddFOp, arith::SubFOp, arith::MulFOp,
+                       arith::DivFOp>(op) ||
+      !op->hasOneUse() || !llvm::all_of(op->getOperands(), derivedFromBf16))
+    return false;
+  Operation *user = *op->user_begin();
+  if (auto trunc = dyn_cast<arith::TruncFOp>(user);
+      trunc && trunc.getRoundingmode() &&
+      *trunc.getRoundingmode() != arith::RoundingMode::to_nearest_even)
+    return false;
+  return isa<arith::TruncFOp, FpToFpOp>(user) &&
+         getElementTypeOrSelf(user->getResult(0).getType()).isBF16();
+}
+
 LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
   Value acc = dot.getC();
   if (matchPattern(acc, m_PosZeroFloat()))
@@ -196,15 +236,27 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
 }
 
 LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
-  // A cast to BF16 is exact only on the BF16 readout of a matmul.
-  // The f32 values a BF16 op rounds once (add, mul, div of BF16-derived
-  // operands) join this domain with the split's lowering.
+  // A cast to BF16 is exact on the BF16 readout of a matmul, and on the one
+  // f32 add, sub, mul or div of BF16 values that the cast rounds
+  // (isRoundedOnce): it is the BF16 op's own rounding.
   if (rule == "torch/arith.truncf:f32->bf16.result" ||
       rule == "torch/tt.fp_to_fp:f32->bf16.result") {
-    if (producedByDot(op->getOperand(0)))
+    Value operand = op->getOperand(0);
+    if (producedByDot(operand) || isRoundedOnce(operand.getDefiningOp()))
       return success();
-    emit("rounds an f32 value that is not a tl.dot result; the MXU's BF16 "
-         "readout is the only f32 value known to be exactly BF16",
+    emit("rounds an f32 value that is not a tl.dot result or one f32 add, "
+         "sub, mul or div of BF16 values; the MXU's BF16 readout and the "
+         "BF16 op's own rounding are the only f32 values known to round to "
+         "the BF16 result torch gives",
+         rule);
+    return failure();
+  }
+  // The exact BF16 add and sub are not lowered yet, and the VPU's truncates.
+  if (rule == "torch/arith.addf:bf16.result" ||
+      rule == "torch/arith.subf:bf16.result") {
+    emit("a BF16 add or sub; numerics_profile = torch rounds it to nearest "
+         "even, which needs the exact BF16 add. Refused until the exact add "
+         "lands (the VPU add truncates, so it would give a different result)",
          rule);
     return failure();
   }
@@ -212,18 +264,8 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
   // rounding changes nothing.
   if (rule == "triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse") {
     auto value = cast<arith::ConstantOp>(op).getValue();
-    auto exact = [](const APFloat &number) {
-      APFloat copy = number;
-      bool lost;
-      copy.convert(APFloat::BFloat(), APFloat::rmNearestTiesToEven, &lost);
-      return !lost;
-    };
-    bool ok = true;
-    if (auto number = dyn_cast<FloatAttr>(value))
-      ok = exact(number.getValue());
-    else if (auto dense = dyn_cast<DenseFPElementsAttr>(value))
-      ok = llvm::all_of(dense.getValues<APFloat>(), exact);
-    if (ok)
+    if (!anyFloat(value,
+                  [](const APFloat &number) { return !exactInBf16(number); }))
       return success();
     emit("an f32 constant that BF16 can't hold exactly; Atlas has no f32 "
          "datapath, so rounding it would change the value",
