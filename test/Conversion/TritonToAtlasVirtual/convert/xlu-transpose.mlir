@@ -11,8 +11,9 @@
 
 // CHECK-LABEL: func.func @explicit_transpose()
 // CHECK: %[[S:.*]], %[[W:.*]] = "atlas.virtual_input_fp8"(%{{.*}}) <{index = 1 : i32}>
-// CHECK: %[[T:.*]] = "atlas.virtual_xlu_transpose"(%[[W]])
-// CHECK: "atlas.virtual_mxu_load_weight"(%{{.*}}, %[[T]])
+// A named transpose is already accounted for by the MXU weight-buffer read;
+// emitting a second XLU would transpose the weight twice.
+// CHECK: "atlas.virtual_mxu_load_weight"(%{{.*}}, %[[W]])
 #map = affine_map<(d0, d1, d2) -> (d0, d2)>
 #map1 = affine_map<(d0, d1, d2) -> (d1, d2)>
 #map1kn = affine_map<(d0, d1, d2) -> (d2, d1)>

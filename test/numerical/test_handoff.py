@@ -26,7 +26,8 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r"ttatlas\.[a-z_0-9]+", header)),
                          {"ttatlas.dram_base", "ttatlas.layout", "ttatlas.precision_policy"}
                          | {f"ttatlas.{name}"
-                            for name in numerics})
+                            for name in numerics}
+                         | {"ttatlas.numerics_rules"})
         # Expected-text filtering only: the production transformation uses MLIR.
         # Compare every instruction, location and non-TTAtlas module attribute.
         for pattern in (r', ttatlas\.dram_base = \d+ : i64', r', ttatlas\.layout = #ttatlas<layout row_major>',

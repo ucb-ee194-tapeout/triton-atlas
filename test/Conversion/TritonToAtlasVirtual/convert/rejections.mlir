@@ -496,7 +496,7 @@ module {
     %q_y = tt.splat %b : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
     tt.store %q_y, %u_y : tensor<32x32x!tt.ptr<bf16>>
     %g2 = tensor.empty() : tensor<1x1x32x32xbf16>
-    // expected-error @below {{a pack of anything but a load}}
+    // expected-error @below {{a pack of anything but a tt.load}}
     %k2 = linalg.pack %u_y inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %g2 {ttatlas.slot = [#x2]} : tensor<32x32xbf16> -> tensor<1x1x32x32xbf16>
     tt.return
   }
