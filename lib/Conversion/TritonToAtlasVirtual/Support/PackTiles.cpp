@@ -24,21 +24,13 @@ std::optional<PackTile> tileSlice(Slice slice, int64_t gridRank) {
   if (offsets.size() != sizes.size() ||
       llvm::any_of(slice.getStaticStrides(),
                    [](int64_t stride) { return stride != 1; }) ||
-      llvm::any_of(sizes, ShapedType::isDynamic))
+      llvm::any_of(offsets, ShapedType::isDynamic))
     return std::nullopt;
   for (auto [dim, size] : llvm::enumerate(sizes))
     if (size != (int64_t(dim) < gridRank ? 1 : kTile) ||
-        (int64_t(dim) >= gridRank && !ShapedType::isDynamic(offsets[dim]) &&
-         offsets[dim] != 0))
+        (int64_t(dim) >= gridRank && offsets[dim] != 0))
       return std::nullopt;
-  // Fold-unit-extents in the Triton runtime represents the zero offset of a
-  // unit grid dimension with a dynamic sentinel.  It is still the origin of
-  // the same tile; no runtime value can change this compile-time tile view.
-  int64_t row = ShapedType::isDynamic(offsets[0]) ? 0 : offsets[0];
-  int64_t col = gridRank > 1 && !ShapedType::isDynamic(offsets[1])
-                    ? offsets[1]
-                    : 0;
-  return PackTile{slice, row, col};
+  return PackTile{slice, offsets[0], gridRank > 1 ? offsets[1] : 0};
 }
 
 // A collapse_shape / expand_shape that joins a one-tile grid with its tile.
