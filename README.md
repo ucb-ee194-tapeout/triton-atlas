@@ -114,11 +114,11 @@ is still `planned` is refused; under `isa` it compiles and the manifest flags it
 recorded, but a BF16 `tl.dot` is still refused until a pass quantizes it. The `libdevice` behaviour below is what the
 spec states, not yet what the passes do.
 
-**Porting a GPU Triton kernel.** These are refused in both profiles, each with an error naming the op:
+**Porting a GPU Triton kernel.** These are refused in both profiles (except the clamp, below), each with an error naming the op:
 - a `tl.dot` with BF16 or f32 operands, unless `dot_bf16_operands="quantize_fp8"` (the MXU takes only FP8);
 - a `tl.where` or comparison that depends on runtime data (the vector unit has no compare or select);
   `tl.where` with a compile-time mask is fine;
-- a clamp under `torch`; under `isa` a clamp compiles as `max` then `min`, also with runtime bounds;
+- a clamp, under `torch` only; under `isa` it compiles as `max` then `min`, also with runtime bounds;
 - `abs` (the vector unit has no bitwise instruction); `-x` compiles as `x * -1`;
 - `log`, `log2`, `sin` and `cos`, and `exp2` except on integer inputs under `isa`;
 - casts other than BF16 and f32, and `libdevice` calls other than `exp` and `rsqrt`.
