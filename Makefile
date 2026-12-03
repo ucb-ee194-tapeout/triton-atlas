@@ -161,6 +161,23 @@ test.numerical: build.tools ## run matmul_relu on npu_model and compare every ou
 	scripts/build.sh numerical
 
 # ----------------------------------------------------------------------------------------------------------------------
+# Spec: spec/numerics.yaml
+# ----------------------------------------------------------------------------------------------------------------------
+
+PYTHON ?= .venv/bin/python
+
+# Built on demand from the spec and never committed.
+.PHONY: numerics-table
+numerics-table: ## write the numerics spec as a Markdown table to build/numerics.md
+	@mkdir -p build
+	$(PYTHON) scripts/numerics_table.py -o build/numerics.md
+
+# Network only here, never in make test. NUMERICS_REFS_DIR=<dir> holds one clone per repo (default build/spec-refs).
+.PHONY: spec.refs
+spec.refs: ## check every spec ref exists at its pinned commit; clones the repos if missing (needs network)
+	$(PYTHON) scripts/check_numerics_refs.py --fetch
+
+# ----------------------------------------------------------------------------------------------------------------------
 # Format
 # ----------------------------------------------------------------------------------------------------------------------
 
