@@ -18,7 +18,8 @@ constexpr int64_t kTile = ttatlas::target::kTileSize;
 // (unit grid sizes, a full tile, unit strides, constant offsets, tile offsets
 // zero), or nothing.
 template <typename Slice>
-std::optional<PackTile> tileSlice(Slice slice, int64_t gridRank) {
+std::optional<PackTile> tileSlice(Slice slice, int64_t gridRank,
+                                  bool preserveDynamicGridOffsets = false) {
   ArrayRef<int64_t> offsets = slice.getStaticOffsets();
   ArrayRef<int64_t> sizes = slice.getStaticSizes();
   if (offsets.size() != sizes.size() ||
@@ -34,9 +35,13 @@ std::optional<PackTile> tileSlice(Slice slice, int64_t gridRank) {
   // Fold-unit-extents in the Triton runtime represents the zero offset of a
   // unit grid dimension with a dynamic sentinel.  It is still the origin of
   // the same tile; no runtime value can change this compile-time tile view.
-  int64_t row = ShapedType::isDynamic(offsets[0]) ? 0 : offsets[0];
-  int64_t col = gridRank > 1 && !ShapedType::isDynamic(offsets[1])
-                    ? offsets[1]
+  int64_t row = ShapedType::isDynamic(offsets[0])
+                    ? (preserveDynamicGridOffsets ? -1 : 0)
+                    : offsets[0];
+  int64_t col = gridRank > 1
+                    ? (ShapedType::isDynamic(offsets[1])
+                           ? (preserveDynamicGridOffsets ? -1 : 0)
+                           : offsets[1])
                     : 0;
   return PackTile{slice, row, col};
 }
@@ -100,8 +105,24 @@ std::optional<SmallVector<PackTile>> outputTiles(linalg::UnPackOp unpack) {
         llvm::errs() << " source=" << insert.getSourceType()
                      << " dest=" << insert.getDestType() << "\n";
       }
-      auto tile = tileSlice(insert, gridRank);
-      if (!tile || tile->row >= rows || tile->col >= cols) {
+      auto tile = tileSlice(insert, gridRank, /*preserveDynamicGridOffsets=*/true);
+      if (!tile)
+        tile = tileSlice(insert, gridRank);
+      if (tile && (tile->row < 0 || tile->col < 0)) {
+        // Fold-unit-extents in the Triton runtime can replace every grid
+        // offset with the dynamic-zero sentinel.  The insert chain is in
+        // program order; walking it backwards lets us recover the remaining
+        // output coordinates in reverse row-major order.
+        for (int64_t index = rows * cols; index-- > 0;) {
+          if (!grid[index]) {
+            tile->row = index / cols;
+            tile->col = index % cols;
+            break;
+          }
+        }
+      }
+      if (!tile || tile->row < 0 || tile->col < 0 || tile->row >= rows ||
+          tile->col >= cols) {
         ttatlas::emitUnsupported(unpack, "a stored tensor must be built from "
                                          "constant 32x32 tile inserts");
         return std::nullopt;
