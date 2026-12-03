@@ -829,8 +829,7 @@ struct Emitter {
     // the output chain can be followed by the emitter.  The plugin runtime
     // leaves unit-extent folding disabled because that compatibility fold can
     // produce malformed linalg shapes, so this case must be handled here.
-    bool zeroAccumulator =
-        std::getenv("TTATLAS_PLUGIN_RUNTIME") && dense && dense.isSplat() &&
+    bool zeroAccumulator = dense && dense.isSplat() &&
         dense.getSplatValue<APFloat>().isZero() && type.getRank() == 2 &&
         type.getDimSize(0) >= 32 && type.getDimSize(1) >= 32 &&
         type.getDimSize(0) % 32 == 0 && type.getDimSize(1) % 32 == 0;
