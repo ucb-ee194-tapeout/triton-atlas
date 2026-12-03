@@ -17,6 +17,8 @@ license-files = ["LICENSE", "THIRD_PARTY_LICENSES/*"]
 # version (triton v3.9.0 lib/Tools/PluginUtils.cpp:17-29, 60-64), so pip must install exactly this one.
 dependencies = [
     "jsonschema>=4.23,<5",
+    # scripts/check_numerics_spec.py and the other numerics scripts read spec/numerics.yaml.
+    "pyyaml>=6,<7",
     "triton==3.9.0",
 ]
 

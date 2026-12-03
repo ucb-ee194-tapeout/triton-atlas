@@ -1,0 +1,14 @@
+# Input of numerics-spec.test: a spec that breaks two rules, an unknown `see` id and a ref to an unpinned repo.
+spec_version: 0.0.0
+repos:
+  pinned: {url: https://example.invalid/pinned, branch: main, commit: 0000000000000000000000000000000000000000}
+entries:
+- id: bad.see
+  source: hardware
+  status: cited
+  see: [no.such.id]
+  refs: [{repo: pinned, path: a.txt, lines: "1", claim: x}]
+- id: bad.ref
+  source: hardware
+  status: cited
+  refs: [{repo: unpinned, path: a.txt, lines: "1", claim: x}]

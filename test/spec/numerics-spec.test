@@ -1,0 +1,7 @@
+// RUN: %PYTHON %S/../../scripts/check_numerics_spec.py
+// RUN: not %PYTHON %S/../../scripts/check_numerics_spec.py --spec %S/bad-spec.yaml --root %S 2>&1 | FileCheck %s
+
+// The real spec passes its schema check (scripts/check_numerics_spec.py), and a small bad one fails with one line per
+// problem: an unknown `see` id and a ref to a repo that `repos` does not pin.
+// CHECK-DAG: bad.see: see 'no.such.id' is not an id
+// CHECK-DAG: bad.ref: ref repo 'unpinned' is not a key of repos
