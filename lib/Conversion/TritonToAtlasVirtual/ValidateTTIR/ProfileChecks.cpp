@@ -8,11 +8,10 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/Matchers.h"
+#include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 
 namespace mlir::triton::validate {
-
-namespace {
 
 // Whether `value` is produced by a tt.dot: directly, or as the result of a
 // loop whose yield is. The loop case is a K loop's final sum.
@@ -52,6 +51,8 @@ bool startsFromZero(Value init, scf::ForOp inner) {
          loop.getTiedLoopYieldedValue(arg)->get().getDefiningOp() == inner &&
          startsFromZero(loop.getTiedLoopInit(arg)->get(), loop);
 }
+
+namespace {
 
 // The constant `value` is, looking through the tt.splat and tt.broadcast that
 // spread a scalar over a tensor. Null if it is anything else.
@@ -227,6 +228,17 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
          "export/tt.dot:f8.fusion");
     return failure();
   }
+  // The bias is one BF16 add after the chain (pass 2), so the add's rule
+  // decides: under torch it is planned, and the gate refuses it until the exact
+  // add lands.
+  namespace num = ttatlas::numerics;
+  auto module = dot->getParentOfType<ModuleOp>();
+  num::Selection add =
+      num::selectRule(*num::findSite("arith.addf:bf16"), num::Slot::value,
+                      ttatlas::moduleOptions(module));
+  if (add.kind == num::Selection::Selected &&
+      ttatlas::ruleRefusal(module, *add.rule).empty())
+    return success();
   emit("its accumulator is not a +0 constant or a K loop that starts from +0 "
        "(a bias or a residual). numerics_profile = torch needs the exact "
        "BF16 add for it, which is pending; the VPU add truncates, so it "
@@ -248,15 +260,6 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
          "sub, mul or div of BF16 values; the MXU's BF16 readout and the "
          "BF16 op's own rounding are the only f32 values known to round to "
          "the BF16 result torch gives",
-         rule);
-    return failure();
-  }
-  // The exact BF16 add and sub are not lowered yet, and the VPU's truncates.
-  if (rule == "torch/arith.addf:bf16.result" ||
-      rule == "torch/arith.subf:bf16.result") {
-    emit("a BF16 add or sub; numerics_profile = torch rounds it to nearest "
-         "even, which needs the exact BF16 add. Refused until the exact add "
-         "lands (the VPU add truncates, so it would give a different result)",
          rule);
     return failure();
   }

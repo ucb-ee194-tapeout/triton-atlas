@@ -483,14 +483,31 @@ void emitCpp(raw_ostream &os, const Spec &spec,
     os << "    \"" << n->getValueAsString("Op") << "\",\n";
   os << "};\n\n";
 
+  // What the manifest says about a rule: its status and authority, the texts
+  // behind its flags (differsFromTorch is also the bound), and the type change
+  // it makes.
   os << "struct RuleInfo { llvm::StringRef id, subject, authority, status; "
-        "Slot slot; };\n"
+        "Slot slot; llvm::StringRef differsFromTorch, differsFromAtlasMlir, "
+        "retype; bool assumesDomain; };\n"
         "inline constexpr RuleInfo kRules[] = {\n";
+  auto quoted = [](StringRef text) {
+    std::string out;
+    raw_string_ostream os(out);
+    os << '"';
+    os.write_escaped(text);
+    os << '"';
+    return out;
+  };
   for (const Record *r : spec.rules)
-    os << formatv("    {{\"{0}\", \"{1}\", \"{2}\", \"{3}\", Slot::{4}},\n",
-                  spec.ids.at(r), subjectKey(r),
-                  name(r->getValueAsDef("Authority")),
-                  r->getValueAsString("Status"), slotOf(r));
+    os << formatv(
+        "    {{\"{0}\", \"{1}\", \"{2}\", \"{3}\", Slot::{4}, {5}, {6}, "
+        "{7}, {8}},\n",
+        spec.ids.at(r), subjectKey(r), name(r->getValueAsDef("Authority")),
+        r->getValueAsString("Status"), slotOf(r),
+        quoted(r->getValueAsString("DiffersFromTorch")),
+        quoted(r->getValueAsString("DiffersFromAtlasMlir")),
+        quoted(r->getValueAsString("Retype")),
+        r->getValueAsBit("AssumesDomain") ? "true" : "false");
   os << "};\ninline const RuleInfo &ruleInfo(Rule r) { return "
         "kRules[static_cast<size_t>(r)]; }\n\n";
 
@@ -714,6 +731,10 @@ std::string specJson(const Spec &spec) {
         {"lowering", r->getValueAsString("Lowering")},
         {"domain", r->getValueAsString("Domain")},
         {"differs_from_torch", r->getValueAsString("DiffersFromTorch")},
+        {"differs_from_atlas_mlir",
+         r->getValueAsString("DiffersFromAtlasMlir")},
+        {"assumes_domain", r->getValueAsBit("AssumesDomain")},
+        {"retype", r->getValueAsString("Retype")},
         {"note", r->getValueAsString("Note")},
         {"see", std::move(see)},
         {"because", std::move(because)}});
@@ -927,6 +948,12 @@ std::string rulesTable(const Spec &spec) {
       row("Domain", r->getValueAsString("Domain"));
       row("Replaces", join(r->getValueAsListOfStrings("Replaces"), ", "));
       row("Differs from torch", r->getValueAsString("DiffersFromTorch"));
+      row("Differs from atlas-mlir",
+          r->getValueAsString("DiffersFromAtlasMlir"));
+      if (r->getValueAsBit("AssumesDomain"))
+        row("Assumes domain", "yes: the Domain limits inputs that the "
+                              "compiler cannot check at run time");
+      row("Retype", r->getValueAsString("Retype"));
       row("Note", r->getValueAsString("Note"));
       std::vector<std::string> because;
       for (const Record *s : r->getValueAsListOfDefs("Because"))

@@ -6,6 +6,7 @@
 // error. Shape follows triton v3.9.0 third_party/amd/lib/TritonAMDGPUToLLVM.
 #include "ValidateTTIR.h"
 
+#include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
@@ -119,7 +120,68 @@ recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
       return failure();
     }
   }
+  if (std::string why = tta::ruleRefusal(module, rule); !why.empty()) {
+    tta::emitUnsupported(constant, why, id);
+    return failure();
+  }
   tta::recordRule(module, rule, site, constant.getLoc());
+  return success();
+}
+
+// The rules that refine a tt.dot, each recorded where it applies (the dot's own
+// rule is pass 7's):
+//   seed      every dot (isa): its K chain starts from +0;
+//   unit, accumulate, encoding   every dot (torch): the export's chain;
+//   fusion    a dot that pass 2 chains onto the previous one (nextInChain in
+//             Normalize.cpp: the previous dot's only user, in the same block);
+//   bias      any other dot whose accumulator is not zero, or a K loop that
+//             does not start from zero: pass 2 moves it to an add after the
+//             chain, so with fold_bias_into_dot=false that add's rule is
+//             recorded too.
+// Under torch a bias and a merged sum are refused before this runs, unless the
+// rule they need is implemented (checkTorchDot). Every rule goes through the
+// gate.
+LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
+                             const num::Options &options) {
+  Value acc = dot.getC();
+  bool zero;
+  if (auto iterArg = asIterArg(acc)) {
+    acc = iterArg->first.getTiedLoopInit(iterArg->second)->get();
+    zero = startsFromZero(acc, iterArg->first);
+  } else {
+    zero = matchPattern(acc, m_AnyZeroFloat());
+  }
+  Operation *previous = acc.getDefiningOp<DotOp>();
+  bool chained = producedByDot(acc) && acc.hasOneUse() &&
+                 (!previous || previous->getBlock() == dot->getBlock());
+  bool bias = !chained && !zero;
+  const std::pair<num::Slot, bool> candidates[] = {
+      {num::Slot::seed, true},       {num::Slot::unit, true},
+      {num::Slot::accumulate, true}, {num::Slot::encoding, true},
+      {num::Slot::bias, bias},       {num::Slot::fusion, chained}};
+  auto record = [&](num::Rule rule, num::Site at) {
+    if (std::string why = tta::ruleRefusal(module, rule); !why.empty()) {
+      tta::emitUnsupported(dot, why, num::ruleInfo(rule).id);
+      return failure();
+    }
+    tta::recordRule(module, rule, num::siteInfo(at).key, dot.getLoc());
+    return success();
+  };
+  for (auto [slot, applies] : candidates) {
+    num::Selection chosen = num::selectRule(site, slot, options);
+    if (!applies || chosen.kind != num::Selection::Selected)
+      continue;
+    if (failed(record(*chosen.rule, site)))
+      return failure();
+    if (slot == num::Slot::bias &&
+        options.fold_bias_into_dot == num::fold_bias_into_dot_v::v_false) {
+      std::optional<num::Site> add = num::findSite("arith.addf:bf16");
+      num::Selection addRule = num::selectRule(*add, num::Slot::value, options);
+      if (addRule.kind != num::Selection::Selected ||
+          failed(record(*addRule.rule, *add)))
+        return failure();
+    }
+  }
   return success();
 }
 
@@ -173,8 +235,14 @@ LogicalResult recordRules(ModuleOp module) {
                                    "nor the op as neutral)");
       return WalkResult::interrupt();
     }
-    if (num::variesWith(*site, num::Slot::value, "matmul_unit"))
+    if (num::variesWith(*site, num::Slot::value, "matmul_unit")) {
+      // The dot's own rule depends on the unit and is recorded by pass 7; the
+      // rules that refine it are recorded here.
+      if (auto dot = dyn_cast<DotOp>(op);
+          dot && failed(recordDotRules(module, dot, *site, options)))
+        return WalkResult::interrupt();
       return WalkResult::advance();
+    }
     // Under torch an f32 add, sub, mul or div is the one rounded-once op, or
     // a chain that is refused: f32.chain, from the same refusal path below.
     num::Slot slot = num::Slot::value;
@@ -194,10 +262,11 @@ LogicalResult recordRules(ModuleOp module) {
                                    " under numerics_profile = " + profile);
       return WalkResult::interrupt();
     }
-    // A rule whose status is refused says the op has no meaning we can meet.
-    if (num::ruleInfo(*chosen.rule).status == "refused") {
-      StringRef id = num::ruleInfo(*chosen.rule).id;
-      tta::emitUnsupported(op, "refused by numerics rule " + id, id);
+    // A rule whose status is refused says the op has no meaning we can meet;
+    // under torch, so does a planned one (ruleRefusal).
+    if (std::string why = tta::ruleRefusal(module, *chosen.rule);
+        !why.empty()) {
+      tta::emitUnsupported(op, why, num::ruleInfo(*chosen.rule).id);
       return WalkResult::interrupt();
     }
     // An f32 op retyped to BF16, or rounded once under torch, has the domain
@@ -220,12 +289,18 @@ LogicalResult recordRules(ModuleOp module) {
         }
       }
     }
+    if (bf16Rule)
+      if (std::string why = tta::ruleRefusal(module, *bf16Rule); !why.empty()) {
+        tta::emitUnsupported(op, why, num::ruleInfo(*bf16Rule).id);
+        return WalkResult::interrupt();
+      }
     if (failed(checkRuleDomain(op, domainRule, emitRule)))
       return WalkResult::interrupt();
     tta::recordRule(module, *chosen.rule, siteName, op->getLoc());
-    // The BF16 op that pass 2 rewrites a rounded-once op to is lowered by its
-    // own rule, so the manifest lists it too.
-    if (roundedOnce && bf16Rule)
+    // The BF16 op that pass 2 rewrites a rounded-once op to, or an f32 op
+    // retyped to BF16, is lowered by its own rule, so the manifest lists it
+    // too.
+    if (bf16Rule)
       tta::recordRule(module, *bf16Rule, num::siteInfo(*bf16Site).key,
                       op->getLoc());
     return WalkResult::advance();

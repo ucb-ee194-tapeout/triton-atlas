@@ -12,12 +12,12 @@
 // CHECK-LABEL: func.func @matmul_relu() -> !atlas.virtual_state
 // CHECK-SAME: atlas.input_dram_base = 2415919104 : i64
 // CHECK-SAME: atlas.output_dram_base = 2415923200 : i64
-// The manifest lists the tt.dot rule for the matmul_unit in effect.
-// CHECK-SAME: \22rules\22:[{\22count\22:1,\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22,\22site\22:\22tt.dot:f8\22}]
+// The manifest lists the tt.dot rule for the matmul_unit in effect, with its status, authority, flags and bound.
+// CHECK-SAME: \22rules\22:[{\22authority\22:\22hw\22,\22bound\22:\22torch accumulates in f32{{.*}}\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:true},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
 // MXU0-LABEL: func.func @matmul_relu()
-// MXU0-SAME: \22rules\22:[{\22count\22:1,\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu0\22,\22site\22:\22tt.dot:f8\22}]
+// MXU0-SAME: \22rules\22:[{\22authority\22:\22hw\22,\22bound\22:\22one BF16 rounding per multiply-add{{.*}}\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:true},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu0\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
 // TORCH-LABEL: func.func @matmul_relu()
-// TORCH-SAME: \22rules\22:[{\22count\22:1,\22id\22:\22export/tt.dot:f8.result\22,\22site\22:\22tt.dot:f8\22}]
+// TORCH-SAME: \22rules\22:[{\22authority\22:\22export\22,\22bound\22:\22\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:false},\22id\22:\22export/tt.dot:f8.result\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
 // CHECK: %[[S0:.*]] = "atlas.virtual_start"
 // CHECK: %[[S1:.*]], %[[A:.*]] = "atlas.virtual_input_fp8"(%[[S0]]) <{index = 0 : i32}>
 // CHECK: %[[S2:.*]], %[[B:.*]] = "atlas.virtual_input_fp8"(%[[S1]]) <{index = 1 : i32}>

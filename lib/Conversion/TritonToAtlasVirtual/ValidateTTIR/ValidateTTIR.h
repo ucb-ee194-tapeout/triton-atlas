@@ -3,6 +3,7 @@
 #ifndef TRITON_ATLAS_LIB_CONVERSION_TRITONTOATLASVIRTUAL_VALIDATETTIR_VALIDATETTIR_H
 #define TRITON_ATLAS_LIB_CONVERSION_TRITONTOATLASVIRTUAL_VALIDATETTIR_VALIDATETTIR_H
 
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/TypeUtilities.h"
 #include "mlir/Transforms/DialectConversion.h"
@@ -40,6 +41,17 @@ using RuleEmitFn = function_ref<void(const Twine &reason, StringRef rule)>;
 // another dot, or a bias, is refused naming the rule that is not lowered yet.
 LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit);
 
+// Whether `value` is produced by a tt.dot: directly, or as the result of a loop
+// whose yield is (a K loop's final sum).
+bool producedByDot(Value value);
+
+// The loop and iteration argument if `value` is a loop's iter_arg.
+std::optional<std::pair<scf::ForOp, BlockArgument>> asIterArg(Value value);
+
+// Whether a K loop's initial value is a +0 constant, or the iter_arg of an
+// outer K loop that starts from +0 (a nested K loop).
+bool startsFromZero(Value init, scf::ForOp inner);
+
 // Whether `op` is the one f32 add, sub, mul or div that numerics_profile =
 // torch defines: both operands come from BF16 (a widening cast or a constant
 // BF16 holds exactly) and its only user rounds the result to BF16.
@@ -57,9 +69,8 @@ bool onlyMaxMinUsers(Value value);
 
 // Checks the domain of the rule chosen for `op`, when that rule has a check
 // that Conditions.cpp can't make: an f32 to BF16 cast must read a matmul
-// result or a rounded-once op, a BF16 add or sub is refused under torch, an
-// f32 constant must be exactly a BF16 value, a torch max or min must
-// not read a -0 constant. Success for every other rule.
+// result or a rounded-once op, an f32 constant must be exactly a BF16 value, a
+// torch max or min must not read a -0 constant. Success for every other rule.
 LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit);
 
 // The element type a load or store moves in host memory: the pointee of its

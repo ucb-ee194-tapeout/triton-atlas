@@ -24,7 +24,7 @@ struct SlotTables {
 // failure; `source` is specialized first, so it may change either way.
 FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables);
 
-// Adds the DRAM bases and ttatlas.kernel (JSON, schema v3) to `function`.
+// Adds the DRAM bases and ttatlas.kernel (JSON, schema v4) to `function`.
 LogicalResult attachKernelMetadata(func::FuncOp function,
                                    const SlotTables &tables);
 

@@ -104,6 +104,10 @@ module {
 // cast of the loop's sum, one rule each. The tt.dot's own rule (export/tt.dot:f8.result) is recorded by pass 7
 // (pipeline/stage-a.mlir shows it).
 // CHECK-LABEL: module attributes
+// Every torch dot also records the export's accumulate, encoding and unit rules.
+// CHECK-SAME: count = 1 : i64, id = "export/tt.dot:f8.accumulate"
+// CHECK-SAME: count = 1 : i64, id = "export/tt.dot:f8.encoding"
+// CHECK-SAME: count = 1 : i64, id = "export/tt.dot:f8.unit"
 // CHECK-SAME: id = "torch/arith.truncf:f32->bf16.result"
 // CHECK-SAME: id = "torch/tt.fp_to_fp:f32->bf16.result"
 // CHECK-SAME: id = "triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse"
@@ -131,6 +135,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // CHECK-SAME: id = "triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16"
 // CHECK-SAME: id = "triton-atlas/arith.truncf:f32->bf16.result"
 // CHECK-SAME: id = "triton-atlas/scf.for.result"
+// CHECK-SAME: id = "triton-atlas/tt.dot:f8.seed"
 module {
   tt.func @k_loop_isa(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
@@ -418,6 +423,79 @@ module {
     %qs = tt.splat %q : !tt.ptr<f32> -> tensor<32x!tt.ptr<f32>>
     %qa = tt.addptr %qs, %r : tensor<32x!tt.ptr<f32>>, tensor<32xi32>
     tt.store %qa, %sum : tensor<32x!tt.ptr<f32>>
+    tt.return
+  }
+}
+
+// -----
+
+// The rules that refine a tt.dot (isa): seed on every dot, bias on a dot whose accumulator is a value other than zero,
+// fusion on a dot that adds into another dot's result. The bias rule follows fold_bias_into_dot: here the default
+// (false), with the bias added after the chain, and implemented.
+// CHECK-LABEL: module attributes
+// The bias is added after the chain, so the isa add's rule is recorded with it.
+// CHECK-SAME: id = "hw/arith.addf:bf16.result"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.fusion"
+// CHECK-SAME: count = 2 : i64, id = "triton-atlas/tt.dot:f8.seed"
+module {
+  tt.func @isa_sum_and_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
+    %d0 = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %d1 = tt.dot %a, %b, %d0 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    tt.return
+  }
+}
+
+// -----
+
+// fold_bias_into_dot = true picks the planned bias rule: isa still compiles (the rule is recorded as planned for the
+// manifest to report), where torch refuses a planned rule (reject-f32-source.mlir shows the BF16 add).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"
+module attributes {ttatlas.fold_bias_into_dot = true} {
+  tt.func @folded_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
+    %d = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    tt.return
+  }
+}
+
+// -----
+
+// Fusion is where pass 2 chains the dots (the previous dot's only user, in its block). When the first dot's result
+// has another user, pass 2 emits a separate add, so the second dot records the bias rule instead.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: count = 1 : i64, id = "hw/arith.addf:bf16.result"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false"
+// CHECK-NOT: tt.dot:f8.fusion
+module {
+  tt.func @shared_partial(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d0 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %d1 = tt.dot %a, %b, %d0 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %t = arith.truncf %d0 : tensor<32x32xf32> to tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// A nested K loop that starts from +0 through the loop around it is no bias: only the seed is recorded.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "triton-atlas/tt.dot:f8.seed"
+// CHECK-NOT: tt.dot:f8.bias
+module {
+  tt.func @nested(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %c0 = arith.constant 0 : i32
+    %c4 = arith.constant 4 : i32
+    %c1 = arith.constant 1 : i32
+    %outer = scf.for %i = %c0 to %c4 step %c1 iter_args(%o = %zero) -> (tensor<32x32xf32>) : i32 {
+      %inner = scf.for %k = %c0 to %c4 step %c1 iter_args(%s = %o) -> (tensor<32x32xf32>) : i32 {
+        %d = tt.dot %a, %b, %s : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+        scf.yield %d : tensor<32x32xf32>
+      }
+      scf.yield %inner : tensor<32x32xf32>
+    }
     tt.return
   }
 }

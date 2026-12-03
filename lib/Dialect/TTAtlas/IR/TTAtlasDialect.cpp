@@ -240,9 +240,9 @@ static LogicalResult verifyKernelJson(Operation *op, Attribute value) {
            << kKernel
            << " is not valid JSON: " << llvm::toString(parsed.takeError());
   const llvm::json::Object *object = parsed->getAsObject();
-  if (!object || object->getInteger("version") != 3)
+  if (!object || object->getInteger("version") != 4)
     return op->emitOpError()
-           << kKernel << " must be a JSON object with \"version\": 3";
+           << kKernel << " must be a JSON object with \"version\": 4";
   return success();
 }
 

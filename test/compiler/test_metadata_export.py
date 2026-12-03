@@ -12,6 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
+import warnings
 from unittest.mock import patch
 from jsonschema import ValidationError
 
@@ -64,7 +65,7 @@ module {
 class MetadataExportTest(unittest.TestCase):
 
     def manifest(self):
-        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v3.json").read_text())
+        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v4.json").read_text())
         golden["name"] = "copy"
         return json.dumps(golden)
 
@@ -126,7 +127,7 @@ class MetadataExportTest(unittest.TestCase):
             expected = tuple(option["default"]) if option["type"] == "dot_scales" else option["default"]
             self.assertEqual(getattr(defaults, name), isa_defaults.get(name, expected), name)
         # The manifest schema writes the option values out; they must equal the spec's.
-        schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v3.schema.json").read_text())
+        schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v4.schema.json").read_text())
         written = schema["properties"]["numerics"]["properties"]["options"]["properties"]
         self.assertEqual(set(written), set(spec["options"]))
         for name, option in spec["options"].items():
@@ -182,6 +183,40 @@ class MetadataExportTest(unittest.TestCase):
             compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions(numerics_profile="torch"))
         self.assertEqual(caught.exception.rule, "triton-atlas/math.exp2:bf16.support")
 
+    def test_one_numerics_warning_per_kernel(self):
+        manifest = json.loads(self.manifest())
+        planned = copy.deepcopy(manifest["numerics"]["rules"][0])
+        planned.update(id="triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true", status="planned", count=2, bound="",
+                       flags=dict.fromkeys(planned["flags"], False))
+        retyped = {"site": "arith.addf:f32", "loc": "k.py:3:4", "count": 5, "change": "f32->bf16"}
+
+        def report(profile, rules, type_changes=()):
+            parsed = copy.deepcopy(manifest)
+            parsed["numerics"]["options"]["numerics_profile"]["value"] = profile
+            parsed["numerics"]["rules"] = copy.deepcopy(rules)
+            parsed["numerics"]["type_changes"] = list(type_changes)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                compiler._warn_numerics(parsed)
+            return [str(w.message) for w in caught if issubclass(w.category, compiler.AtlasNumericsWarning)]
+
+        # Under isa only planned rules and type changes are reported, in one warning; the dot's flags are not.
+        self.assertEqual(report("isa", manifest["numerics"]["rules"]), [])
+        (isa, ) = report("isa", manifest["numerics"]["rules"] + [planned], [retyped])
+        self.assertIn("2 planned: tt.dot:f8", isa)
+        self.assertIn("5 ops retyped f32->bf16", isa)
+        self.assertNotIn("differing from torch", isa)
+        # Under torch the dot's differs_torch and assumes_domain flags count as well.
+        (torch, ) = report("torch", manifest["numerics"]["rules"] + [planned])
+        self.assertIn("1 op differing from torch: tt.dot:f8", torch)
+        self.assertIn("1 op assuming an input domain", torch)
+        self.assertEqual(report("torch", []), [])
+        # A caller can turn the warning into an error.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", compiler.AtlasNumericsWarning)
+            with self.assertRaises(compiler.AtlasNumericsWarning):
+                compiler._warn_numerics({**manifest, "numerics": {**manifest["numerics"], "type_changes": [retyped]}})
+
     def parse(self, text):
         context = ir.context()
         ir.load_dialects(context)
@@ -218,7 +253,7 @@ class MetadataExportTest(unittest.TestCase):
             compiler._export_kernel_metadata(module, {})
 
     def test_mismatched_name(self):
-        context, module = self.parse(self.function('{"version":3,"name":"other"}'))
+        context, module = self.parse(self.function('{"version":4,"name":"other"}'))
         with self.assertRaisesRegex(ValueError, "matching the Atlas function name"):
             compiler._export_kernel_metadata(module, {})
 

@@ -1,4 +1,4 @@
-// Pass 7: the DRAM bases and ttatlas.kernel (schema v3), from the slots the
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v4), from the slots the
 // emission walk read and the numerics tags on the module.
 #include "Emitter.h"
 #include "triton-atlas/Target/AtlasTarget.h"
@@ -6,6 +6,7 @@
 #include "Atlas/AtlasBoundaryABI.h"
 #include "llvm/Support/JSON.h"
 
+#include <map>
 #include <set>
 
 namespace mlir::triton {
@@ -75,10 +76,20 @@ llvm::json::Array jsonListTag(ModuleOp module, const Twine &tag) {
   return list ? *list : llvm::json::Array();
 }
 
-// The manifest's `numerics` block (schema: ttatlas.kernel.v3.schema.json):
-// every option's effective value and whether the user set it, and the rules
-// recorded on the module (recordRule in Numerics.h). The module's tags
-// were verified when they were set.
+// The spec's entry for a rule id; the module records ids only.
+const ttatlas::numerics::RuleInfo &ruleOf(StringRef id) {
+  for (const ttatlas::numerics::RuleInfo &info : ttatlas::numerics::kRules)
+    if (info.id == id)
+      return info;
+  llvm_unreachable("the module records only ids of the spec's rules");
+}
+
+// The manifest's `numerics` block (schema: ttatlas.kernel.v4.schema.json):
+// every option's effective value and whether the user set it, the options whose
+// value differs from the profile's default, the rules the lowering applied with
+// what each reports (status, authority, flags, bound), and the type changes
+// (recordRule in Numerics.h). The module's tags were verified when they were
+// set.
 llvm::json::Object numericsJson(ModuleOp module) {
   llvm::json::Array explicitNames =
       jsonListTag(module, ttatlas::kNumericsExplicit);
@@ -88,29 +99,82 @@ llvm::json::Object numericsJson(ModuleOp module) {
     });
   };
 
+  // The value an option has under the profile when the user sets nothing: the
+  // profile's default, else the option's own.
+  StringRef profile = ttatlas::numericsOption(module, "numerics_profile");
+  std::map<std::string, std::string> profileDefaults;
+#define TTATLAS_NUMERICS_PROFILE_DEFAULT(p, name, value)                       \
+  if (profile == p)                                                            \
+    profileDefaults[name] = value;
+#include "triton-atlas/Target/Numerics/numerics_options.inc"
+
   llvm::json::Object options;
-  auto add = [&](StringRef name, StringRef kind) {
+  llvm::json::Array changed;
+  auto add = [&](StringRef name, StringRef kind, StringRef optionDefault) {
+    auto typed = [&](StringRef text) -> llvm::json::Value {
+      return kind == "bool" ? llvm::json::Value(text == "true")
+                            : llvm::json::Value(text.str());
+    };
     llvm::json::Value value = nullptr;
-    if (kind == "dot_scales")
-      value = jsonListTag(module, Twine(ttatlas::kNumericsPrefix) + name);
-    else if (kind == "bool")
-      value = ttatlas::numericsOption(module, name) == "true";
-    else
-      value = ttatlas::numericsOption(module, name).str();
+    llvm::json::Value dflt = nullptr;
+    bool differs;
+    if (kind == "dot_scales") {
+      llvm::json::Array scales =
+          jsonListTag(module, Twine(ttatlas::kNumericsPrefix) + name);
+      differs = !scales.empty();
+      value = std::move(scales);
+      dflt = llvm::json::Array();
+    } else {
+      StringRef text = ttatlas::numericsOption(module, name);
+      auto found = profileDefaults.find(name.str());
+      StringRef dfltText =
+          found == profileDefaults.end() ? optionDefault : found->second;
+      differs = text != dfltText;
+      value = typed(text);
+      dflt = typed(dfltText);
+    }
+    // The profile is what the defaults are of, so it is not one of them.
+    if (differs && name != "numerics_profile")
+      changed.push_back(llvm::json::Object{{"name", name.str()},
+                                           {"value", value},
+                                           {"default", std::move(dflt)}});
     options[name] = llvm::json::Object{{"value", std::move(value)},
                                        {"explicit", isExplicit(name)}};
   };
-#define TTATLAS_NUMERICS_OPTION(name, kind, def, values) add(name, #kind);
+#define TTATLAS_NUMERICS_OPTION(name, kind, def, values) add(name, #kind, def);
 #include "triton-atlas/Target/Numerics/numerics_options.inc"
 
-  llvm::json::Array rules;
+  llvm::json::Array rules, typeChanges;
   if (auto records = module->getAttrOfType<ArrayAttr>(ttatlas::kNumericsRules))
-    for (auto record : records.getAsRange<DictionaryAttr>())
+    for (auto record : records.getAsRange<DictionaryAttr>()) {
+      StringRef id = cast<StringAttr>(record.get("id")).getValue();
+      StringRef site = cast<StringAttr>(record.get("site")).getValue();
+      StringRef loc = cast<StringAttr>(record.get("loc")).getValue();
+      int64_t count = cast<IntegerAttr>(record.get("count")).getInt();
+      const ttatlas::numerics::RuleInfo &rule = ruleOf(id);
       rules.push_back(llvm::json::Object{
-          {"id", cast<StringAttr>(record.get("id")).getValue()},
-          {"site", cast<StringAttr>(record.get("site")).getValue()},
-          {"count", cast<IntegerAttr>(record.get("count")).getInt()}});
+          {"id", id},
+          {"site", site},
+          {"loc", loc},
+          {"count", count},
+          {"status", rule.status},
+          {"authority", rule.authority},
+          {"flags",
+           llvm::json::Object{
+               {"differs_torch", !rule.differsFromTorch.empty()},
+               {"differs_atlas_mlir", !rule.differsFromAtlasMlir.empty()},
+               {"approx", rule.authority == "atlas-mlir"},
+               {"assumes_domain", rule.assumesDomain}}},
+          {"bound", rule.differsFromTorch}});
+      if (!rule.retype.empty())
+        typeChanges.push_back(llvm::json::Object{{"site", site},
+                                                 {"loc", loc},
+                                                 {"count", count},
+                                                 {"change", rule.retype}});
+    }
   return llvm::json::Object{{"options", std::move(options)},
+                            {"options_changed", std::move(changed)},
+                            {"type_changes", std::move(typeChanges)},
                             {"rules", std::move(rules)}};
 }
 
@@ -154,7 +218,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return failure();
 
   llvm::json::Object manifest;
-  manifest["version"] = 3;
+  manifest["version"] = 4;
   manifest["name"] = function.getSymName();
   manifest["dram_base"] =
       llvm::json::Object{{"input", base}, {"output", outputBase}};

@@ -90,7 +90,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @rounded_once_add(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
     %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
     %bf = arith.extf %b : tensor<32x32xbf16> to tensor<32x32xf32>
-    // expected-error @below {{atlas: unsupported arith.addf: numerics rule torch/arith.addf:bf16.result: a BF16 add or sub}}
+    // expected-error @below {{atlas: unsupported arith.addf: numerics rule torch/arith.addf:bf16.result is planned}}
     %s = arith.addf %af, %bf : tensor<32x32xf32>
     %r = arith.truncf %s : tensor<32x32xf32> to tensor<32x32xbf16>
     tt.return
@@ -103,7 +103,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @rounded_once_sub(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
     %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
     %bf = arith.extf %b : tensor<32x32xbf16> to tensor<32x32xf32>
-    // expected-error @below {{atlas: unsupported arith.subf: numerics rule torch/arith.subf:bf16.result: a BF16 add or sub}}
+    // expected-error @below {{atlas: unsupported arith.subf: numerics rule torch/arith.subf:bf16.result is planned}}
     %s = arith.subf %af, %bf : tensor<32x32xf32>
     %r = arith.truncf %s : tensor<32x32xf32> to tensor<32x32xbf16>
     tt.return
@@ -115,7 +115,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // A plain BF16 add or sub under torch is refused the same way.
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @bf16_add(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
-    // expected-error @below {{atlas: unsupported arith.addf: numerics rule torch/arith.addf:bf16.result: a BF16 add or sub}}
+    // expected-error @below {{atlas: unsupported arith.addf: numerics rule torch/arith.addf:bf16.result is planned}}
     %s = arith.addf %a, %b : tensor<32x32xbf16>
     tt.return
   }
@@ -125,7 +125,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @bf16_sub(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
-    // expected-error @below {{atlas: unsupported arith.subf: numerics rule torch/arith.subf:bf16.result: a BF16 add or sub}}
+    // expected-error @below {{atlas: unsupported arith.subf: numerics rule torch/arith.subf:bf16.result is planned}}
     %s = arith.subf %a, %b : tensor<32x32xbf16>
     tt.return
   }

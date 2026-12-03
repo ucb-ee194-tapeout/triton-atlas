@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "name": "matmul_relu_kernel",
   "dram_base": {
     "input": 2415919104,
@@ -103,7 +103,7 @@
         "explicit": false
       },
       "exp_clamp": {
-        "value": false,
+        "value": true,
         "explicit": false
       },
       "f32_arithmetic": {
@@ -123,6 +123,24 @@
         "explicit": false
       }
     },
-    "rules": []
+    "rules": [
+      {
+        "id": "hw/tt.dot:f8.result@matmul_unit=mxu1",
+        "site": "tt.dot:f8",
+        "loc": "matmul.py:14:22",
+        "count": 1,
+        "status": "implemented",
+        "authority": "hw",
+        "flags": {
+          "differs_torch": true,
+          "differs_atlas_mlir": false,
+          "approx": false,
+          "assumes_domain": true
+        },
+        "bound": "torch accumulates in f32 and rounds once at the end; MXU1 rounds to BF16 after every K32 instruction, aligns by truncation and wraps outside derived/kchain.bound."
+      }
+    ],
+    "options_changed": [],
+    "type_changes": []
   }
 }

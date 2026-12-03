@@ -14,6 +14,7 @@ import os
 import hashlib
 import json
 import uuid
+import warnings
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -28,15 +29,15 @@ from . import PACKAGE_DIR, PLUGIN_LIBRARY
 
 @lru_cache(maxsize=1)
 def _kernel_validator():
-    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v3.schema.json").read_text())
+    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v4.schema.json").read_text())
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
 def _validate_kernel_metadata(manifest, name):
     parsed = json.loads(manifest)
-    if not isinstance(parsed, dict) or parsed.get("version") != 3 or parsed.get("name") != name:
-        raise ValueError("ttatlas.kernel must be a version-3 manifest matching the Atlas function name")
+    if not isinstance(parsed, dict) or parsed.get("version") != 4 or parsed.get("name") != name:
+        raise ValueError("ttatlas.kernel must be a version-4 manifest matching the Atlas function name")
     _kernel_validator().validate(parsed)
     for table in (parsed["inputs"], parsed["outputs"]):
         if [entry["index"] for entry in table] != list(range(len(table))):
@@ -64,7 +65,7 @@ def _check_manifest_options(parsed, options):
 
 def _export_kernel_metadata(mod, metadata, options=None):
     """Copy the finalized MLIR manifest verbatim; the driver owns its use. With `options`, check the manifest's
-    numerics options against them."""
+    numerics options against them. Returns the parsed manifest."""
     functions = []
 
     def collect(op):
@@ -85,6 +86,7 @@ def _export_kernel_metadata(mod, metadata, options=None):
     metadata["ttatlas_kernel"] = manifest
     metadata["name"] = name
     metadata["shared"] = 0
+    return parsed
 
 
 # The numerics spec as JSON, generated at build time by numerics-tblgen from
@@ -175,6 +177,49 @@ class AtlasUnsupportedError(RuntimeError):
 
     def __reduce__(self):  # rebuild from refusals when pickled, e.g. across a process pool
         return type(self), (self.refusals, )
+
+
+class AtlasNumericsWarning(UserWarning):
+    """What differs numerically in a compiled kernel, one warning per kernel, raised when Triton compiles the kernel (not on a cache hit), built from the manifest's numerics.rules
+    flags (docs/numerics.md). It goes through `warnings`, so a caller can filter it or turn it into an error
+    (warnings.simplefilter("error", AtlasNumericsWarning)). Under numerics_profile="isa" an op means what its Atlas
+    instructions compute, so only planned rules and type changes are reported; under "torch" the ops that differ from
+    torch, approximate it, assume an input domain or are planned are."""
+
+
+def _ops(count):
+    return f"{count} op" if count == 1 else f"{count} ops"
+
+
+def _warn_numerics(parsed):
+    """Warns once for the kernel `parsed` (its manifest), by summing the flags of its rules. Silent when there is
+    nothing to report."""
+    numerics = parsed["numerics"]
+    torch = numerics["options"]["numerics_profile"]["value"] == "torch"
+    rules = numerics["rules"]
+
+    def ops(keep):
+        entries = [r for r in rules if keep(r)]
+        return sum(r["count"] for r in entries), sorted({r["site"] for r in entries})
+
+    parts = []
+    if torch:
+        for flag, text in (("differs_torch", "differing from torch"), ("approx", "approximating torch"),
+                           ("assumes_domain", "assuming an input domain")):
+            count, sites = ops(lambda r: r["flags"][flag])
+            if count:
+                parts.append(f"{_ops(count)} {text}: {', '.join(sites)}")
+    count, sites = ops(lambda r: r["status"] == "planned")
+    if count:
+        parts.append(f"{count} planned: {', '.join(sites)}")
+    changes = numerics["type_changes"]
+    if changes:
+        kinds = sorted({c["change"] for c in changes})
+        parts.append(f"{_ops(sum(c['count'] for c in changes))} retyped {', '.join(kinds)}")
+    if parts:
+        warnings.warn(
+            AtlasNumericsWarning(f"kernel {parsed['name']}: {'; '.join(parts)} (details: numerics.rules in "
+                                 "the kernel's manifest)"), stacklevel=2)
 
 
 @lru_cache(maxsize=1)
@@ -411,7 +456,7 @@ class AtlasBackend(BaseBackend):
             raise
         finally:
             _take_refusals(compile_id)  # forget the compile, whatever happened
-        _export_kernel_metadata(mod, metadata, options)
+        _warn_numerics(_export_kernel_metadata(mod, metadata, options))
         return str(mod)
 
     def add_stages(self, stages, options, language):
