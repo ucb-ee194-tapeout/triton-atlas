@@ -829,11 +829,18 @@ struct Emitter {
     // the output chain can be followed by the emitter.  The plugin runtime
     // leaves unit-extent folding disabled because that compatibility fold can
     // produce malformed linalg shapes, so this case must be handled here.
-    bool zeroAccumulator = dense && dense.isSplat() &&
-        dense.getSplatValue<APFloat>().isZero() && type.getRank() == 2 &&
-        type.getDimSize(0) >= 32 && type.getDimSize(1) >= 32 &&
-        type.getDimSize(0) % 32 == 0 && type.getDimSize(1) % 32 == 0;
+    bool zeroAccumulator =
+        dense && dense.isSplat() && dense.getSplatValue<APFloat>().isZero() &&
+        type.getRank() == 2 &&
+        ((type.getDimSize(0) >= 32 && type.getDimSize(1) >= 32 &&
+          type.getDimSize(0) % 32 == 0 && type.getDimSize(1) % 32 == 0) ||
+         (type.getDimSize(0) == 1 && type.getDimSize(1) % 32 == 0) ||
+         (type.getDimSize(1) == 1 && type.getDimSize(0) % 32 == 0));
     if (zeroAccumulator) {
+      if (type.getDimSize(0) == 1 || type.getDimSize(1) == 1) {
+        tiles[op.getResult()] = single(addCell(splat(kZero)), 2);
+        return success();
+      }
       Tiles result;
       result.tileRank = 2;
       result.grid = {type.getDimSize(0) / 32, type.getDimSize(1) / 32};
