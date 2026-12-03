@@ -789,8 +789,14 @@ struct Emitter {
     if (!tiled) {
       if (std::getenv("TTATLAS_TRACE_OPS")) {
         llvm::errs() << "ttatlas constant rejected type=" << type << " users=";
-        for (Operation *user : op->getUsers())
+        for (Operation *user : op->getUsers()) {
           llvm::errs() << user->getName().getStringRef() << ",";
+          if (isa<linalg::MatmulOp>(user)) {
+            llvm::errs() << " matmul_operands=";
+            for (Value operand : user->getOperands())
+              llvm::errs() << operand.getType() << ";";
+          }
+        }
         llvm::errs() << "\n";
       }
       return reject(op, "a constant tensor that is not one 32x32 tile, one "
