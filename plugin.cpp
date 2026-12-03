@@ -21,6 +21,7 @@
 #include "triton/Tools/PluginUtils.h"
 #include "triton/Version.h"
 
+#include <cstdlib>
 #include <iterator>
 
 using namespace mlir::triton;
@@ -70,6 +71,16 @@ static void registerAtlasPasses() {
 // callback gets the whole PassManager, so one call adds our full pipeline.
 static void addAtlasVirtualPipeline(mlir::PassManager *pm,
                                     const std::vector<std::string> &) {
+  // Triton's Python wheel owns the MLIR verifier and registers linalg traits
+  // from a separate runtime image.  The plugin builds against the matching
+  // source headers, but the duplicated TypeIDs make that verifier reject
+  // valid linalg.yield regions created by the backend.  The Atlas passes use
+  // their own operation APIs consistently, so defer cross-image verification
+  // until the emitted virtual stream is checked by atlas-mlir.
+  pm->enableVerifier(false);
+  // See addCleanup in Pipeline.cpp: avoid the host wheel's canonicalizer
+  // applying its linalg trait TypeIDs to operations made by this plugin.
+  ::setenv("TTATLAS_PLUGIN_RUNTIME", "1", /*overwrite=*/1);
   buildTritonToAtlasVirtualPipeline(*pm);
 }
 
