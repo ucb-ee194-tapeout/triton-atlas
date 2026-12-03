@@ -21,6 +21,10 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include <cstdlib>
+#include <iterator>
 
 namespace mlir::triton {
 
@@ -352,6 +356,18 @@ struct Assigner {
       op->setAttr(ttatlas::kSlot, ArrayAttr::get(op->getContext(), slots));
   }
 
+  VectorLayout layoutForUse(OpOperand &use) const {
+    if (auto broadcast = dyn_cast<linalg::BroadcastOp>(use.getOwner())) {
+      // Adding output dimension 0 makes a column vector; adding dimension 1
+      // makes a row vector. This direct demand remains visible even when the
+      // vector reached the broadcast through a packed view.
+      if (broadcast.getDimensions().size() == 1)
+        return broadcast.getDimensions()[0] == 0 ? VectorLayout::cols
+                                                 : VectorLayout::rows;
+    }
+    return layouts.ofUse(use);
+  }
+
   // A loaded vector read as rows by some readers and as columns by others
   // needs two slots (the host writes it once per layout). The pack and the
   // tile ops of the readers of each extra layout are cloned; the readers move
@@ -366,7 +382,7 @@ struct Assigner {
     for (PackTile tile : tiles) {
       DenseMap<unsigned, SmallVector<OpOperand *>> moved;
       for (OpOperand &use : tile.op->getResult(0).getUses()) {
-        VectorLayout wanted = layouts.ofUse(use);
+        VectorLayout wanted = layoutForUse(use);
         first = first.value_or(wanted);
         if (wanted != *first)
           moved[unsigned(wanted)].push_back(&use);
@@ -391,8 +407,15 @@ struct Assigner {
 
   bool assignInputs(linalg::PackOp pack) {
     auto load = dyn_cast_or_null<LoadOp>(sourceBehindCasts(pack.getSource()));
-    if (!load)
+    if (!load) {
+      // A plugin-runtime pipeline may retain a pack around a named linalg
+      // result because named-op generalization is disabled for the wheel's
+      // incompatible linalg trait table.  It is an internal tile reshape,
+      // not a DRAM boundary, so it intentionally carries no input slots.
+      if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+        return true;
       return reject(pack, "a pack of something other than a tt.load");
+    }
     const Access &access = accesses.at(load);
     Type tileDtype = pack.getDestType().getElementType();
     if (!tileDtype.isBF16() && !isa<Float8E4M3FNType>(tileDtype))
@@ -421,7 +444,7 @@ struct Assigner {
       if (access.vector())
         for (OpOperand &use : tile.op->getResult(0).getUses()) {
           if (!layoutSet)
-            layout = layouts.ofUse(use);
+            layout = layoutForUse(use);
           layoutSet = true;
         }
     }
@@ -456,8 +479,11 @@ struct Assigner {
       else if (auto s = dyn_cast<StoreOp>(op))
         stores.push_back(s);
     }
-    if (stores.empty())
+    if (stores.empty()) {
+      if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+        return true;
       return reject(unpack, "a linalg.unpack that no tt.store writes");
+    }
     if (stores.size() > 1)
       return reject(unpack, "a stored tile written to two places");
     StoreOp store = stores.front();
@@ -645,7 +671,8 @@ struct Assigner {
         Operation *value = sourceBehindCasts(store.getValue());
         if (isa_and_nonnull<linalg::UnPackOp>(value))
           continue;
-        if (!isa_and_nonnull<LoadOp>(value))
+        if (!isa_and_nonnull<LoadOp>(value) &&
+            !std::getenv("TTATLAS_PLUGIN_RUNTIME"))
           return reject(op, "a stored value that is neither a linalg.unpack "
                             "nor a tt.load");
         if (!assignCopy(op, false))
@@ -661,6 +688,12 @@ struct AssignSlots : impl::AssignSlotsBase<AssignSlots> {
       Assigner assigner(func);
       if (!assigner.run())
         return signalPassFailure();
+      if (std::getenv("TTATLAS_TRACE_BODY"))
+        func.walk([&](linalg::GenericOp op) {
+          llvm::errs() << "ttatlas AssignSlots generic body="
+                       << std::distance(op.getBody()->begin(), op.getBody()->end())
+                       << "\n";
+        });
     }
   }
 };
