@@ -2,8 +2,9 @@
 // a dot's bias out to a separate add, so every dot starts from zero or from
 // the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
 // rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
-// multiply by -1), and under torch an f32 add, sub, mul or div that is
-// rounded to BF16 right away into the BF16 op.
+// multiply by -1), and under torch an f32 mul or div that is rounded to BF16
+// right away into the BF16 op (add and sub are refused under torch until the
+// exact add lands, so pass 1 never lets them through).
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
@@ -154,11 +155,13 @@ void unfoldBias(ArrayRef<DotOp> chain) {
 }
 
 // tt.clampf(x, lo, hi) becomes min(max(x, lo), hi): the VPU has a max and a
-// min but no clamp, and numerics rule triton-atlas/tt.clampf:bf16.result
-// defines the clamp that way (so lo > hi gives hi). Pass 1 records the rule
-// on the tt.clampf, before this pass. propagateNan = all keeps the NaN
-// propagating max and min, otherwise the number-preferring ones; the VPU runs
-// both as one instruction.
+// min but no clamp (atlas-hw: no clamp among the VPU ops, tapeout-chipyard
+// generators/sp26-atlas-acc@2ae0bef src/main/scala/atlas/scalar/
+// Instructions.scala:115-149), and numerics rule
+// triton-atlas/tt.clampf:bf16.result defines the clamp that way (so lo > hi
+// gives hi). Pass 1 records the rule on the tt.clampf, before this pass.
+// propagateNan = all keeps the NaN propagating max and min, otherwise the
+// number-preferring ones; the VPU runs both as one instruction.
 void rewriteClamp(ClampFOp clamp) {
   OpBuilder builder(clamp);
   Location loc = clamp.getLoc();
@@ -177,8 +180,10 @@ void rewriteClamp(ClampFOp clamp) {
 
 // -x becomes x * -1, one VPU multiply by 0xBF80 (numerics rules
 // triton-atlas/arith.negf:bf16.result and torch/arith.negf:bf16.result): the
-// VPU has no negate and no bitwise sign flip. Never 0 - x, which gives +0 for
-// x = +0.
+// VPU has no negate and no bitwise sign flip (atlas-hw: no such op among the
+// VPU ops, tapeout-chipyard generators/sp26-atlas-acc@2ae0bef
+// src/main/scala/atlas/scalar/Instructions.scala:115-149). Never 0 - x, which
+// gives +0 for x = +0.
 void rewriteNeg(arith::NegFOp neg) {
   OpBuilder builder(neg);
   Type type = neg.getType();
@@ -244,11 +249,12 @@ void eraseWithOperands(Operation *op) {
       eraseWithOperands(def);
 }
 
-// Under torch, an f32 add, sub, mul or div of BF16 values with the BF16
-// narrowing cast as its only user (pass 1 checked: numerics rule
-// triton-atlas/f32.arith.rounded_once) becomes the same op on the BF16 values,
-// and the cast goes: torch rounds the f32 result once to the nearest BF16,
-// which is what the BF16 op does. The BF16 op's own rule was recorded with it.
+// Under torch, an f32 mul or div of BF16 values (add and sub are refused until
+// the exact add lands) with the BF16 narrowing cast as its only user (pass 1
+// checked: numerics rule triton-atlas/f32.arith.rounded_once) becomes the same
+// op on the BF16 values, and the cast goes: torch rounds the f32 result once to
+// the nearest BF16, which is what the BF16 op does. The BF16 op's own rule was
+// recorded with it.
 LogicalResult rewriteRoundedOnce(Operation *op) {
   // Pass 1's own matcher, checked before anything is built.
   if (!validate::isRoundedOnce(op))

@@ -302,9 +302,12 @@ struct Emitter {
   }
 
   // x / y is x * recip(y), as in atlas-mlir's divide (pointwise_math.py:
-  // 139-153 at 65c8d22c). The multiply is always emitted, also for a numerator
-  // of 1: atlas-mlir does, and the VPU flushes subnormals, so a multiply by 1
-  // can change bits.
+  // 139-170 at integration/refactor@65c8d22c). The multiply is always emitted,
+  // also for a numerator of 1, because atlas-mlir always multiplies and this
+  // pass follows its sequence per op. It is not needed for the value: the
+  // multiply has no flush (atlas-hw: penguin-perfmodel@bb2d5cd
+  // rtl-math/src/lib.rs:41-43), and a multiply by 1 changed 0 of 65,536
+  // reciprocal outputs.
   FailureOr<unsigned> divide(Operation *op, unsigned a, unsigned b) {
     // Read the numerator first, so inputs are read in the order the source
     // names them.
@@ -337,7 +340,10 @@ struct Emitter {
     return unary(op, kind, a);
   }
 
-  // rsqrt(x) is recip(sqrt(x)): the VPU has no reciprocal square root. Same
+  // rsqrt(x) is recip(sqrt(x)): the VPU has no reciprocal square root
+  // (atlas-hw: the VPU ops are VADD..VSQRT, tapeout-chipyard
+  // generators/sp26-atlas-acc@2ae0bef src/main/scala/atlas/scalar/
+  // Instructions.scala:115-149; VRECIP_BF16 and VSQRT exist, no rsqrt). Same
   // order as atlas-mlir's rsqrt (python/atlas_mlir_native/pointwise_math.py:
   // 155-170 at integration/refactor@65c8d22c).
   FailureOr<unsigned> reciprocalRoot(Operation *op, unsigned a) {
