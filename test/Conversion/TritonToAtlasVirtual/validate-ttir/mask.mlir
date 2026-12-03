@@ -2,7 +2,7 @@
 
 // Masks (arith.cmpi, arith.andi, a mask operand on a load or store) pass pass 1: pass 4 turns a mask with compile-time
 // bounds into padding and rejects any other (a runtime bound, a compare that isn't offs < N, a load without `other`),
-// so the rules on masks live there (test/legalize-shapes).
+// so the rules on masks live there (test/Conversion/TritonToAtlasVirtual/legalize-shapes).
 
 // A tail mask, offs < 20, as tl.load(..., mask=offs < 20) builds it.
 // CHECK-LABEL: tt.func @tail

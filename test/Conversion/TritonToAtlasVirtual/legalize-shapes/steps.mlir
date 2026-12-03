@@ -1,18 +1,18 @@
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize --cse -o %t.pack
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize --cse -o %t.pack
 // RUN: FileCheck %s --input-file=%t.pack --check-prefix=PACK
-// RUN: triton-atlas-opt %S/../inputs/stage3/row_max_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks -o %t.max
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/row_max_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks -o %t.max
 // RUN: FileCheck %s --input-file=%t.max --check-prefix=MAX
-// RUN: triton-atlas-opt %S/../inputs/stage3/row_min_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks -o %t.min
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/row_min_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks -o %t.min
 // RUN: FileCheck %s --input-file=%t.min --check-prefix=MIN
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_masked_20.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks -o %t.whole
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_masked_20.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks -o %t.whole
 // RUN: FileCheck %s --input-file=%t.whole --check-prefix=WHOLE
-// RUN: triton-atlas-opt %S/../inputs/stage3/mlp.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize -o %t.mlp
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/mlp.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize -o %t.mlp
 // RUN: FileCheck %s --input-file=%t.mlp --check-prefix=MLP
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize --cse --ttatlas-fold-pack-pairs --canonicalize --cse -o %t.fold
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize --cse --ttatlas-fold-pack-pairs --canonicalize --cse -o %t.fold
 // RUN: FileCheck %s --input-file=%t.fold --check-prefix=FOLD
-// RUN: triton-atlas-opt %S/../inputs/stage3/matmul_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize --cse --ttatlas-fold-pack-pairs --canonicalize --cse --ttatlas-tile-grid --canonicalize --cse -o %t.tile
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/matmul_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-pack-blocks --canonicalize --cse --ttatlas-fold-pack-pairs --canonicalize --cse --ttatlas-tile-grid --canonicalize --cse -o %t.tile
 // RUN: FileCheck %s --input-file=%t.tile --check-prefix=TILE
-// RUN: triton-atlas-opt %S/../inputs/stage3/mm32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes -o %t.units
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/mm32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes -o %t.units
 // RUN: FileCheck %s --input-file=%t.units --check-prefix=UNITS
 
 // Step 4a (ttatlas-pack-blocks) on a padded 16x16 softmax: every generic is packed in 32x32 blocks, with no

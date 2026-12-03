@@ -1,100 +1,100 @@
-// RUN: triton-atlas-opt %S/../inputs/stage3/add_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_16
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/add_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_16
 // RUN: FileCheck %s --input-file=%t.add_16 --check-prefix=add_16_pack
 // RUN: FileCheck %s --input-file=%t.add_16 --check-prefix=add_16_unpack
 // RUN: FileCheck %s --input-file=%t.add_16 --check-prefix=add_16_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/add_50x40_of_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_50x40_of_64
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/add_50x40_of_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_50x40_of_64
 // RUN: FileCheck %s --input-file=%t.add_50x40_of_64 --check-prefix=add_50x40_of_64_pack
 // RUN: FileCheck %s --input-file=%t.add_50x40_of_64 --check-prefix=add_50x40_of_64_unpack
 // RUN: FileCheck %s --input-file=%t.add_50x40_of_64 --check-prefix=add_50x40_of_64_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/add_64x16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_64x16
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/add_64x16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_64x16
 // RUN: FileCheck %s --input-file=%t.add_64x16 --check-prefix=add_64x16_pack
 // RUN: FileCheck %s --input-file=%t.add_64x16 --check-prefix=add_64x16_unpack
 // RUN: FileCheck %s --input-file=%t.add_64x16 --check-prefix=add_64x16_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/add_rows_50.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_rows_50
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/add_rows_50.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.add_rows_50
 // RUN: FileCheck %s --input-file=%t.add_rows_50 --check-prefix=add_rows_50_pack
 // RUN: FileCheck %s --input-file=%t.add_rows_50 --check-prefix=add_rows_50_unpack
 // RUN: FileCheck %s --input-file=%t.add_rows_50 --check-prefix=add_rows_50_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/bias_as_column.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.bias_as_column
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/bias_as_column.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.bias_as_column
 // RUN: FileCheck %s --input-file=%t.bias_as_column --check-prefix=bias_as_column_pack
 // RUN: FileCheck %s --input-file=%t.bias_as_column --check-prefix=bias_as_column_unpack
 // RUN: FileCheck %s --input-file=%t.bias_as_column --check-prefix=bias_as_column_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/bias_seeded_k_loop.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.bias_seeded_k_loop
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/bias_seeded_k_loop.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.bias_seeded_k_loop
 // RUN: FileCheck %s --input-file=%t.bias_seeded_k_loop --check-prefix=bias_seeded_k_loop_pack
 // RUN: FileCheck %s --input-file=%t.bias_seeded_k_loop --check-prefix=bias_seeded_k_loop_unpack
 // RUN: FileCheck %s --input-file=%t.bias_seeded_k_loop --check-prefix=bias_seeded_k_loop_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/colbroadcast_of_rowsum.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.colbroadcast_of_rowsum
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/colbroadcast_of_rowsum.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.colbroadcast_of_rowsum
 // RUN: FileCheck %s --input-file=%t.colbroadcast_of_rowsum --check-prefix=colbroadcast_of_rowsum_pack
 // RUN: FileCheck %s --input-file=%t.colbroadcast_of_rowsum --check-prefix=colbroadcast_of_rowsum_unpack
 // RUN: FileCheck %s --input-file=%t.colbroadcast_of_rowsum --check-prefix=colbroadcast_of_rowsum_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/copy_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.copy_16
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/copy_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.copy_16
 // RUN: FileCheck %s --input-file=%t.copy_16 --check-prefix=copy_16_pack
 // RUN: FileCheck %s --input-file=%t.copy_16 --check-prefix=copy_16_unpack
 // RUN: FileCheck %s --input-file=%t.copy_16 --check-prefix=copy_16_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/copy_rows_50.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.copy_rows_50
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/copy_rows_50.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.copy_rows_50
 // RUN: FileCheck %s --input-file=%t.copy_rows_50 --check-prefix=copy_rows_50_pack
 // RUN: FileCheck %s --input-file=%t.copy_rows_50 --check-prefix=copy_rows_50_unpack
 // RUN: FileCheck %s --input-file=%t.copy_rows_50 --check-prefix=copy_rows_50_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/dot_plus_dot.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.dot_plus_dot
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/dot_plus_dot.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.dot_plus_dot
 // RUN: FileCheck %s --input-file=%t.dot_plus_dot --check-prefix=dot_plus_dot_pack
 // RUN: FileCheck %s --input-file=%t.dot_plus_dot --check-prefix=dot_plus_dot_unpack
 // RUN: FileCheck %s --input-file=%t.dot_plus_dot --check-prefix=dot_plus_dot_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/masked_rows_50_matmul.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.masked_rows_50_matmul
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/masked_rows_50_matmul.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.masked_rows_50_matmul
 // RUN: FileCheck %s --input-file=%t.masked_rows_50_matmul --check-prefix=masked_rows_50_matmul_pack
 // RUN: FileCheck %s --input-file=%t.masked_rows_50_matmul --check-prefix=masked_rows_50_matmul_unpack
 // RUN: FileCheck %s --input-file=%t.masked_rows_50_matmul --check-prefix=masked_rows_50_matmul_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/matmul_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.matmul_64
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/matmul_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.matmul_64
 // RUN: FileCheck %s --input-file=%t.matmul_64 --check-prefix=matmul_64_pack
 // RUN: FileCheck %s --input-file=%t.matmul_64 --check-prefix=matmul_64_unpack
 // RUN: FileCheck %s --input-file=%t.matmul_64 --check-prefix=matmul_64_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/matmul_relu.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.matmul_relu
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/matmul_relu.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.matmul_relu
 // RUN: FileCheck %s --input-file=%t.matmul_relu --check-prefix=matmul_relu_pack
 // RUN: FileCheck %s --input-file=%t.matmul_relu --check-prefix=matmul_relu_unpack
 // RUN: FileCheck %s --input-file=%t.matmul_relu --check-prefix=matmul_relu_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/matmul_relu_64x32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.matmul_relu_64x32
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/matmul_relu_64x32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.matmul_relu_64x32
 // RUN: FileCheck %s --input-file=%t.matmul_relu_64x32 --check-prefix=matmul_relu_64x32_pack
 // RUN: FileCheck %s --input-file=%t.matmul_relu_64x32 --check-prefix=matmul_relu_64x32_unpack
 // RUN: FileCheck %s --input-file=%t.matmul_relu_64x32 --check-prefix=matmul_relu_64x32_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/mlp.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.mlp
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/mlp.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.mlp
 // RUN: FileCheck %s --input-file=%t.mlp --check-prefix=mlp_pack
 // RUN: FileCheck %s --input-file=%t.mlp --check-prefix=mlp_unpack
 // RUN: FileCheck %s --input-file=%t.mlp --check-prefix=mlp_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/mm32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.mm32
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/mm32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.mm32
 // RUN: FileCheck %s --input-file=%t.mm32 --check-prefix=mm32_pack
 // RUN: FileCheck %s --input-file=%t.mm32 --check-prefix=mm32_unpack
 // RUN: FileCheck %s --input-file=%t.mm32 --check-prefix=mm32_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/row_max_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.row_max_64
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/row_max_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.row_max_64
 // RUN: FileCheck %s --input-file=%t.row_max_64 --check-prefix=row_max_64_pack
 // RUN: FileCheck %s --input-file=%t.row_max_64 --check-prefix=row_max_64_unpack
 // RUN: FileCheck %s --input-file=%t.row_max_64 --check-prefix=row_max_64_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/row_reduce.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.row_reduce
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/row_reduce.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.row_reduce
 // RUN: FileCheck %s --input-file=%t.row_reduce --check-prefix=row_reduce_pack
 // RUN: FileCheck %s --input-file=%t.row_reduce --check-prefix=row_reduce_unpack
 // RUN: FileCheck %s --input-file=%t.row_reduce --check-prefix=row_reduce_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/row_sum_scaled_64x16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.row_sum_scaled_64x16
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/row_sum_scaled_64x16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.row_sum_scaled_64x16
 // RUN: FileCheck %s --input-file=%t.row_sum_scaled_64x16 --check-prefix=row_sum_scaled_64x16_pack
 // RUN: FileCheck %s --input-file=%t.row_sum_scaled_64x16 --check-prefix=row_sum_scaled_64x16_unpack
 // RUN: FileCheck %s --input-file=%t.row_sum_scaled_64x16 --check-prefix=row_sum_scaled_64x16_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/rowsum_plus_bias.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.rowsum_plus_bias
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/rowsum_plus_bias.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.rowsum_plus_bias
 // RUN: FileCheck %s --input-file=%t.rowsum_plus_bias --check-prefix=rowsum_plus_bias_pack
 // RUN: FileCheck %s --input-file=%t.rowsum_plus_bias --check-prefix=rowsum_plus_bias_unpack
 // RUN: FileCheck %s --input-file=%t.rowsum_plus_bias --check-prefix=rowsum_plus_bias_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.softmax_16
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.softmax_16
 // RUN: FileCheck %s --input-file=%t.softmax_16 --check-prefix=softmax_16_pack
 // RUN: FileCheck %s --input-file=%t.softmax_16 --check-prefix=softmax_16_unpack
 // RUN: FileCheck %s --input-file=%t.softmax_16 --check-prefix=softmax_16_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_masked_20.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.softmax_masked_20
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_masked_20.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.softmax_masked_20
 // RUN: FileCheck %s --input-file=%t.softmax_masked_20 --check-prefix=softmax_masked_20_pack
 // RUN: FileCheck %s --input-file=%t.softmax_masked_20 --check-prefix=softmax_masked_20_unpack
 // RUN: FileCheck %s --input-file=%t.softmax_masked_20 --check-prefix=softmax_masked_20_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/strided_cols.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.strided_cols
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/strided_cols.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.strided_cols
 // RUN: FileCheck %s --input-file=%t.strided_cols --check-prefix=strided_cols_pack
 // RUN: FileCheck %s --input-file=%t.strided_cols --check-prefix=strided_cols_unpack
 // RUN: FileCheck %s --input-file=%t.strided_cols --check-prefix=strided_cols_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/tail_mask_k_loop.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.tail_mask_k_loop
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/tail_mask_k_loop.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.tail_mask_k_loop
 // RUN: FileCheck %s --input-file=%t.tail_mask_k_loop --check-prefix=tail_mask_k_loop_pack
 // RUN: FileCheck %s --input-file=%t.tail_mask_k_loop --check-prefix=tail_mask_k_loop_unpack
 // RUN: FileCheck %s --input-file=%t.tail_mask_k_loop --check-prefix=tail_mask_k_loop_red
-// RUN: triton-atlas-opt %S/../inputs/stage3/unrolled_by_triton.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.unrolled_by_triton
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/unrolled_by_triton.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-verify-contract=stage=4 -o %t.unrolled_by_triton
 // RUN: FileCheck %s --input-file=%t.unrolled_by_triton --check-prefix=unrolled_by_triton_pack
 // RUN: FileCheck %s --input-file=%t.unrolled_by_triton --check-prefix=unrolled_by_triton_unpack
 // RUN: FileCheck %s --input-file=%t.unrolled_by_triton --check-prefix=unrolled_by_triton_red

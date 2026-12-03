@@ -1,21 +1,21 @@
-// RUN: triton-atlas-opt %S/../inputs/stage3/matmul_relu_64x32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.mm
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/matmul_relu_64x32.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.mm
 // RUN: FileCheck %s --input-file=%t.mm --check-prefix=MM
-// RUN: triton-atlas-opt %S/../inputs/stage3/mlp.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.mlp
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/mlp.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.mlp
 // RUN: FileCheck %s --input-file=%t.mlp --check-prefix=MLP
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_masked_20.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.masked
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_masked_20.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.masked
 // RUN: FileCheck %s --input-file=%t.masked --check-prefix=MASKED
-// RUN: triton-atlas-opt %S/../inputs/stage3/add_50x40_of_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.edge
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/add_50x40_of_64.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.edge
 // RUN: FileCheck %s --input-file=%t.edge --check-prefix=EDGE
-// RUN: triton-atlas-opt %S/../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.pad
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/softmax_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.pad
 // RUN: FileCheck %s --input-file=%t.pad --check-prefix=PAD
-// RUN: triton-atlas-opt %S/../inputs/stage3/copy_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.copy
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/copy_16.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.copy
 // RUN: FileCheck %s --input-file=%t.copy --check-prefix=COPY
 
-// RUN: triton-atlas-opt %S/../inputs/stage3/copy_rows_50.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.copy2
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/copy_rows_50.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.copy2
 // RUN: FileCheck %s --input-file=%t.copy2 --check-prefix=COPY2
-// RUN: triton-atlas-opt %S/../inputs/stage3/bias_both_layouts.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.both
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/bias_both_layouts.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.both
 // RUN: FileCheck %s --input-file=%t.both --check-prefix=BOTH
-// RUN: triton-atlas-opt %S/../inputs/stage3/strided_cols.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.strided
+// RUN: triton-atlas-opt %S/../../../inputs/stage3/strided_cols.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.strided
 // RUN: FileCheck %s --input-file=%t.strided --check-prefix=STRIDED
 
 // Slots on the tiles of a 64x32 matmul + ReLU (2x1 grid): the pack carries one slot per tile in row-major grid order

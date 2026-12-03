@@ -164,8 +164,8 @@ test.numerical: build.tools ## run matmul_relu on npu_model and compare every ou
 # Spec: include/triton-atlas/Target/Numerics/Numerics.td and NumericsSources.td
 # ----------------------------------------------------------------------------------------------------------------------
 # The build checks the spec and its sources (tools/numerics-tblgen) and writes the rules page to
-# build/plugin/include/triton-atlas/Target/Numerics/numerics.md. A copy is committed as docs/numerics.md, so it can be read on GitHub;
-# test/spec/numerics-md-fresh.test fails when the copy is stale.
+# build/plugin/include/triton-atlas/Target/Numerics/numerics.md. A copy is committed as docs/numerics.md, so it can be
+# read on GitHub; test/Target/Numerics/numerics-md-fresh.test fails when the copy is stale.
 
 PYTHON ?= .venv/bin/python
 

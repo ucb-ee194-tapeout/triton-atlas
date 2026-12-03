@@ -1,5 +1,5 @@
 // RUN: triton-atlas-opt %s --convert-triton-compute-to-linalg --ttatlas-verify-contract=stage=3 | FileCheck %s --check-prefix=DEFAULT
-// RUN: triton-atlas-opt %S/../inputs/mlp.ttir.mlir --convert-triton-compute-to-linalg --ttatlas-verify-contract=stage=3 | FileCheck %s --check-prefix=FOLDED
+// RUN: triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --convert-triton-compute-to-linalg --ttatlas-verify-contract=stage=3 | FileCheck %s --check-prefix=FOLDED
 
 // The first version's kernel, the MLP (relu(x @ w.T + b), one 32x32 tile), through pass 3: all its compute is linalg
 // (the bias extf, the transpose, the matmul, the bias broadcast, the bias add, the ReLU and the BF16 truncf), while

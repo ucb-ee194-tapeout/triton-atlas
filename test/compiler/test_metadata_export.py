@@ -86,8 +86,8 @@ class MetadataExportTest(unittest.TestCase):
     def test_native_producer_and_determinism(self):
         command = [
             shutil.which("triton-atlas-opt"),
-            str(ROOT / "test/convert/metadata.mlir"), "--convert-triton-to-atlas-virtual",
-            "--verify-atlas-virtual-stream"
+            str(ROOT / "test/Conversion/TritonToAtlasVirtual/convert/metadata.mlir"),
+            "--convert-triton-to-atlas-virtual", "--verify-atlas-virtual-stream"
         ]
         first = subprocess.check_output(command, text=True)
         self.assertEqual(first, subprocess.check_output(command, text=True))

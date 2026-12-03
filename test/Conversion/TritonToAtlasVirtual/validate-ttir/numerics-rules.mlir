@@ -1,8 +1,8 @@
 // RUN: triton-atlas-opt %s --split-input-file --ttatlas-validate-ttir | FileCheck %s
 
-// Pass 1 picks each op's numerics rule with the generated selectRule() (include/TTAtlas/TTAtlasNumerics.td) and records
-// it on the module: one {id, site, count, loc} record per rule and site, sorted. The same op records a different rule
-// when an option or the profile changes.
+// Pass 1 picks each op's numerics rule with the generated selectRule()
+// (include/triton-atlas/Target/Numerics/Numerics.td) and records it on the module: one {id, site, count, loc} record
+// per rule and site, sorted. The same op records a different rule when an option or the profile changes.
 
 // exp_clamp unset (true under isa): the clamped rule. Two exps at one site make one record with count 2 and the first
 // op's loc.

@@ -106,7 +106,7 @@ func.func @res() -> (i32 {ttatlas.fold_bias_into_dot = 7 : i32}) {
 // expected-error @below {{ttatlas.fold_bias_into_dot is on a constant; canonicalize drops attributes of constants, so tag the op that uses it}}
 %a = arith.constant {ttatlas.fold_bias_into_dot = true} 0 : i32
 
-// Numerics option tags take their values from the generated table (TTAtlasNumerics.td).
+// Numerics option tags take their values from the generated table (Numerics.td).
 
 // -----
 

@@ -1,55 +1,55 @@
 # The build fails when the numerics spec is incomplete or not backed by its sources (tools/numerics-tblgen and the
-# asserts in include/TTAtlas/TTAtlasNumerics.td and TTAtlasNumericsSources.td). Each RUN breaks one thing in a copy of
-# the two files and checks the error.
+# asserts in include/triton-atlas/Target/Numerics/Numerics.td and NumericsSources.td). Each RUN breaks one thing in a
+# copy of the two files and checks the error.
 #
-# RUN: rm -rf %t && mkdir -p %t/ok/TTAtlas %t/c5/TTAtlas
-# RUN: cp %S/../../include/TTAtlas/TTAtlasNumerics.td %S/../../include/TTAtlas/TTAtlasNumericsSources.td %t/ok/TTAtlas/
+# RUN: rm -rf %t && mkdir -p %t/ok/triton-atlas/Target/Numerics %t/c5/triton-atlas/Target/Numerics
+# RUN: cp %S/../../../include/triton-atlas/Target/Numerics/Numerics.td %S/../../../include/triton-atlas/Target/Numerics/NumericsSources.td %t/ok/triton-atlas/Target/Numerics/
 # The real spec passes.
-# RUN: numerics-tblgen %t/ok/TTAtlas/TTAtlasNumerics.td -I %t/ok -o %t/ok.inc
+# RUN: numerics-tblgen %t/ok/triton-atlas/Target/Numerics/Numerics.td -I %t/ok -o %t/ok.inc
 #
 # A missing rule: torch's arith.addf:bf16 rule removed.
-# RUN: sed '/^def R_torch_arith_addf_bf16_result /,/^}/d' %t/ok/TTAtlas/TTAtlasNumerics.td > %t/missing.td
+# RUN: sed '/^def R_torch_arith_addf_bf16_result /,/^}/d' %t/ok/triton-atlas/Target/Numerics/Numerics.td > %t/missing.td
 # RUN: not numerics-tblgen %t/missing.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=MISSING
 # MISSING: error: missing rule: arith.addf:bf16 (value) has no rule under torch
 #
 # A duplicate rule: a second record with the id hw/arith.addf:bf16.result.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/dup.td
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/dup.td
 # RUN: echo 'def R_dup : Rule { let Subject = Site_arith_addf_bf16; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_hw_vadd_bf16_result]; }' >> %t/dup.td
 # RUN: not numerics-tblgen %t/dup.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=DUP
 # DUP: error: duplicate rule: hw/arith.addf:bf16.result is also R_{{dup|hw_arith_addf_bf16_result}}
 #
 # Sources check 1: a rule with no source.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/c1.td
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c1.td
 # RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = []; }' >> %t/c1.td
 # RUN: not numerics-tblgen %t/c1.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK1
 # CHECK1: error: assertion failed: a rule names no source in Because
 #
 # Check 2: a source that does not exist.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/c2.td
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c2.td
 # RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_no_such_source]; }' >> %t/c2.td
 # RUN: not numerics-tblgen %t/c2.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK2
 # CHECK2: error: Variable not defined: 'S_no_such_source'
 #
 # Check 3: a source no rule cites.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/c3.td
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c3.td
 # RUN: echo 'def S_unused : Source<"hw/unused", Auth_hw, "x", [Ref<Repo_penguin_perfmodel, "a", "", "b">]>;' >> %t/c3.td
 # RUN: not numerics-tblgen %t/c3.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK3
 # CHECK3: error: source hw/unused is cited by no rule
 #
 # Check 4: a hw rule whose only source is atlas-mlir's.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/c4.td
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c4.td
 # RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_hw_vpu_tables_result_by_atlas_mlir]; }' >> %t/c4.td
 # RUN: not numerics-tblgen %t/c4.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK4
 # CHECK4: error: assertion failed: the rule's authority is hw, but none of its sources is: cite a hw source
 #
 # Check 5: a repo pinned to a tag instead of a commit.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/c5/TTAtlas/
-# RUN: sed 's/"70d99e998b4955e0049d13a98d77ae1b14db1f45"/"v2.11.0"/' %t/ok/TTAtlas/TTAtlasNumericsSources.td > %t/c5/TTAtlas/TTAtlasNumericsSources.td
-# RUN: not numerics-tblgen %t/c5/TTAtlas/TTAtlasNumerics.td -I %t/c5 -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK5
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c5/triton-atlas/Target/Numerics/
+# RUN: sed 's/"70d99e998b4955e0049d13a98d77ae1b14db1f45"/"v2.11.0"/' %t/ok/triton-atlas/Target/Numerics/NumericsSources.td > %t/c5/triton-atlas/Target/Numerics/NumericsSources.td
+# RUN: not numerics-tblgen %t/c5/triton-atlas/Target/Numerics/Numerics.td -I %t/c5 -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK5
 # CHECK5: error: repo https://github.com/pytorch/pytorch must be pinned to a full 40-character commit
 #
 # Check 6: a hardware source citing npu_model.
-# RUN: cp %t/ok/TTAtlas/TTAtlasNumerics.td %t/c6.td
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c6.td
 # RUN: echo 'def Repo_npu_model : Repo<"https://github.com/ucb-ee194-tapeout/npu_model", "b97b2f5a97e432141c4ef8504bec396651d77a8f", "branch main">;' >> %t/c6.td
 # RUN: echo 'def S_npu : Source<"hw/npu", Auth_hw, "x", [Ref<Repo_npu_model, "a", "", "b">]>;' >> %t/c6.td
 # RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_npu]; }' >> %t/c6.td
