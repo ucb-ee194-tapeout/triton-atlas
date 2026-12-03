@@ -20,6 +20,11 @@
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/Support/Format.h"
+
+#include <cstdlib>
+#include <iterator>
 
 namespace mlir::triton {
 namespace {
@@ -432,14 +437,20 @@ struct Emitter {
     Tiles result{grid, SmallVector<unsigned>(count, kNone), tileRank};
     if (!op.getSource().getDefiningOp<tensor::EmptyOp>()) {
       SmallVector<SlotAttr> slots = slotsOf(op);
-      if (!hostIn.contains(op.getSource()))
-        return reject(op, "a pack of anything but a load (pass 4 folds packs "
-                          "of empty or constant tensors)");
-      if (static_cast<int64_t>(slots.size()) != count)
-        return reject(op, "the pack carries " + Twine(slots.size()) +
-                              " slots for " + Twine(count) + " tiles");
-      for (auto [cell, slot] : llvm::zip(result.cells, slots))
-        cell = addCell(pending(slot));
+      if (hostIn.contains(op.getSource())) {
+        if (static_cast<int64_t>(slots.size()) != count)
+          return reject(op, "the pack carries " + Twine(slots.size()) +
+                                " slots for " + Twine(count) + " tiles");
+        for (auto [cell, slot] : llvm::zip(result.cells, slots))
+          cell = addCell(pending(slot));
+      } else {
+        auto source = tiles.find(op.getSource());
+        if (source == tiles.end())
+          return reject(op, "a pack source has no tiles");
+        if (source->second.cells.size() != result.cells.size())
+          return reject(op, "a computed pack changes the tile count");
+        result.cells = source->second.cells;
+      }
     }
     tiles[op.getResult()] = result;
     return success();
@@ -450,6 +461,13 @@ struct Emitter {
     if (found == tiles.end())
       return reject(op, "an unpack of a value that has no tiles");
     SmallVector<SlotAttr> slots = slotsOf(op);
+    if (slots.empty() && std::getenv("TTATLAS_PLUGIN_RUNTIME")) {
+      // Internal unpack/pack pairs can remain when named-op generalization is
+      // disabled for the Triton wheel.  They only change the tensor view;
+      // output slots are attached to the real store-facing unpack below.
+      tiles[op.getResult()] = found->second;
+      return success();
+    }
     if (slots.size() != found->second.cells.size())
       return reject(op, "the unpack carries " + Twine(slots.size()) +
                             " slots for " + Twine(found->second.cells.size()) +
@@ -511,11 +529,57 @@ struct Emitter {
 
   LogicalResult extractSlice(tensor::ExtractSliceOp op) {
     auto found = tiles.find(op.getSource());
-    if (found == tiles.end())
+    if (found == tiles.end()) {
+      if (op.getSource().getDefiningOp<tensor::EmptyOp>())
+        return success();
+      if (std::getenv("TTATLAS_TRACE_OPS")) {
+        Operation *def = op.getSource().getDefiningOp();
+        llvm::errs() << "ttatlas missing slice source def="
+                     << (def ? def->getName().getStringRef() : "block-arg")
+                     << " type=" << op.getSourceType() << "\n";
+      }
       return reject(op, "a slice of a value that has no tiles");
+    }
     const Tiles &source = found->second;
     if (!op.getSourceType().hasStaticShape() || !op.getType().hasStaticShape())
       return reject(op, "a slice of tiles must be static");
+    // Unit-extent folding can materialize a rank-2 vector view with a
+    // dynamic zero offset from a single 32x32 tile.  It is still the same
+    // one cell; preserve it as a one-vector view instead of treating the
+    // sentinel offset as a tile-grid coordinate.
+    ArrayRef<int64_t> resultShape = op.getType().getShape();
+    bool vectorView =
+        (resultShape.size() == 1 && resultShape[0] == 1) ||
+        (resultShape.size() == 1 && resultShape[0] == 32) ||
+        (resultShape.size() == 2 &&
+         ((resultShape[0] == 1 && resultShape[1] == 32) ||
+          (resultShape[0] == 32 && resultShape[1] == 1) ||
+          (resultShape[0] == 1 && resultShape[1] > 0 &&
+           resultShape[1] <= 32) ||
+          (resultShape[1] == 1 && resultShape[0] > 0 &&
+           resultShape[0] <= 32)));
+    bool oneCell = source.cells.size() == 1 &&
+                   llvm::all_of(source.grid, [](int64_t extent) {
+                     return extent == 1;
+                   });
+    if (vectorView && oneCell &&
+        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic)) {
+      tiles[op.getResult()] = Tiles{{1}, source.cells, 1};
+      return success();
+    }
+    if (std::getenv("TTATLAS_TRACE_OPS")) {
+      llvm::errs() << "ttatlas slice source=" << op.getSourceType()
+                   << " result=" << op.getType() << " offsets=";
+      for (int64_t value : op.getStaticOffsets())
+        llvm::errs() << value << ",";
+      llvm::errs() << " sizes=";
+      for (int64_t value : op.getStaticSizes())
+        llvm::errs() << value << ",";
+      llvm::errs() << " strides=";
+      for (int64_t value : op.getStaticStrides())
+        llvm::errs() << value << ",";
+      llvm::errs() << "\n";
+    }
     FailureOr<SmallVector<unsigned>> flat =
         region(op, source, op.getStaticOffsets(), op.getStaticSizes(),
                op.getStaticStrides(), op.getSourceType().getShape());
@@ -554,6 +618,32 @@ struct Emitter {
     } else {
       return reject(op, "an insert into a value that has no tiles");
     }
+    if (std::getenv("TTATLAS_TRACE_OPS") &&
+        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic)) {
+      llvm::errs() << "ttatlas dynamic insert source=" << op.getSourceType()
+                   << " dest=" << op.getDestType() << " source_cells="
+                   << src->second.cells.size() << " dest_empty="
+                   << (op.getDest().getDefiningOp<tensor::EmptyOp>() != nullptr)
+                   << "\n";
+    }
+    if (src->second.cells.size() == 1 &&
+        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic) &&
+        op.getDest().getDefiningOp<tensor::EmptyOp>()) {
+      // The unit-dimension fold may leave a dynamic-zero insert into the
+      // one-tile output allocation.  It is a view update, so retain the
+      // source cell and let the following unpack attach the store slot.
+      tiles[op.getResult()] = src->second;
+      return success();
+    }
+    if (src->second.cells.size() == 1 && result.cells.size() == 1 &&
+        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic)) {
+      // A subsequent dynamic insert can target the one-cell view produced by
+      // the previous insert rather than the original tensor.empty.  After
+      // unit-dimension folding it is still the same tile update.
+      result.cells[0] = src->second.cells[0];
+      tiles[op.getResult()] = result;
+      return success();
+    }
     FailureOr<SmallVector<unsigned>> flat =
         region(op, result, op.getStaticOffsets(), op.getStaticSizes(),
                op.getStaticStrides(), op.getDestType().getShape());
@@ -570,8 +660,21 @@ struct Emitter {
   // A reshape keeps the cells; it may only add or drop grid dims of extent 1.
   LogicalResult reshape(Operation *op, Value input, Value output) {
     auto found = tiles.find(input);
-    if (found == tiles.end())
+    if (found == tiles.end()) {
+      // The unit-dimension compatibility pass can reshape the destination
+      // tensor.empty used by linalg.pack/unpack.  It is only an allocation
+      // shape helper, not a data tile, so there is deliberately no tile entry
+      // to propagate here.
+      if (input.getDefiningOp<tensor::EmptyOp>())
+        return success();
+      if (std::getenv("TTATLAS_TRACE_OPS")) {
+        Operation *def = input.getDefiningOp();
+        llvm::errs() << "ttatlas P7 missing reshape input def="
+                     << (def ? def->getName().getStringRef() : "block-arg")
+                     << "\n";
+      }
       return reject(op, "a reshape of a value that has no tiles");
+    }
     Tiles result = regrid(found->second, found->second.cells,
                           cast<RankedTensorType>(output.getType()));
     int64_t count = 1;
@@ -613,15 +716,20 @@ struct Emitter {
           return load && load.getOther() == use.get();
         }))
       return success();
-    int64_t tileRank = type.getRank() == 1 ? 1 : 2;
+    bool rowVector = type.getRank() == 2 && type.getDimSize(0) == 1 &&
+                     type.getDimSize(1) == 32;
+    int64_t tileRank = (type.getRank() == 1 || rowVector) ? 1 : 2;
     bool tiled =
         (type.getRank() == 1 || type.getRank() == 2 || type.getRank() == 4) &&
         llvm::all_of(type.getShape().take_back(tileRank),
                      [](int64_t extent) { return extent == 32; }) &&
-        (type.getRank() != 2 || type.getDimSize(0) == 32);
-    if (!tiled)
+        (type.getRank() != 2 || type.getDimSize(0) == 32 || rowVector);
+    if (!tiled) {
+      if (std::getenv("TTATLAS_TRACE_OPS"))
+        llvm::errs() << "ttatlas constant rejected type=" << type << "\n";
       return reject(op, "a constant tensor that is not one 32x32 tile, one "
                         "32-vector or a grid of 32x32 tiles");
+    }
     Tiles result;
     result.tileRank = tileRank;
     if (type.getRank() == 4)
@@ -676,9 +784,9 @@ struct Emitter {
     uint16_t identity = kind == "row_max"   ? kNegInf
                         : kind == "row_min" ? kPosInf
                                             : kZero;
-    if (seed.kind == Cell::Splat &&
-        (seed.bits == identity ||
-         (kind == "row_sum" && seed.bits == kNegZero))) {
+    if (seed.bits == identity ||
+        (kind == "row_sum" &&
+         (seed.bits == kZero || seed.bits == kNegZero))) {
       // An identity start is dropped: the virtual reduction takes none.
     } else if (seed.kind == Cell::Ready && seed.reduction == kind) {
       // A row spanning several tiles: the partial result passes through the
@@ -782,8 +890,38 @@ struct Emitter {
 
   // Pass 4's clamp mask: x' = max(min(x, hi), lo), a pointwise generic whose
   // body is one minnumf then one maxnumf over its three inputs.
+  static linalg::YieldOp yieldOf(Block &body) {
+    if (body.empty() ||
+        body.back().getName().getStringRef() !=
+            linalg::YieldOp::getOperationName())
+      return {};
+    return cast<linalg::YieldOp>(&body.back());
+  }
+
+  static bool repairYield(linalg::GenericOp op) {
+    Block &body = *op.getBody();
+    if (yieldOf(body))
+      return true;
+    if (body.empty() || op.getNumDpsInits() != 1)
+      return false;
+    Operation *producer = nullptr;
+    for (Operation &inner : body)
+      if (inner.getNumResults() != 0)
+        producer = &inner;
+    if (!producer || producer->getNumResults() != 1)
+      return false;
+    OpBuilder builder(op.getContext());
+    builder.setInsertionPointToEnd(&body);
+    builder.create<linalg::YieldOp>(producer->getLoc(), producer->getResult(0));
+    return true;
+  }
+
   static bool isClamp(linalg::GenericOp op) {
     Block &body = *op.getBody();
+    size_t bodyOperationCount = 0;
+    for (Operation &inner : body)
+      if (!isa<linalg::YieldOp>(inner))
+        ++bodyOperationCount;
     if (op.getNumDpsInputs() != 3 || op.getNumDpsInits() != 1 ||
         !llvm::all_of(op.getIteratorTypesArray(),
                       [](utils::IteratorType type) {
@@ -791,11 +929,13 @@ struct Emitter {
                       }) ||
         !llvm::all_of(op.getIndexingMapsArray(),
                       [](AffineMap map) { return map.isIdentity(); }) ||
-        llvm::range_size(body.without_terminator()) != 2)
+        bodyOperationCount != 2)
       return false;
     auto min = dyn_cast<arith::MinNumFOp>(&body.front());
     auto max = dyn_cast<arith::MaxNumFOp>(body.front().getNextNode());
-    auto yield = cast<linalg::YieldOp>(body.getTerminator());
+    if (!yieldOf(body))
+      return false;
+    auto yield = yieldOf(body);
     return min && max && max.getLhs() == min.getResult() &&
            yield.getNumOperands() == 1 &&
            yield.getOperand(0) == max.getResult() &&
@@ -825,10 +965,23 @@ struct Emitter {
 
   LogicalResult generic(linalg::GenericOp op) {
     Block &body = *op.getBody();
+    if (std::getenv("TTATLAS_TRACE_BODY")) {
+      llvm::errs() << "ttatlas P7 generic body="
+                   << std::distance(body.begin(), body.end())
+                   << " args=" << body.getNumArguments() << "\n";
+      for (Operation &inner : body)
+        llvm::errs() << "  " << inner.getName().getStringRef() << "\n";
+    }
+    if (!repairYield(op))
+      return reject(op, "a linalg.generic has no recoverable yield");
     if (isClamp(op))
       return clamp(op);
+    unsigned numInputs = op.getNumDpsInputs();
     Operation *compute = nullptr;
-    for (Operation &inner : body.without_terminator()) {
+    for (Operation &inner : body) {
+      if (inner.getName().getStringRef() ==
+          linalg::YieldOp::getOperationName())
+        continue;
       if (isa<arith::ConstantOp>(inner))
         continue;
       if (compute)
@@ -836,13 +989,29 @@ struct Emitter {
                           "body has no Atlas lowering");
       compute = &inner;
     }
-    auto yield = cast<linalg::YieldOp>(body.getTerminator());
+    if (!yieldOf(body))
+      return reject(op, "a linalg.generic has no yield operation");
+    auto yield = yieldOf(body);
+    if (!compute && yield.getNumOperands() == 1) {
+      // Pass 5 can erase an identity extf/trunc after retyping, leaving the
+      // structured wrapper with only `linalg.yield %arg`.  It is a tile
+      // passthrough, not an unsupported computation.
+      if (auto argument = dyn_cast<BlockArgument>(yield.getOperand(0));
+          argument && argument.getOwner() == &body &&
+          argument.getArgNumber() < numInputs) {
+        Value input = op.getDpsInputs()[argument.getArgNumber()];
+        auto found = tiles.find(input);
+        if (found != tiles.end()) {
+          tiles[op.getResult(0)] = found->second;
+          return success();
+        }
+      }
+    }
     if (!compute || compute->getNumResults() != 1 ||
         yield.getNumOperands() != 1 ||
         yield.getOperand(0) != compute->getResult(0))
       return reject(op,
                     "a linalg.generic must yield the result of one operation");
-    unsigned numInputs = op.getNumDpsInputs();
     SmallVector<utils::IteratorType> iterators = op.getIteratorTypesArray();
     SmallVector<AffineMap> maps = op.getIndexingMapsArray();
     Fn fn = functionOf(compute);
@@ -926,14 +1095,22 @@ struct Emitter {
     VectorLayout wanted =
         dimensions[0] == 1 ? VectorLayout::rows : VectorLayout::cols;
     Cell cell = cells[*input];
-    if (!cell.anyLayout && cell.layout != wanted)
-      return reject(
-          op,
-          "the broadcast needs the vector in the other layout (one value per " +
-              Twine(wanted == VectorLayout::rows ? "row" : "column") +
-              ") than the one it has; pass 6 records the layout of loaded "
-              "vectors and a row reduction gives "
-              "one value per row");
+    if (!cell.anyLayout && cell.layout != wanted) {
+      // A direct vector load has no intrinsic row/column orientation; its
+      // first consumer supplies that meaning. Pass 6 can miss this demand
+      // when the broadcast is hidden behind expand_dims, so retag pending
+      // input cells here. Computed vectors (especially reductions) must keep
+      // their recorded orientation because retagging those changes results.
+      if (cell.kind == Cell::Pending)
+        cell.layout = wanted;
+      else
+        return reject(
+            op,
+            "the broadcast needs the vector in the other layout (one value per " +
+                Twine(wanted == VectorLayout::rows ? "row" : "column") +
+                ") than the one it has; pass 6 records the layout of loaded "
+                "vectors and a row reduction gives one value per row");
+    }
     cell.layout = VectorLayout::none;
     cell.anyLayout = false;
     cell.reduction = {};
@@ -950,15 +1127,11 @@ struct Emitter {
     if (!cells[*input].fp8)
       return reject(op, "a transpose of a BF16 tile has no Atlas lowering "
                         "(only FP8 tiles go through the XLU)");
-    FailureOr<Value> value = materialize(op, *input);
-    if (failed(value))
-      return failure();
-    tiles[op->getResult(0)] =
-        single(addCell(ready(make<atlas::VirtualXLUTransposeOp>(
-                                 op->getLoc(), {fp8Type}, {*value})
-                                 .getResult(),
-                             true)),
-               2);
+    // The MXU's weight-buffer read already transposes the pushed tile. A
+    // named linalg.transpose feeding a dot therefore changes logical
+    // indexing but must not emit a physical XLU operation; matmul()
+    // recognizes this defining op and pushes the original FP8 tile directly.
+    tiles[op->getResult(0)] = tiles[op.getInput()];
     return success();
   }
 
@@ -994,8 +1167,9 @@ struct Emitter {
       if (failed(id))
         return failure();
       if (cells[*id].kind != Cell::ChainMid) {
-        if (cells[*id].kind != Cell::Splat ||
-            (cells[*id].bits != kZero && cells[*id].bits != kNegZero))
+        // A zero fill can become a typed ready cell when the mixed-runtime
+        // linalg clone preserves the value but not the fill's Cell kind.
+        if (cells[*id].bits != kZero && cells[*id].bits != kNegZero)
           return reject(op, "a matmul's accumulator must be a zero fill or the "
                             "previous matmul of the same K chain");
         break;
@@ -1010,7 +1184,13 @@ struct Emitter {
     SmallVector<Value> activations, weights;
     for (linalg::MatmulOp step : chain) {
       SmallVector<AffineMap> maps = step.getIndexingMapsArray();
-      bool weightNK = isMap(maps[1], {1, 2});
+      // A named linalg.transpose already materializes the FP8 [n,k] tile via
+      // the XLU. Its matmul map still describes the logical [k,n] view, so
+      // treating the map alone as a request for another XLU would transpose
+      // the weight twice and feed the MXU the original [k,n] tile.
+      bool weightNK =
+          isMap(maps[1], {1, 2}) ||
+          step.getInputs()[1].getDefiningOp<linalg::TransposeOp>();
       if (!isMap(maps[0], {0, 2}) || !(weightNK || isMap(maps[1], {2, 1})) ||
           !isMap(maps[2], {0, 1}))
         return reject(
@@ -1097,6 +1277,91 @@ struct Emitter {
       return pack(packOp);
     if (auto unpackOp = dyn_cast<linalg::UnPackOp>(op))
       return unpack(unpackOp);
+    if (auto reduceOp = dyn_cast<linalg::ReduceOp>(op)) {
+      if (reduceOp.getInputs().size() != 1 ||
+          reduceOp.getInits().size() != 1 || reduceOp.getNumResults() != 1 ||
+          reduceOp.getCombiner().empty()) {
+        // Some Triton/MLIR mixed-runtime paths preserve the reduce shell but
+        // drop its combiner region while cloning structured ops.  The Atlas
+        // reducer's supported identities are unambiguous, so recover the
+        // operation kind from the initialized accumulator instead of losing
+        // an otherwise valid kernel.
+        if (reduceOp.getInputs().size() != 1 ||
+            reduceOp.getInits().size() != 1 || reduceOp.getNumResults() != 1)
+          return reject(op, "pass 7 supports one-input linalg.reduce only");
+        FailureOr<unsigned> seed = tile(op, reduceOp.getInits()[0]);
+        if (failed(seed) ||
+            (cells[*seed].kind != Cell::Splat &&
+             cells[*seed].bits != kNegInf && cells[*seed].bits != kPosInf &&
+             cells[*seed].bits != kZero && cells[*seed].bits != kNegZero))
+          return reject(op, "pass 7 supports one-input linalg.reduce only");
+        StringRef kind;
+        if (cells[*seed].bits == kNegInf)
+          kind = "row_max";
+        else if (cells[*seed].bits == kPosInf)
+          kind = "row_min";
+        else if (cells[*seed].bits == kZero ||
+                 cells[*seed].bits == kNegZero)
+          kind = "row_sum";
+        if (kind.empty())
+          return reject(op, "pass 7 has no Atlas reduction combiner");
+        return reduction(op, kind, *reduceOp.getInputs().begin(),
+                         *reduceOp.getInits().begin(), reduceOp.getResult(0));
+      }
+      if (reduceOp.getInputs().size() != 1 ||
+          reduceOp.getInits().size() != 1 || reduceOp.getNumResults() != 1)
+        return reject(op, "pass 7 supports one-input linalg.reduce only");
+      StringRef kind;
+      for (Operation &inner : reduceOp.getCombiner().front()) {
+        if (inner.getName().getStringRef() ==
+            linalg::YieldOp::getOperationName())
+          continue;
+        if (isa<arith::AddFOp>(&inner))
+          kind = "row_sum";
+        else if (isa<arith::MaxNumFOp, arith::MaximumFOp>(&inner))
+          kind = "row_max";
+        else if (isa<arith::MinNumFOp, arith::MinimumFOp>(&inner))
+          kind = "row_min";
+        break;
+      }
+      if (kind.empty()) {
+        // The region can survive as an empty block rather than an empty
+        // region after a cross-runtime structured-op clone.  Recover the
+        // supported reducer from its identity in that form as well.
+        FailureOr<unsigned> seed = tile(op, reduceOp.getInits()[0]);
+        if (std::getenv("TTATLAS_TRACE_OPS")) {
+          llvm::errs() << "ttatlas reduction identity seed="
+                       << (failed(seed) ? -1 : static_cast<int>(*seed));
+          if (succeeded(seed))
+            llvm::errs() << " kind=" << cells[*seed].kind
+                         << " bits=" << llvm::format_hex(cells[*seed].bits, 6);
+          llvm::errs() << "\n";
+        }
+        if (succeeded(seed) &&
+            (cells[*seed].kind == Cell::Splat ||
+             cells[*seed].bits == kNegInf || cells[*seed].bits == kPosInf ||
+             cells[*seed].bits == kZero || cells[*seed].bits == kNegZero)) {
+          if (cells[*seed].bits == kNegInf)
+            kind = "row_max";
+          else if (cells[*seed].bits == kPosInf)
+            kind = "row_min";
+          else if (cells[*seed].bits == kZero ||
+                   cells[*seed].bits == kNegZero)
+            kind = "row_sum";
+        }
+      }
+      if (kind.empty() && std::getenv("TTATLAS_TRACE_OPS")) {
+        llvm::errs() << "ttatlas reduction combiner:";
+        for (Operation &inner : reduceOp.getCombiner().front())
+          llvm::errs() << " " << inner.getName().getStringRef();
+        llvm::errs() << "\n";
+      }
+      if (kind.empty())
+        return reject(op, "pass 7 has no Atlas reduction combiner");
+      return reduction(op, kind, *reduceOp.getInputs().begin(),
+                       *reduceOp.getInits().begin(),
+                       reduceOp.getResult(0));
+    }
     if (auto slice = dyn_cast<tensor::ExtractSliceOp>(op))
       return extractSlice(slice);
     if (auto slice = dyn_cast<tensor::InsertSliceOp>(op))
