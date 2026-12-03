@@ -6,7 +6,10 @@
 // error. Shape follows triton v3.9.0 third_party/amd/lib/TritonAMDGPUToLLVM.
 #include "ValidateTTIR.h"
 
+#include "TTAtlas/TTAtlas.h"
+#include "TTAtlas/TTAtlasNumerics.h"
 #include "TritonToAtlasVirtual/Passes.h"
+#include "mlir/Interfaces/FunctionInterfaces.h"
 // The dialects ValidateTTIR.td's dependentDialects names.
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
@@ -36,6 +39,7 @@ struct RejectUnsupported : ConversionPattern {
 
   LogicalResult matchAndRewrite(Operation *op, ArrayRef<Value>,
                                 ConversionPatternRewriter &) const override {
+    // Prints "atlas: unsupported <op>: <reason>".
     auto emit = [&](const Twine &reason) { tta::emitUnsupported(op, reason); };
     if (auto it = reasons->find(op->getName()); it != reasons->end())
       emit(it->second);
@@ -46,6 +50,103 @@ struct RejectUnsupported : ConversionPattern {
 
   std::shared_ptr<const Reasons> reasons;
 };
+
+namespace num = tta::numerics;
+
+// An element type as site keys write it: bf16, f32, f8 for any FP8 format.
+std::string typeKey(Type type) {
+  Type element = getElementTypeOrSelf(type);
+  if (isa<FloatType>(element) && cast<FloatType>(element).getWidth() == 8)
+    return "f8";
+  std::string text;
+  llvm::raw_string_ostream(text) << element;
+  return text;
+}
+
+// The site key of an accepted op, as TTAtlasNumerics.td writes it (its header
+// lists the qualifiers). An op whose key is no site is neutral or `other`.
+std::string siteKey(Operation *op) {
+  std::string name = op->getName().getStringRef().str();
+  if (isa<arith::ExtFOp, arith::TruncFOp, FpToFpOp>(op))
+    return name + ":" + typeKey(op->getOperand(0).getType()) + "->" +
+           typeKey(op->getResult(0).getType());
+  if (auto reduce = dyn_cast<ReduceOp>(op)) {
+    // The combiner: the one op of the region besides tt.reduce.return.
+    Block &body = reduce.getCombineOp().front();
+    if (body.getOperations().size() == 2)
+      return name + ":" + body.front().getName().stripDialect().str() + ":" +
+             typeKey(op->getResult(0).getType());
+    return name + ":other";
+  }
+  if (auto dot = dyn_cast<DotOp>(op))
+    return name + ":" + typeKey(dot.getA().getType());
+  if (auto load = dyn_cast<LoadOp>(op))
+    return load.getMask() ? name + ":masked" : name;
+  if (auto store = dyn_cast<StoreOp>(op))
+    return typeKey(store.getValue().getType()) == "f32" ? name + ":f32" : name;
+  if (auto ext = dyn_cast<ExternElementwiseOp>(op))
+    return name + ":" + ext.getSymbol().str() + ":" +
+           typeKey(op->getResult(0).getType());
+  if (isa<scf::ForOp>(op))
+    return name;
+  if (op->getNumResults() == 1)
+    return name + ":" + typeKey(op->getResult(0).getType());
+  return name;
+}
+
+// Pass 1 picks the numerics rule of every accepted op with the generated
+// selectRule() and records it on the module (ttatlas.numerics_rules). It
+// decides here because pass 1 sees every TTIR op and the kernel options, and a
+// refusal still points at the user's op. An op is refused when it has no rule,
+// when the profile forbids a setting in effect, or when its rule's status is
+// refused. Rules that depend on matmul_unit are recorded by pass 7, which knows
+// the unit it used.
+LogicalResult recordRules(ModuleOp module) {
+  num::Options options = tta::moduleOptions(module);
+  StringRef profile = tta::numericsOption(module, "numerics_profile");
+  WalkResult walked = module.walk([&](Operation *op) {
+    // The combiner of a tt.reduce belongs to the tt.reduce site.
+    if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
+      return WalkResult::advance();
+    StringRef name = op->getName().getStringRef();
+    std::string key = siteKey(op);
+    std::optional<num::Site> site = num::findSite(key);
+    if (!site && llvm::is_contained(num::kNeutralOps, name))
+      return WalkResult::advance();
+    if (!site)
+      site = num::findSite((name + ":other").str());
+    if (!site) {
+      tta::emitUnsupported(op, "no numerics site for " + key +
+                                   " (TTAtlasNumerics.td lists neither it "
+                                   "nor the op as neutral)");
+      return WalkResult::interrupt();
+    }
+    if (num::variesWith(*site, num::Slot::value, "matmul_unit"))
+      return WalkResult::advance();
+    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
+    StringRef siteName = num::siteInfo(*site).key;
+    if (chosen.kind == num::Selection::Forbidden) {
+      tta::emitUnsupported(op, "numerics_profile = " + profile + " forbids " +
+                                   chosen.forbid.option + " = " +
+                                   chosen.forbid.value + " at " + siteName);
+      return WalkResult::interrupt();
+    }
+    if (chosen.kind == num::Selection::NoRule) {
+      tta::emitUnsupported(op, "no numerics rule for " + siteName +
+                                   " under numerics_profile = " + profile);
+      return WalkResult::interrupt();
+    }
+    // A rule whose status is refused says the op has no meaning we can meet.
+    if (num::ruleInfo(*chosen.rule).status == "refused") {
+      tta::emitUnsupported(op, "refused by numerics rule " +
+                                   num::ruleInfo(*chosen.rule).id);
+      return WalkResult::interrupt();
+    }
+    tta::recordRule(module, *chosen.rule, siteName, op->getLoc());
+    return WalkResult::advance();
+  });
+  return failure(walked.wasInterrupted());
+}
 
 struct ValidateTTIR : impl::ValidateTTIRBase<ValidateTTIR> {
   // Builds the target and the patterns once per pass instance.
@@ -67,6 +168,8 @@ struct ValidateTTIR : impl::ValidateTTIRBase<ValidateTTIR> {
     config.foldingMode = DialectConversionFoldingMode::Never;
     if (failed(
             applyPartialConversion(getOperation(), *target, patterns, config)))
+      return signalPassFailure();
+    if (failed(recordRules(getOperation())))
       return signalPassFailure();
   }
 

@@ -1,4 +1,4 @@
-// RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
+// RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}' --implicit-check-not=ttatlas.slot
 
 // A 64x64 matmul as 2x2 output tiles over a K of two tiles, the form pass 4 leaves: the accumulator grid comes from a
 // pack of an empty tensor, each tile is filled with zero, and every output tile is a chain of two matmuls through

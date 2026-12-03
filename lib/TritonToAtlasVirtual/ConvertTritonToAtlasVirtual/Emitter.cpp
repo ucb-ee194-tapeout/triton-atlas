@@ -14,6 +14,7 @@
 #include "Atlas/AtlasOps.h"
 #include "Atlas/AtlasTypes.h"
 #include "TTAtlas/AtlasTarget.h"
+#include "TTAtlas/TTAtlasNumerics.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Math/IR/Math.h"
@@ -33,8 +34,7 @@ constexpr unsigned kNone = ~0u;
 // -0), max (-inf) and min (+inf).
 constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
                    kNegZero = 0x8000, kNegInf = 0xFF80, kPosInf = 0x7F80;
-// Pass 7 uses MXU0 for now; the unit would be recorded in the metadata when
-// MXU1 is used too.
+// Pass 7 uses MXU0 for now; recordMatmulRule records the tt.dot rule for it.
 constexpr int32_t kMxuUnit = 0;
 // A lower bound of the words a virtual op lowers to, measured on atlas-mlir's
 // lowering of small kernels: a BF16 input 16, an FP8 input 11 (half the bytes),
@@ -315,14 +315,52 @@ struct Emitter {
     return binary(op, "mul", a, *reciprocal);
   }
 
-  // exp and exp2 are wrong on the device for inputs far below zero, so they
-  // read max(x, -200) (both give 0 there).
+  // One VPU exp or exp2 table lookup. With exp_clamp (on by default under the
+  // isa profile), exp first takes max(x, -200): the table is wrong below -336
+  // and gives +0 at -200 (TTAtlasNumericsSources.td, hw/vpu.tables.result; rule
+  // triton-atlas/math.exp:bf16.result@exp_clamp=true). exp2 never clamps: its
+  // isa rule admits only integer inputs, where the table is exact. Pass 1
+  // recorded which rule applies.
   FailureOr<unsigned> exponential(Operation *op, StringRef kind, unsigned a) {
-    unsigned floor = addCell(splat(kMinusTwoHundred));
-    FailureOr<unsigned> clamped = binary(op, "max", a, floor);
-    if (failed(clamped))
-      return failure();
-    return unary(op, kind, *clamped);
+    auto module = op->getParentOfType<ModuleOp>();
+    bool clamp = kind == "exp" &&
+                 ttatlas::numericsOption(module, "numerics_profile") == "isa" &&
+                 ttatlas::numericsOption(module, "exp_clamp") == "true";
+    if (clamp) {
+      unsigned floor = addCell(splat(kMinusTwoHundred));
+      FailureOr<unsigned> clamped = binary(op, "max", a, floor);
+      if (failed(clamped))
+        return failure();
+      a = *clamped;
+    }
+    return unary(op, kind, a);
+  }
+
+  // Records the tt.dot rule for the unit pass 7 runs the K chain on (kMxuUnit),
+  // which can differ from the matmul_unit option until MXU1 is lowered. Refuses
+  // when the profile forbids that unit or the rule's status is refused.
+  LogicalResult recordMatmulRule(Operation *op) {
+    namespace num = ttatlas::numerics;
+    auto module = op->getParentOfType<ModuleOp>();
+    num::Options options = ttatlas::moduleOptions(module);
+    num::setOption(options, "matmul_unit", kMxuUnit == 0 ? "mxu0" : "mxu1");
+    std::optional<num::Site> site = num::findSite("tt.dot:f8");
+    if (!site)
+      return reject(op, "the numerics spec has no tt.dot:f8 site");
+    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
+    if (chosen.kind != num::Selection::Selected)
+      return reject(op,
+                    Twine("pass 7 runs matmuls on ") +
+                        (kMxuUnit == 0 ? "MXU0" : "MXU1") +
+                        ", which numerics_profile = " +
+                        ttatlas::numericsOption(module, "numerics_profile") +
+                        " does not allow");
+    if (num::ruleInfo(*chosen.rule).status == "refused")
+      return reject(op, "refused by numerics rule " +
+                            num::ruleInfo(*chosen.rule).id);
+    ttatlas::recordRule(module, *chosen.rule, num::siteInfo(*site).key,
+                        op->getLoc());
+    return success();
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -1060,6 +1098,8 @@ struct Emitter {
       state = mxu->getResult(0);
       acc = mxu->getResult(1);
     }
+    if (failed(recordMatmulRule(op)))
+      return failure();
     Operation *readout = make<atlas::VirtualMXUReadoutBF16Op>(
                              op->getLoc(), {stateType, bf16Type}, {state, acc})
                              .getOperation();

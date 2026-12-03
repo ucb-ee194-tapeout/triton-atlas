@@ -1,9 +1,11 @@
 // RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
+// RUN: sed 's/^module {/module attributes {ttatlas.exp_clamp = false} {/' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=RAW
 
 // Softmax over rows with 20 valid columns, in the form pass 4 leaves it. The masked lanes are -inf in the slot (the host
-// writes them), so the max and the sum need no mask. Each exp is clamped at -200 first (the device's exp table is wrong
-// far below zero). 1 / sum folds to the reciprocal alone, and the broadcast of a row reduction is no instruction: the
-// reduction already puts each row's result across the row.
+// writes them), so the max and the sum need no mask. 1 / sum folds to the reciprocal alone, and the broadcast of a row
+// reduction is no instruction: the reduction already puts each row's result across the row. Each exp is clamped at
+// -200 first (exp_clamp, on by default under isa: the device's exp table is wrong far below zero); with
+// ttatlas.exp_clamp = false it is one table lookup (RAW).
 
 // CHECK-LABEL: func.func @softmax()
 // CHECK: %[[S1:.*]], %[[X:.*]] = "atlas.virtual_input_bf16"(%{{.*}}) <{index = 0 : i32}>
@@ -18,10 +20,15 @@
 // CHECK: %[[Y:.*]] = "atlas.virtual_vpu_binary"(%[[E]], %[[R]]) <{kind = "mul"}>
 // CHECK: "atlas.virtual_output_bf16"(%[[S1]], %[[Y]]) <{index = 0 : i32}>
 
-// exp2 is a generic with a math.exp2 body; it takes the same clamp.
+// RAW-LABEL: func.func @softmax()
+// RAW: %[[D:.*]] = "atlas.virtual_vpu_binary"({{.*}}) <{kind = "sub"}>
+// RAW-NOT: "atlas.virtual_vpu_splat"() <{bits = 49992 : i32}>
+// RAW: "atlas.virtual_vpu_unary"(%[[D]]) <{kind = "exp"}>
+
+// exp2 is a generic with a math.exp2 body. It is never clamped.
 // CHECK-LABEL: func.func @softmax_exp2()
-// CHECK: "atlas.virtual_vpu_binary"({{.*}}) <{kind = "max"}>
-// CHECK-NEXT: "atlas.virtual_vpu_unary"({{.*}}) <{kind = "exp2"}>
+// CHECK: %[[D2:.*]] = "atlas.virtual_vpu_binary"({{.*}}) <{kind = "sub"}>
+// CHECK-NEXT: "atlas.virtual_vpu_unary"(%[[D2]]) <{kind = "exp2"}>
 #map = affine_map<(d0, d1, d2) -> (d0, d2)>
 #map1 = affine_map<(d0, d1, d2) -> (d1, d2)>
 #map1kn = affine_map<(d0, d1, d2) -> (d2, d1)>

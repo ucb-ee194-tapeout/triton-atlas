@@ -1,4 +1,4 @@
-// RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
+// RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}' --implicit-check-not=ttatlas.slot
 
 // A one-tile FP8 matmul with a ReLU epilogue, in the form pass 4 leaves it: a pack per load, a matmul on the [n, k]
 // weight tile the host writes transposed, a ReLU (max with a zero tile), an unpack to an f32 host tensor. The inputs
@@ -7,6 +7,8 @@
 // CHECK-LABEL: func.func @matmul_relu() -> !atlas.virtual_state
 // CHECK-SAME: atlas.input_dram_base = 2415919104 : i64
 // CHECK-SAME: atlas.output_dram_base = 2415923200 : i64
+// The manifest lists the tt.dot rule for the unit pass 7 used (MXU0), whatever matmul_unit says.
+// CHECK-SAME: \22rules\22:[{\22count\22:1,\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu0\22,\22site\22:\22tt.dot:f8\22}]
 // CHECK: %[[S0:.*]] = "atlas.virtual_start"
 // CHECK: %[[S1:.*]], %[[A:.*]] = "atlas.virtual_input_fp8"(%[[S0]]) <{index = 0 : i32}>
 // CHECK: %[[S2:.*]], %[[B:.*]] = "atlas.virtual_input_fp8"(%[[S1]]) <{index = 1 : i32}>
