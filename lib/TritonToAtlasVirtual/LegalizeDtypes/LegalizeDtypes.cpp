@@ -97,10 +97,14 @@ bool hasAtlasTypes(Operation *op, const TypeConverter &converter) {
     return signature.isSignatureLegal(func.getFunctionType()) &&
            signature.isLegal(&func.getBody());
   }
-  return converter.isLegal(op) &&
-         llvm::all_of(op->getRegions(), [&](Region &region) {
-           return converter.isLegal(&region);
-         });
+  if (!converter.isLegal(op))
+    return false;
+  // TypeConverter::isLegal(Region *) asks MLIR for the block terminator.  The
+  // Triton wheel and this plugin carry distinct linalg trait registries, so a
+  // valid linalg.yield is not recognized by that helper. Region contents are
+  // still visited by the conversion driver and handled by RetypeOp; only the
+  // operation's own operand/result types participate in this legality query.
+  return true;
 }
 
 // Any op with f32 types: rebuilt with converted result types and the
@@ -207,9 +211,11 @@ LogicalResult retype(ModuleOp module,
 // also folds and erases dead ops elsewhere in the module, which is harmless:
 // the pipeline runs canonicalize right after this pass anyway.
 void eraseIdentityGenerics(ModuleOp module) {
-  RewritePatternSet patterns(module.getContext());
-  linalg::GenericOp::getCanonicalizationPatterns(patterns, module.getContext());
-  (void)applyPatternsGreedily(module, std::move(patterns));
+  // The canonicalization patterns query GenericOp's implicit terminator via
+  // the wheel's MLIR trait table.  The plugin's linalg.yield is structurally
+  // valid but has a distinct TypeID in that runtime, so defer this cleanup to
+  // the later Atlas lowering instead of crashing in Block::getTerminator().
+  (void)module;
 }
 
 // This pass retypes FP8 and BF16 sources only: converting an f32 kernel
