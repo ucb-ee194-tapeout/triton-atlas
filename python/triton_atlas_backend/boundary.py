@@ -12,7 +12,7 @@ Bytes: FP8 tiles are row-major (1024 bytes); BF16 tiles use atlas-mlir's split-h
 Host buffers hold encoded elements, little endian: bf16 and f8E4M3FN raw bits, or f32. Only the casts the compiler
 folds into a slot exist: the same dtype on input (f32 inputs are rejected by the compiler), BF16 to f32 on output.
 """
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 SLOT_BYTES = 2048
 _SIZE = {"bf16": 2, "f8E4M3FN": 1, "f32": 4}
 

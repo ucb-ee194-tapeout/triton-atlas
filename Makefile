@@ -175,6 +175,24 @@ demo.autotune.matrix: build.tools ## model-measure the full VLA-oriented kernel-
 	scripts/build.sh autotune_matrix
 
 # ----------------------------------------------------------------------------------------------------------------------
+# Spec: include/triton-atlas/Target/Numerics/Numerics.td and NumericsSources.td
+# ----------------------------------------------------------------------------------------------------------------------
+# The build checks the spec and its sources (tools/numerics-tblgen) and writes the rules page to
+# build/plugin/include/triton-atlas/Target/Numerics/numerics.md. A copy is committed as docs/numerics.md, so it can be
+# read on GitHub; test/Target/Numerics/numerics-md-fresh.test fails when the copy is stale.
+
+PYTHON ?= .venv/bin/python
+
+# Network only here, never in make test. NUMERICS_REFS_DIR=<dir> holds one clone per repo (default build/spec-refs).
+.PHONY: spec.md
+spec.md: build.plugin ## refresh docs/numerics.md, the committed rules page, after a change to the spec
+	cp build/plugin/include/triton-atlas/Target/Numerics/numerics.md docs/numerics.md
+
+.PHONY: spec.refs
+spec.refs: build.plugin ## check every source ref exists at its pinned commit; clones the repos if missing (needs network)
+	$(PYTHON) scripts/check_numerics_refs.py --fetch
+
+# ----------------------------------------------------------------------------------------------------------------------
 # Format
 # ----------------------------------------------------------------------------------------------------------------------
 

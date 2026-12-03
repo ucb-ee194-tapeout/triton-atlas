@@ -5,8 +5,6 @@
 // (MIT).
 #include "Atlas/AtlasDialect.h"
 #include "Atlas/AtlasVirtualVerification.h"
-#include "TTAtlas/TTAtlas.h"
-#include "TritonToAtlasVirtual/Passes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -18,6 +16,10 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
+#include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
+#include "triton/Dialect/Gluon/IR/Dialect.h"
+#include "triton/Dialect/TritonGPU/IR/Dialect.h"
 #include "triton/Tools/PluginUtils.h"
 #include "triton/Version.h"
 
@@ -32,7 +34,9 @@ using namespace mlir::triton;
 static void registerAtlasDialects(mlir::DialectRegistry *registry) {
   registry->insert<mlir::atlas::AtlasDialect, mlir::ttatlas::TTAtlasDialect,
                    mlir::func::FuncDialect, mlir::arith::ArithDialect,
-                   mlir::linalg::LinalgDialect, mlir::tensor::TensorDialect>();
+                   mlir::linalg::LinalgDialect, mlir::tensor::TensorDialect,
+                   mlir::triton::gluon::GluonDialect,
+                   mlir::triton::gpu::TritonGPUDialect>();
   // func promises an inliner interface that lives in a separate extension;
   // without it Triton's inliner pass aborts
   // ("promised by dialect 'func' but never implemented"). The wheel doesn't
@@ -65,12 +69,18 @@ static void registerAtlasPasses() {
   static mlir::PassPipelineRegistration<> pipeline(
       "ttatlas-pipeline", "Run the TTIR -> Atlas virtual passes in order",
       [](mlir::OpPassManager &pm) { buildTritonToAtlasVirtualPipeline(pm); });
+  static mlir::PassPipelineRegistration<> gluonPipeline(
+      "ttatlas-gluon-pipeline",
+      "Run Gluon preparation then the shared TTIR -> Atlas virtual passes",
+      [](mlir::OpPassManager &pm) { buildGluonToAtlasVirtualPipeline(pm); });
 }
 
-// Python sees this as passes.plugin.add_atlas_virtual_pipeline(pm). The
+// Python sees this as passes.plugin.add_atlas_virtual_pipeline(pm, args). The
 // callback gets the whole PassManager, so one call adds our full pipeline.
+// args[0], if given, names the compile whose rejections the backend takes
+// afterwards (ttatlas_take_refusals).
 static void addAtlasVirtualPipeline(mlir::PassManager *pm,
-                                    const std::vector<std::string> &) {
+                                    const std::vector<std::string> &args) {
   // Triton's Python wheel owns the MLIR verifier and registers linalg traits
   // from a separate runtime image.  The plugin builds against the matching
   // source headers, but the duplicated TypeIDs make that verifier reject
@@ -81,13 +91,36 @@ static void addAtlasVirtualPipeline(mlir::PassManager *pm,
   // See addCleanup in Pipeline.cpp: avoid the host wheel's canonicalizer
   // applying its linalg trait TypeIDs to operations made by this plugin.
   ::setenv("TTATLAS_PLUGIN_RUNTIME", "1", /*overwrite=*/1);
+  if (!args.empty())
+    mlir::ttatlas::beginCompile(pm->getContext(), args[0]);
   buildTritonToAtlasVirtualPipeline(*pm);
+}
+
+static void addAtlasGluonVirtualPipeline(mlir::PassManager *pm,
+                                         const std::vector<std::string> &) {
+  buildGluonToAtlasVirtualPipeline(*pm);
+}
+
+static void addAtlasTTIRCleanupPipeline(mlir::PassManager *pm,
+                                        const std::vector<std::string> &) {
+  buildTTIRCleanupPipeline(*pm);
+}
+
+static void addAtlasGluonPreparationPipeline(mlir::PassManager *pm,
+                                             const std::vector<std::string> &) {
+  buildGluonPreparationPipeline(*pm);
 }
 
 TRITON_PLUGIN_API plugin::PluginInfo *tritonGetPluginInfo() {
   static plugin::PassInfo passes[] = {
       {"atlas_virtual_pipeline", "0.1.0", addAtlasVirtualPipeline,
        registerAtlasPasses},
+      {"atlas_gluon_virtual_pipeline", "0.1.0", addAtlasGluonVirtualPipeline,
+       registerAtlasPasses},
+      {"atlas_ttir_cleanup_pipeline", "0.1.0", addAtlasTTIRCleanupPipeline,
+       registerAtlasPasses},
+      {"atlas_gluon_preparation_pipeline", "0.1.0",
+       addAtlasGluonPreparationPipeline, registerAtlasPasses},
   };
 
   static plugin::DialectInfo dialects[] = {

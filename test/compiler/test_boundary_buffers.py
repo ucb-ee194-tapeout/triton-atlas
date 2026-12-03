@@ -103,10 +103,10 @@ class PackerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported cast"):
             boundary.pack_input_tile(slot(host_dtype="bf16", tile_dtype="f8E4M3FN"), bf16_buffer(range(1024)))
         with self.assertRaisesRegex(ValueError, "no host buffer for kernel argument 3"):
-            boundary.pack_inputs(dict(version=2, inputs=[slot(arg=3)], outputs=[]), {0: bytes(2048)})
+            boundary.pack_inputs(dict(version=4, inputs=[slot(arg=3)], outputs=[]), {0: bytes(2048)})
         with self.assertRaisesRegex(ValueError, "no host buffer for kernel argument 3"):
-            boundary.unpack_outputs(dict(version=2, inputs=[], outputs=[slot(arg=3)]), bytes(2048), {})
-        with self.assertRaisesRegex(ValueError, "version-2"):
+            boundary.unpack_outputs(dict(version=4, inputs=[], outputs=[slot(arg=3)]), bytes(2048), {})
+        with self.assertRaisesRegex(ValueError, "version-4"):
             boundary.pack_inputs(dict(version=1, inputs=[]), {})
 
     def test_outputs_write_only_the_valid_rectangle(self):
@@ -128,7 +128,7 @@ class PackerTest(unittest.TestCase):
         self.assertEqual(struct.unpack("<8f", host), (1.0, ) * 5 + (0.0, ) * 3)
 
     def test_window_round_trip(self):
-        manifest = dict(version=2,
+        manifest = dict(version=4,
                         inputs=[slot(index=0),
                                 slot(index=1, arg=1, host_dtype="f8E4M3FN", tile_dtype="f8E4M3FN")], outputs=[])
         window = boundary.pack_inputs(manifest, {0: bf16_buffer(range(1024)), 1: bytes(range(256)) * 4})
