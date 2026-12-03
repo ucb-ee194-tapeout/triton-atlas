@@ -778,6 +778,28 @@ struct Emitter {
           return load && load.getOther() == use.get();
         }))
       return success();
+    auto dense = dyn_cast<DenseFPElementsAttr>(op.getValue());
+    // Triton lowers a tiled accumulator initialized to zero as one dense
+    // tensor (for example 64x64), then extracts and reinserts individual
+    // 32x32 tiles around the matmul chain.  It is not a host constant: every
+    // tile is the same zero seed.  Keep that structure in the tile map so
+    // the output chain can be followed by the emitter.  The plugin runtime
+    // leaves unit-extent folding disabled because that compatibility fold can
+    // produce malformed linalg shapes, so this case must be handled here.
+    bool zeroAccumulator =
+        std::getenv("TTATLAS_PLUGIN_RUNTIME") && dense && dense.isSplat() &&
+        dense.getSplatValue<APFloat>().isZero() && type.getRank() == 2 &&
+        type.getDimSize(0) >= 32 && type.getDimSize(1) >= 32 &&
+        type.getDimSize(0) % 32 == 0 && type.getDimSize(1) % 32 == 0;
+    if (zeroAccumulator) {
+      Tiles result;
+      result.tileRank = 2;
+      result.grid = {type.getDimSize(0) / 32, type.getDimSize(1) / 32};
+      unsigned cell = addCell(splat(kZero));
+      result.cells.assign(tileCount(result.grid), cell);
+      tiles[op.getResult()] = result;
+      return success();
+    }
     bool rowVector = type.getRank() == 2 && type.getDimSize(0) == 1 &&
                      type.getDimSize(1) == 32;
     int64_t tileRank = (type.getRank() == 1 || rowVector) ? 1 : 2;
@@ -826,7 +848,6 @@ struct Emitter {
       tiles[op.getResult()] = result;
       return success();
     }
-    auto dense = dyn_cast<DenseFPElementsAttr>(op.getValue());
     if (!dense || !dense.isSplat())
       return reject(op, "a tile constant that is not a splat needs a slot (the "
                         "host writes it)");
