@@ -54,6 +54,7 @@ static void registerAtlasDialects(mlir::DialectRegistry *registry) {
 static void registerAtlasPasses() {
   registerTritonToAtlasVirtualPasses();
   mlir::ttatlas::registerFinalizeMachineHandoffPass();
+  mlir::ttatlas::registerExportManifestPass();
   mlir::atlas::registerVerifyAtlasVirtualStreamPass();
   static mlir::PassPipelineRegistration<> legalizeShapes(
       "ttatlas-legalize-shapes",

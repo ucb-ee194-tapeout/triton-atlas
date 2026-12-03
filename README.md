@@ -189,6 +189,7 @@ uses Target, and Target uses neither.
 | Check numbers on npu_model | `make test.numerical` (opt-in; needs `make setup.atlas.full` and the npu_model settings in `env.sh`) |
 | Run passes on one file | `triton-atlas-opt kernel.ttir --ttatlas-pipeline` (all of them) or `--<pass-name>` (one) |
 | Run pass 4 tiling, mask checks, and MXU tagging | `triton-atlas-opt input.mlir --ttatlas-legalize-shapes` |
+| Write the kernel manifest as plain JSON | `triton-atlas-opt kernel.ttir --ttatlas-pipeline --ttatlas-export-manifest=out=kernel.json` (`out=-` is stdout) |
 | Compile a kernel | `uv run python my_kernel.py` |
 | Format and lint | `make format` (the git hooks run it on commit) |
 | Build the wheel | `make build.wheel` |

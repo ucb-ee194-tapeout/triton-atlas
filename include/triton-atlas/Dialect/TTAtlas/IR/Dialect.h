@@ -29,6 +29,10 @@ namespace mlir::ttatlas {
 // Explicit post-Atlas-lowering handoff; not part of the TTIR passes 1-7.
 void registerFinalizeMachineHandoffPass();
 
+// Writes the function's ttatlas.kernel manifest as plain JSON
+// (--ttatlas-export-manifest=out=<file>).
+void registerExportManifestPass();
+
 // Tag names. Plain tags hold built-in attributes; slot and k_chain hold
 // the typed attributes above.
 inline constexpr llvm::StringLiteral kKChain =
