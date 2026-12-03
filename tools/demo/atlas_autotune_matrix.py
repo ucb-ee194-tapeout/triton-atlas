@@ -178,6 +178,118 @@ def recip16_reassociated(X, Y):
     tl.store(Y + off, (value + 0.0).to(tl.bfloat16))
 
 
+# The following families mirror the small dense kernels that dominate a
+# vision-language-action policy: QK^T score formation, residual paths,
+# normalization, patch projection, and the action MLP head.  They stay at one
+# 32x32 tile so a failure identifies compiler coverage rather than a large
+# model's launch/grid plumbing.
+@triton.jit
+def attention_qk32(Q, K, S):
+    rows = tl.arange(0, 32)
+    off = rows[:, None] * 32 + rows[None, :]
+    q = tl.load(Q + off)
+    k = tl.load(K + off)
+    scores = tl.dot(q, tl.trans(k)) * 0.1767766953
+    tl.store(S + off, scores.to(tl.bfloat16))
+
+
+@triton.jit
+def attention_qk32_reassociated(Q, K, S):
+    rows = tl.arange(0, 32)
+    off = rows[:, None] * 32 + rows[None, :]
+    q = tl.load(Q + off)
+    k = tl.load(K + off)
+    scores = tl.dot(q, tl.trans(k))
+    scores = (scores + 0.0) * 0.1767766953
+    tl.store(S + off, scores.to(tl.bfloat16))
+
+
+@triton.jit
+def residual32(X, Skip, Y):
+    rows = tl.arange(0, 32)
+    cols = tl.arange(0, 32)
+    off = rows[:, None] * 32 + cols[None, :]
+    x = tl.load(X + off).to(tl.float32)
+    skip = tl.load(Skip + off).to(tl.float32)
+    tl.store(Y + off, (x + skip).to(tl.bfloat16))
+
+
+@triton.jit
+def residual32_reassociated(X, Skip, Y):
+    rows = tl.arange(0, 32)
+    cols = tl.arange(0, 32)
+    off = rows[:, None] * 32 + cols[None, :]
+    x = tl.load(X + off).to(tl.float32)
+    skip = tl.load(Skip + off).to(tl.float32)
+    value = (x + 0.0) + skip
+    tl.store(Y + off, value.to(tl.bfloat16))
+
+
+@triton.jit
+def layernorm_center32(X, Y):
+    rows = tl.arange(0, 32)
+    cols = tl.arange(0, 32)
+    off = rows[:, None] * 32 + cols[None, :]
+    x = tl.load(X + off).to(tl.float32)
+    mean = tl.sum(x, axis=1) * (1.0 / 32.0)
+    centered = x - mean[:, None]
+    tl.store(Y + off, centered.to(tl.bfloat16))
+
+
+@triton.jit
+def layernorm_center32_reassociated(X, Y):
+    rows = tl.arange(0, 32)
+    cols = tl.arange(0, 32)
+    off = rows[:, None] * 32 + cols[None, :]
+    x = tl.load(X + off).to(tl.float32)
+    mean = (tl.sum(x, axis=1) + 0.0) * (1.0 / 32.0)
+    centered = (x + 0.0) - mean[:, None]
+    tl.store(Y + off, centered.to(tl.bfloat16))
+
+
+@triton.jit
+def patch_projection32(X, W, Y):
+    rows = tl.arange(0, 32)
+    off = rows[:, None] * 32 + rows[None, :]
+    x = tl.load(X + off)
+    w = tl.load(W + off)
+    projected = tl.dot(x, tl.trans(w))
+    tl.store(Y + off, tl.maximum(projected, 0.0).to(tl.bfloat16))
+
+
+@triton.jit
+def patch_projection32_redundant_relu(X, W, Y):
+    rows = tl.arange(0, 32)
+    off = rows[:, None] * 32 + rows[None, :]
+    x = tl.load(X + off)
+    w = tl.load(W + off)
+    projected = tl.dot(x, tl.trans(w))
+    projected = tl.maximum(projected, 0.0)
+    tl.store(Y + off, tl.maximum(projected, 0.0).to(tl.bfloat16))
+
+
+@triton.jit
+def action_head32(X, W, Bias, Y):
+    rows = tl.arange(0, 32)
+    off = rows[:, None] * 32 + rows[None, :]
+    x = tl.load(X + off)
+    w = tl.load(W + off)
+    bias = tl.load(Bias + rows).to(tl.float32)
+    action = tl.dot(x, tl.trans(w)) + bias[None, :]
+    tl.store(Y + off, action.to(tl.bfloat16))
+
+
+@triton.jit
+def action_head32_reassociated(X, W, Bias, Y):
+    rows = tl.arange(0, 32)
+    off = rows[:, None] * 32 + rows[None, :]
+    x = tl.load(X + off)
+    w = tl.load(W + off)
+    bias = tl.load(Bias + rows).to(tl.float32)
+    action = (tl.dot(x, tl.trans(w)) + 0.0) + bias[None, :]
+    tl.store(Y + off, action.to(tl.bfloat16))
+
+
 @dataclass(frozen=True)
 class Workload:
     name: str
@@ -271,6 +383,93 @@ def _recip_workload() -> Workload:
     )
 
 
+def _bf16_matrix(seed: int = 0) -> bytes:
+    values = [0x3F80, 0x3F00, 0xBF80, 0x3E80]
+    return b"".join(value.to_bytes(2, "little") for value in (values[(i + seed) % len(values)] for i in range(1024)))
+
+
+def _attention_qk_workload() -> Workload:
+    q, k = _deterministic_inputs()
+    signature = {"Q": "*fp8e4nv", "K": "*fp8e4nv", "S": "*bf16"}
+    return Workload(
+        "attention_qk32",
+        (
+            Candidate("attention_qk32", attention_qk32, signature),
+            Candidate("attention_qk32_reassociated", attention_qk32_reassociated, signature),
+        ),
+        {0: q, 1: k},
+    )
+
+
+def _residual_workload() -> Workload:
+    signature = {"X": "*bf16", "Skip": "*bf16", "Y": "*bf16"}
+    return Workload(
+        "residual32",
+        (
+            Candidate("residual32", residual32, signature),
+            Candidate("residual32_reassociated", residual32_reassociated, signature),
+        ),
+        {0: _bf16_matrix(), 1: _bf16_matrix(1)},
+    )
+
+
+def _layernorm_workload() -> Workload:
+    signature = {"X": "*bf16", "Y": "*bf16"}
+    return Workload(
+        "layernorm_center32",
+        (
+            Candidate("layernorm_center32", layernorm_center32, signature),
+            Candidate("layernorm_center32_reassociated", layernorm_center32_reassociated, signature),
+        ),
+        {0: _bf16_matrix()},
+    )
+
+
+def _patch_projection_workload() -> Workload:
+    x, w = _deterministic_inputs()
+    signature = {"X": "*fp8e4nv", "W": "*fp8e4nv", "Y": "*bf16"}
+    return Workload(
+        "patch_projection32",
+        (
+            Candidate("patch_projection32", patch_projection32, signature),
+            Candidate("patch_projection32_redundant_relu", patch_projection32_redundant_relu, signature),
+        ),
+        {0: x, 1: w},
+    )
+
+
+def _action_head_workload() -> Workload:
+    x, w = _deterministic_inputs()
+    bias = b"".join(value.to_bytes(2, "little") for value in [0x3F80, 0xBF00, 0x3E80, 0x0000] * 8)
+    signature = {"X": "*fp8e4nv", "W": "*fp8e4nv", "Bias": "*bf16", "Y": "*bf16"}
+    return Workload(
+        "action_head32",
+        (
+            Candidate("action_head32", action_head32, signature),
+            Candidate("action_head32_reassociated", action_head32_reassociated, signature),
+        ),
+        {0: x, 1: w, 2: bias},
+    )
+
+
+def all_workloads() -> tuple[Workload, ...]:
+    """Return the catalog without compiling or running any candidate."""
+    return (
+        _add16_workload(),
+        _mlp_workload(),
+        _row_reduce_workload(),
+        _softmax_workload(),
+        _softmax32_workload(),
+        _exp_workload(),
+        _recip_workload(),
+        _attention_qk_workload(),
+        _residual_workload(),
+        _layernorm_workload(),
+        _patch_projection_workload(),
+        _action_head_workload(),
+    )
+
+
 def _initial_image(workload: Workload, program: Mapping[str, Any]) -> bytes:
     manifest = json.loads(program["kernel_manifest"])
     input_base = manifest["dram_base"]["input"]
@@ -312,16 +511,20 @@ def main() -> int:
     parser.add_argument("--report", type=Path)
     parser.add_argument("--atlas-bin", type=Path, default=os.environ.get("ATLAS_OOT_BIN_DIR"))
     parser.add_argument("--triton-atlas-opt", type=Path, default=os.environ.get("TRITON_ATLAS_OPT"))
+    parser.add_argument("--only", action="append", metavar="WORKLOAD",
+                        help="run only named workload(s); repeat for a focused family")
+    parser.add_argument("--list", action="store_true", help="list workload names and exit")
     args = parser.parse_args()
-    workloads = (
-        _add16_workload(),
-        _mlp_workload(),
-        _row_reduce_workload(),
-        _softmax_workload(),
-        _softmax32_workload(),
-        _exp_workload(),
-        _recip_workload(),
-    )
+    workloads = all_workloads()
+    if args.list:
+        print("\n".join(workload.name for workload in workloads))
+        return 0
+    if args.only:
+        selected = set(args.only)
+        unknown = selected - {workload.name for workload in workloads}
+        if unknown:
+            parser.error("unknown workload(s): " + ", ".join(sorted(unknown)))
+        workloads = tuple(workload for workload in workloads if workload.name in selected)
     reports = []
     for workload in workloads:
         tuner = AtlasAutotuner(workload.candidates, atlas_bin=args.atlas_bin, triton_atlas_opt=args.triton_atlas_opt)

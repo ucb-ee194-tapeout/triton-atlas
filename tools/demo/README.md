@@ -59,3 +59,17 @@ requires the matching `npu_model` checkout and Python environment in
 different computation, define `Candidate` entries and their host-memory
 initializer and optional structural validator with `AtlasAutotuner`; see
 `tools/demo/atlas_autotune_demo.py` and `python/triton_atlas_backend/autotune.py`.
+
+The broader matrix covers the small families that show up in
+vision-language-action policies: residual elementwise paths, FP8 MLP/action
+heads, QKᵀ score formation, row-wise softmax/reduction, layer-normalization
+centering, and patch projection. Focus one family while bringing up compiler
+support with `--only`, or list the catalog without running the model:
+
+```bash
+python tools/demo/atlas_autotune_matrix.py --list
+python tools/demo/atlas_autotune_matrix.py --only attention_qk32 --only residual32
+```
+
+All candidates are ranked by model cycles and structural guard checks only;
+the matrix does not compare numerical outputs.
