@@ -398,8 +398,8 @@ class AtlasBackend(BaseBackend):
         pm.enable_debug()
         # The id keeps this compile's rejections apart from those of compiles running on other threads.
         compile_id = uuid.uuid4().hex
-        passes.plugin.add_atlas_virtual_pipeline(pm, [compile_id])
-        try:
+        try:  # covers the pipeline call too: it registers the id that the finally forgets
+            passes.plugin.add_atlas_virtual_pipeline(pm, [compile_id])
             pm.run(mod, "make_atlas_virtual")
         except RuntimeError as err:
             refusals = _take_refusals(compile_id)
