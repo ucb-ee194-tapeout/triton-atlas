@@ -281,6 +281,14 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
        ttatlas::numerics::kInputRanges) {
     if (range.rule != *id)
       continue;
+    // An Input naming an operand the op lacks is a spec bug: report it
+    // instead of reading past the operand list.
+    if (range.operand >= op->getNumOperands()) {
+      emit(Twine("spec error: an Input names operand ") + Twine(range.operand) +
+               ", which this op does not have",
+           rule);
+      return failure();
+    }
     arith::ConstantOp constant = constantBehind(op->getOperand(range.operand));
     if (constant && anyFloat(constant.getValue(), [&](const APFloat &x) {
           return !inRange(range, x);

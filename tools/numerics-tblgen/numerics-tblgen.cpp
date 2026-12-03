@@ -333,6 +333,14 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
       if (none_of(spec.rules,
                   [&](const Record *o) { return spec.ids.at(o) == see; }))
         err(r, "rule " + id + ": See names '" + see + "', which is no rule");
+    // The spec does not know an op's operand count, so pass 1 checks the
+    // upper bound; here an operand index must be non-negative and unique.
+    std::set<int64_t> operands;
+    for (const Record *in : r->getValueAsListOfDefs("Inputs"))
+      if (int64_t op = in->getValueAsInt("Operand");
+          op < 0 || !operands.insert(op).second)
+        err(r, "rule " + id + ": Input operand " + Twine(op) +
+                   " is negative or listed twice");
   }
   // A replaced id is retired: no live rule may use it again.
   for (const Record *r : spec.rules)
