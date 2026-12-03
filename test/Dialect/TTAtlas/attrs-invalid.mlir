@@ -57,7 +57,7 @@ module attributes {ttatlas.precision_policy = "fp32"} {}
 
 // -----
 
-// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 3}}
+// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 4}}
 func.func @k() attributes {ttatlas.kernel = "{\22version\22: 1}"} {
   return
 }

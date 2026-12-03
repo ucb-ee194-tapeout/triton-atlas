@@ -71,7 +71,7 @@ inline constexpr llvm::StringLiteral kNumericsRules =
     "ttatlas.numerics_rules"; // [{id, site, count, loc}] sorted by id,
                               // site; on the module
 inline constexpr llvm::StringLiteral kKernel =
-    "ttatlas.kernel"; // JSON string (schema v3), on the function (pass 7)
+    "ttatlas.kernel"; // JSON string (schema v4), on the function (pass 7)
 // Precision policies the passes know. Names are versioned, so changing what a
 // policy does means a new name.
 inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};
@@ -112,10 +112,17 @@ numerics::Options moduleOptions(ModuleOp module);
 // keeps one {id, site, count, loc} record per rule and site (count: how many
 // ops; loc: the first one), sorted, so the manifest doesn't depend on the order
 // ops were visited. The manifest lists the value rules the kernel's lowering
-// used (pass 1 for each op, pass 7 for the matmul unit). Refines and modifies
-// rules (bias, seed, NaN) are not recorded yet.
+// used (pass 1 for each op, pass 7 for the matmul unit), and the refines and
+// modifies rules that apply to it (seed, bias, fusion, NaN, rounded once).
 void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
                 Location loc);
+
+// Why `rule` cannot be followed under the module's profile, or "" when it can:
+// its status is refused, or it is planned and the profile is torch (torch is
+// exact or refused, so an op whose rule has no lowering yet is refused by name;
+// isa compiles it, and the manifest and the Python warning report the rule as
+// planned). Pass 1 and pass 7 both ask this before they record a rule.
+std::string ruleRefusal(ModuleOp module, numerics::Rule rule);
 
 } // namespace mlir::ttatlas
 

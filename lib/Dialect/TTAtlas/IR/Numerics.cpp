@@ -1,4 +1,4 @@
-// moduleOptions and recordRule (declared in
+// moduleOptions, recordRule and ruleRefusal (declared in
 // triton-atlas/Dialect/TTAtlas/IR/Dialect.h).
 #include "triton-atlas/Target/Numerics/Numerics.h"
 
@@ -54,6 +54,19 @@ void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
     records.insert(at, record(1, locationKey(loc)));
   }
   module->setAttr(kNumericsRules, b.getArrayAttr(records));
+}
+
+std::string ruleRefusal(ModuleOp module, numerics::Rule rule) {
+  const numerics::RuleInfo &info = numerics::ruleInfo(rule);
+  if (info.status == "refused")
+    return (Twine("refused by numerics rule ") + info.id).str();
+  if (info.status == "planned" &&
+      numericsOption(module, "numerics_profile") == "torch")
+    return (Twine("numerics rule ") + info.id +
+            " is planned: numerics_profile = torch refuses an op whose rule "
+            "has no lowering yet")
+        .str();
+  return "";
 }
 
 } // namespace mlir::ttatlas

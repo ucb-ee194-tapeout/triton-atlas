@@ -3,7 +3,7 @@
 // A 64x64 matmul as 2x2 output tiles over a K of two tiles, the form pass 4 leaves: the accumulator grid comes from a
 // pack of an empty tensor, each tile is filled with zero, and every output tile is a chain of two matmuls through
 // the accumulator. Slices and inserts only move tiles around. Each chain is one contiguous group (weight load, reset,
-// weight load, accumulate, readout) on MXU0, emitted where the chain ends, with its inputs read just before it. A
+// weight load, accumulate, readout) on MXU1, emitted where the chain ends, with its inputs read just before it. A
 // slot read by two chains (input 0, input 4, ...) is read once.
 
 // CHECK-LABEL: func.func @matmul_64() -> !atlas.virtual_state

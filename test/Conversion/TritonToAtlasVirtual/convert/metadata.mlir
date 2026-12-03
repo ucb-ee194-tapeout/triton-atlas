@@ -1,8 +1,8 @@
 // RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s
 
-// ttatlas.kernel (schema v3) is built from the slots alone: every field of a memory slot, a constant slot's raw pattern,
+// ttatlas.kernel (schema v4) is built from the slots alone: every field of a memory slot, a constant slot's raw pattern,
 // and the DRAM bases (the module's ttatlas.dram_base, then the output window right after the inputs). No slot or other
-// ttatlas attribute is left on an op atlas-mlir parses. The numerics block copies the rules recorded on the module.
+// ttatlas attribute is left on an op atlas-mlir parses. The numerics block copies the rules recorded on the module and adds what the spec says about each: status, authority, flags and bound.
 
 // CHECK-LABEL: func.func @metadata()
 // CHECK-SAME: atlas.input_dram_base = 2432696320 : i64
@@ -14,9 +14,9 @@
 // CHECK-SAME: \22transposed\22:true
 // CHECK-SAME: \22name\22:\22metadata\22
 // CHECK-SAME: \22numerics\22:{\22options\22:{\22dot_bf16_operands\22:{\22explicit\22:false,\22value\22:\22refuse\22}
-// CHECK-SAME: \22rules\22:[{\22count\22:2,\22id\22:\22hw/arith.addf:bf16.result\22,\22site\22:\22arith.addf:bf16\22},{\22count\22:1,\22id\22:\22hw/arith.mulf:bf16.result\22,\22site\22:\22arith.mulf:bf16\22}]}
+// CHECK-SAME: \22rules\22:[{\22authority\22:\22hw\22,\22bound\22:\22the FP32 result is truncated{{.*}}\22,\22count\22:2,\22flags\22:{\22approx\22:false,\22assumes_domain\22:false,\22differs_atlas_mlir\22:false,\22differs_torch\22:true},\22id\22:\22hw/arith.addf:bf16.result\22,\22loc\22:\22k.py:3:8\22,\22site\22:\22arith.addf:bf16\22,\22status\22:\22implemented\22},{\22authority\22:\22hw\22,\22bound\22:\22NaN results are the canonical{{.*}}\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:false,\22differs_atlas_mlir\22:false,\22differs_torch\22:true},\22id\22:\22hw/arith.mulf:bf16.result\22,\22loc\22:\22k.py:9:8\22,\22site\22:\22arith.mulf:bf16\22,\22status\22:\22implemented\22}],\22type_changes\22:[]}
 // CHECK-SAME: \22outputs\22:[{\22arg\22:1
-// CHECK-SAME: \22version\22:3
+// CHECK-SAME: \22version\22:4
 // CHECK-NOT: ttatlas.slot
 #constant = #ttatlas.slot<index = 0, kind = constant, role = constant_bf16, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], pattern = dense<32767> : tensor<32x32xi16>, vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>
 #memory = #ttatlas.slot<index = 1, kind = memory, arg = 0, role = constant_bf16, offset = 96, row_stride = 64, col_stride = 2, block = [0, 0, 32, 16], valid = [0, 0, 32, 16], other = -inf : bf16, vector_layout = none, transposed = true, host_dtype = bf16, tile_dtype = bf16>

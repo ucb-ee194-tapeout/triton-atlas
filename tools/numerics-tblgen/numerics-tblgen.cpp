@@ -148,6 +148,22 @@ struct Spec {
 std::string subjectKey(const Record *rule) {
   return rule->getValueAsDef("Subject")->getValueAsString("Key").str();
 }
+// An Input's range as prose, for the generated rules page and pass 1's message.
+std::string inputText(const Record *in) {
+  StringRef kind = in->getValueAsString("Kind");
+  int64_t lo = in->getValueAsInt("Lo"), hi = in->getValueAsInt("Hi");
+  if (kind == "pos_pow2")
+    return formatv("a positive normal value in [2^{0}, 2^{1}]", lo, hi);
+  if (kind == "mag_pow2")
+    return formatv("a signed zero or a normal value with magnitude in "
+                   "[2^{0}, 2^{1}]",
+                   lo, hi);
+  if (kind == "max_abs")
+    return formatv("a signed zero or a normal value with magnitude at most {0}",
+                   hi);
+  return formatv("an integer in [{0}, {1}]", lo, hi);
+}
+
 std::string slotOf(const Record *rule) {
   return rule->getValueAsString("Role") == "defines"
              ? "value"
@@ -317,7 +333,21 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
       if (none_of(spec.rules,
                   [&](const Record *o) { return spec.ids.at(o) == see; }))
         err(r, "rule " + id + ": See names '" + see + "', which is no rule");
+    // The spec does not know an op's operand count, so pass 1 checks the
+    // upper bound; here an operand index must be non-negative and unique.
+    std::set<int64_t> operands;
+    for (const Record *in : r->getValueAsListOfDefs("Inputs"))
+      if (int64_t op = in->getValueAsInt("Operand");
+          op < 0 || !operands.insert(op).second)
+        err(r, "rule " + id + ": Input operand " + Twine(op) +
+                   " is negative or listed twice");
   }
+  // A replaced id is retired: no live rule may use it again.
+  for (const Record *r : spec.rules)
+    for (StringRef old : r->getValueAsListOfStrings("Replaces"))
+      if (auto it = byId.find(old.str()); it != byId.end())
+        err(r, "rule " + spec.ids.at(r) + ": Replaces names '" + old +
+                   "', which is a live rule (" + it->second->getName() + ")");
   // Coverage.
   for (const Point &p : points)
     for (const Case &c : p.cases) {
@@ -477,16 +507,61 @@ void emitCpp(raw_ostream &os, const Spec &spec,
     os << "    \"" << n->getValueAsString("Op") << "\",\n";
   os << "};\n\n";
 
+  // What the manifest says about a rule: its status and authority, the texts
+  // behind its flags (differsFromTorch is also the bound), and the type change
+  // it makes.
   os << "struct RuleInfo { llvm::StringRef id, subject, authority, status; "
-        "Slot slot; };\n"
+        "Slot slot; llvm::StringRef differsFromTorch, differsFromAtlasMlir, "
+        "retype; bool assumesDomain; };\n"
         "inline constexpr RuleInfo kRules[] = {\n";
+  auto quoted = [](StringRef text) {
+    std::string out;
+    raw_string_ostream os(out);
+    os << '"';
+    os.write_escaped(text);
+    os << '"';
+    return out;
+  };
   for (const Record *r : spec.rules)
-    os << formatv("    {{\"{0}\", \"{1}\", \"{2}\", \"{3}\", Slot::{4}},\n",
-                  spec.ids.at(r), subjectKey(r),
-                  name(r->getValueAsDef("Authority")),
-                  r->getValueAsString("Status"), slotOf(r));
-  os << "};\ninline const RuleInfo &ruleInfo(Rule r) { return "
-        "kRules[static_cast<size_t>(r)]; }\n\n";
+    os << formatv(
+        "    {{\"{0}\", \"{1}\", \"{2}\", \"{3}\", Slot::{4}, {5}, {6}, "
+        "{7}, {8}},\n",
+        spec.ids.at(r), subjectKey(r), name(r->getValueAsDef("Authority")),
+        r->getValueAsString("Status"), slotOf(r),
+        quoted(r->getValueAsString("DiffersFromTorch")),
+        quoted(r->getValueAsString("DiffersFromAtlasMlir")),
+        quoted(r->getValueAsString("Retype")),
+        r->getValueAsBit("AssumesDomain") ? "true" : "false");
+  os << "};\n";
+
+  // The numeric bounds of the rules' domains, which pass 1 checks constants
+  // against (Input in Numerics.td).
+  os << "enum class InputKind : uint8_t { pos_pow2, mag_pow2, max_abs, "
+        "integer };\n"
+        "struct InputRange { Rule rule; unsigned operand; InputKind kind; int "
+        "lo, hi; llvm::StringRef message; };\n"
+        "inline constexpr InputRange kInputRanges[] = {\n";
+  for (const Record *r : spec.rules)
+    for (const Record *in : r->getValueAsListOfDefs("Inputs"))
+      os << formatv("    {{Rule::{0}, {1}, InputKind::{2}, {3}, {4}, "
+                    "\"a {5}constant other than {6}\"},\n",
+                    r->getName(), in->getValueAsInt("Operand"),
+                    in->getValueAsString("Kind"), in->getValueAsInt("Lo"),
+                    in->getValueAsInt("Hi"),
+                    in->getValueAsString("Name").empty()
+                        ? ""
+                        : in->getValueAsString("Name").str() + " ",
+                    inputText(in));
+  os << "};\n";
+  os << "inline const RuleInfo &ruleInfo(Rule r) { return "
+        "kRules[static_cast<size_t>(r)]; }\n"
+        "// The rule with this id (a module records ids only), as findSite "
+        "does "
+        "for sites.\n"
+        "inline std::optional<Rule> findRule(llvm::StringRef id) {\n"
+        "  for (size_t i = 0; i < std::size(kRules); ++i)\n"
+        "    if (kRules[i].id == id)\n      return static_cast<Rule>(i);\n  "
+        "return std::nullopt;\n}\n\n";
 
   os << "// What choosing a rule implies for the options: its Sets (a per-op "
         "choice).\n"
@@ -708,6 +783,10 @@ std::string specJson(const Spec &spec) {
         {"lowering", r->getValueAsString("Lowering")},
         {"domain", r->getValueAsString("Domain")},
         {"differs_from_torch", r->getValueAsString("DiffersFromTorch")},
+        {"differs_from_atlas_mlir",
+         r->getValueAsString("DiffersFromAtlasMlir")},
+        {"assumes_domain", r->getValueAsBit("AssumesDomain")},
+        {"retype", r->getValueAsString("Retype")},
         {"note", r->getValueAsString("Note")},
         {"see", std::move(see)},
         {"because", std::move(because)}});
@@ -897,7 +976,7 @@ std::string rulesTable(const Spec &spec) {
                      }),
                  ", ")
          << ".\n\n";
-    os << "| Rule | Profiles | Status |\n|---|---|---|\n";
+    os << "| Rule | Profiles | Status | Replaces |\n|---|---|---|---|\n";
     auto profiles = [](const Record *r) {
       return join(map_range(r->getValueAsListOfDefs("Profiles"),
                             [](const Record *p) { return name(p); }),
@@ -905,7 +984,8 @@ std::string rulesTable(const Spec &spec) {
     };
     for (const Record *r : rules)
       os << "| " << link(ruleHeading(spec, r), ruleHeading(spec, r)) << " | "
-         << profiles(r) << " | " << r->getValueAsString("Status") << " |\n";
+         << profiles(r) << " | " << r->getValueAsString("Status") << " | "
+         << cell(join(r->getValueAsListOfStrings("Replaces"), ", ")) << " |\n";
     for (const Record *r : rules) {
       os << "\n#### " << ruleHeading(spec, r)
          << "\n\n| Field | Value |\n|---|---|\n";
@@ -918,7 +998,24 @@ std::string rulesTable(const Spec &spec) {
       row("Meaning", r->getValueAsString("Meaning"));
       row("Lowering", r->getValueAsString("Lowering"));
       row("Domain", r->getValueAsString("Domain"));
+      std::string inputs;
+      for (const Record *in : r->getValueAsListOfDefs("Inputs"))
+        inputs += (inputs.empty() ? "" : "; ") +
+                  formatv("operand {0}{1}: {2}", in->getValueAsInt("Operand"),
+                          in->getValueAsString("Name").empty()
+                              ? ""
+                              : " (" + in->getValueAsString("Name").str() + ")",
+                          inputText(in))
+                      .str();
+      row("Inputs", inputs);
+      row("Replaces", join(r->getValueAsListOfStrings("Replaces"), ", "));
       row("Differs from torch", r->getValueAsString("DiffersFromTorch"));
+      row("Differs from atlas-mlir",
+          r->getValueAsString("DiffersFromAtlasMlir"));
+      if (r->getValueAsBit("AssumesDomain"))
+        row("Assumes domain", "yes: the Domain limits inputs that the "
+                              "compiler cannot check at run time");
+      row("Retype", r->getValueAsString("Retype"));
       row("Note", r->getValueAsString("Note"));
       std::vector<std::string> because;
       for (const Record *s : r->getValueAsListOfDefs("Because"))

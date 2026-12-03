@@ -4,7 +4,8 @@ def Normalize : Pass<"ttatlas-normalize", "mlir::ModuleOp"> {
   let summary = "Put TTIR into the forms later passes expect";
   let description = [{
     Out: every tt.dot accumulator is zero or the previous dot of the same K chain; a bias moves to a separate add
-    (undoing Triton's combine); unrolled K-loop dots carry ttatlas.k_chain; no scf.for with a constant trip count.
+    (undoing Triton's combine); unrolled K-loop dots carry ttatlas.k_chain; no scf.for with a constant trip count; no tt.clampf (a max then a min)
+    and no arith.negf (a multiply by -1).
   }];
 
   // Experimental, off by default: atlas-mlir lists VMATPUSH.ABF16 (virtual_mxu_load_acc_bf16) as Untested

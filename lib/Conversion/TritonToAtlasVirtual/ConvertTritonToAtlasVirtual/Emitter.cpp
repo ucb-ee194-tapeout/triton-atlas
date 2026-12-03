@@ -29,13 +29,11 @@ using ttatlas::SlotAttr;
 using ttatlas::VectorLayout;
 
 constexpr unsigned kNone = ~0u;
-// atlas-hw: the BF16 bits of -200 (the exp clamp's floor), of 1.0 (a divide
-// whose numerator needs no multiply), and the identities of a row sum (+0 or
-// -0), max (-inf) and min (+inf).
+// atlas-hw: the BF16 bits of -200 (the exp clamp's floor), of 1.0 (the
+// numerator of linalg.reciprocal's 1 / x), and the identities of a row sum (+0
+// or -0), max (-inf) and min (+inf).
 constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
                    kNegZero = 0x8000, kNegInf = 0xFF80, kPosInf = 0x7F80;
-// Pass 7 uses MXU0 for now; recordMatmulRule records the tt.dot rule for it.
-constexpr int32_t kMxuUnit = 0;
 // A lower bound of the words a virtual op lowers to, measured on atlas-mlir's
 // lowering of small kernels: a BF16 input 16, an FP8 input 11 (half the bytes),
 // an output 15, every other op at least one. Checked on four of the lit tests'
@@ -303,16 +301,19 @@ struct Emitter {
     return addCell(result);
   }
 
-  // x / y is x * recip(y); a numerator of 1 needs no multiply.
+  // x / y is x * recip(y), as in atlas-mlir's divide (pointwise_math.py:
+  // 139-154 at integration/refactor@65c8d22c). The multiply is always emitted,
+  // also for a numerator of 1, because atlas-mlir always multiplies and this
+  // pass follows its sequence per op. The multiply has no flush (atlas-hw:
+  // penguin-perfmodel@bb2d5cd rtl-math/src/lib.rs:41-43).
   FailureOr<unsigned> divide(Operation *op, unsigned a, unsigned b) {
-    bool unit = cells[a].kind == Cell::Splat && cells[a].bits == kOne;
     // Read the numerator first, so inputs are read in the order the source
     // names them.
-    if (!unit && failed(bf16Value(op, a)))
+    if (failed(bf16Value(op, a)))
       return failure();
     FailureOr<unsigned> reciprocal = unary(op, "recip", b);
-    if (failed(reciprocal) || unit)
-      return reciprocal;
+    if (failed(reciprocal))
+      return failure();
     return binary(op, "mul", a, *reciprocal);
   }
 
@@ -337,29 +338,47 @@ struct Emitter {
     return unary(op, kind, a);
   }
 
-  // Records the tt.dot rule for the unit pass 7 runs the K chain on (kMxuUnit),
-  // which can differ from the matmul_unit option until MXU1 is lowered. Refuses
-  // when the profile forbids that unit or the rule's status is refused.
+  // rsqrt(x) is recip(sqrt(x)): the VPU has no reciprocal square root
+  // (atlas-hw: the VPU ops are VADD..VSQRT, tapeout-chipyard
+  // generators/sp26-atlas-acc@2ae0bef src/main/scala/atlas/scalar/
+  // Instructions.scala:115-149; VRECIP_BF16 and VSQRT exist, no rsqrt). Same
+  // order as atlas-mlir's rsqrt (python/atlas_mlir_native/pointwise_math.py:
+  // 155-170 at integration/refactor@65c8d22c).
+  FailureOr<unsigned> reciprocalRoot(Operation *op, unsigned a) {
+    FailureOr<unsigned> root = unary(op, "sqrt", a);
+    if (failed(root))
+      return failure();
+    return unary(op, "recip", *root);
+  }
+
+  // The MXU that runs the K chains: the module's matmul_unit option (mxu1 by
+  // default in both profiles; mxu0 only as an explicit isa option).
+  int32_t mxuUnit(Operation *op) {
+    auto module = op->getParentOfType<ModuleOp>();
+    return ttatlas::numericsOption(module, "matmul_unit") == "mxu0" ? 0 : 1;
+  }
+
+  // Records the tt.dot rule for the module's options. Pass 1 skips tt.dot:f8,
+  // whose rules vary with matmul_unit in the isa profile, so only this
+  // records it. Refuses when the profile forbids the unit or the rule is
+  // refused (or planned, under torch).
   LogicalResult recordMatmulRule(Operation *op) {
     namespace num = ttatlas::numerics;
     auto module = op->getParentOfType<ModuleOp>();
-    num::Options options = ttatlas::moduleOptions(module);
-    num::setOption(options, "matmul_unit", kMxuUnit == 0 ? "mxu0" : "mxu1");
     std::optional<num::Site> site = num::findSite("tt.dot:f8");
     if (!site)
       return reject(op, "the numerics spec has no tt.dot:f8 site");
-    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
+    num::Selection chosen = num::selectRule(*site, num::Slot::value,
+                                            ttatlas::moduleOptions(module));
     if (chosen.kind != num::Selection::Selected)
       return reject(op,
-                    Twine("pass 7 runs matmuls on ") +
-                        (kMxuUnit == 0 ? "MXU0" : "MXU1") +
-                        ", which numerics_profile = " +
-                        ttatlas::numericsOption(module, "numerics_profile") +
-                        " does not allow");
-    if (num::ruleInfo(*chosen.rule).status == "refused")
-      return reject(
-          op, "refused by numerics rule " + num::ruleInfo(*chosen.rule).id,
-          num::ruleInfo(*chosen.rule).id);
+                    Twine("matmul_unit = ") +
+                        ttatlas::numericsOption(module, "matmul_unit") +
+                        " is not allowed by numerics_profile = " +
+                        ttatlas::numericsOption(module, "numerics_profile"));
+    if (std::string why = ttatlas::ruleRefusal(module, *chosen.rule);
+        !why.empty())
+      return reject(op, why, num::ruleInfo(*chosen.rule).id);
     ttatlas::recordRule(module, *chosen.rule, num::siteInfo(*site).key,
                         op->getLoc());
     return success();
@@ -719,7 +738,19 @@ struct Emitter {
     if (seed.kind == Cell::Splat &&
         (seed.bits == identity ||
          (kind == "row_sum" && seed.bits == kNegZero))) {
-      // An identity start is dropped: the virtual reduction takes none.
+      // The virtual reduction takes no start, so an identity start is dropped
+      // for a max and a min. A sum starts from a +0 seed tile, as atlas-mlir's
+      // reduce_sum does (atlas-mlir@65c8d22c reduction.py:201-211): the first
+      // tile's sum is added to +0, so an all -0 row gives +0. Rule
+      // triton-atlas/tt.reduce:addf:bf16.result.
+      if (kind == "row_sum") {
+        FailureOr<unsigned> seeded =
+            binary(op, "add", reduced, addCell(splat(kZero)));
+        if (failed(seeded))
+          return failure();
+        cells[*seeded].reduction = kind;
+        reduced = *seeded;
+      }
     } else if (seed.kind == Cell::Ready && seed.reduction == kind) {
       // A row spanning several tiles: the partial result passes through the
       // init.
@@ -751,6 +782,9 @@ struct Emitter {
     Recip,
     Exp,
     Exp2,
+    Sqrt,
+    Rsqrt,
+    Tanh,
     Cast,
     Unknown
   };
@@ -771,6 +805,12 @@ struct Emitter {
       return Fn::Exp;
     if (isa<math::Exp2Op>(op))
       return Fn::Exp2;
+    if (isa<math::SqrtOp>(op))
+      return Fn::Sqrt;
+    if (isa<math::RsqrtOp>(op))
+      return Fn::Rsqrt;
+    if (isa<math::TanhOp>(op))
+      return Fn::Tanh;
     if (isa<arith::ExtFOp, arith::TruncFOp>(op))
       return Fn::Cast;
     return Fn::Unknown;
@@ -804,11 +844,22 @@ struct Emitter {
       out = divide(op, in[0], in[1]);
       break;
     case Fn::Recip:
-      out = unary(op, "recip", in[0]);
+      // linalg.reciprocal is 1 / x (what linalg specializes a divide with a
+      // numerator of 1 to), so it takes the divide's lowering.
+      out = divide(op, addCell(splat(kOne)), in[0]);
       break;
     case Fn::Exp:
     case Fn::Exp2:
       out = exponential(op, fn == Fn::Exp ? "exp" : "exp2", in[0]);
+      break;
+    case Fn::Sqrt:
+      out = unary(op, "sqrt", in[0]);
+      break;
+    case Fn::Rsqrt:
+      out = reciprocalRoot(op, in[0]);
+      break;
+    case Fn::Tanh:
+      out = unary(op, "tanh", in[0]);
       break;
     default:
       return reject(op, "no Atlas VPU operation for this");
@@ -1044,6 +1095,9 @@ struct Emitter {
       accumulator = chain.back().getOutputs()[0];
     }
     std::reverse(chain.begin(), chain.end());
+    // The rule first, so a unit the profile forbids stops before any MXU op.
+    if (failed(recordMatmulRule(op)))
+      return failure();
 
     // Materialize every operand first: an input is stateful, and the chain must
     // stay contiguous.
@@ -1078,14 +1132,15 @@ struct Emitter {
       weights.push_back(tileValue);
     }
 
-    Type weightType = atlas::VirtualMXUWeightType::get(context, kMxuUnit),
-         accType = atlas::VirtualMXUAccType::get(context, kMxuUnit);
+    int32_t unit = mxuUnit(chain.front());
+    Type weightType = atlas::VirtualMXUWeightType::get(context, unit),
+         accType = atlas::VirtualMXUAccType::get(context, unit);
     Value acc;
     for (auto [index, step] : llvm::enumerate(chain)) {
       Location loc = step->getLoc();
       Operation *load = make<atlas::VirtualMXULoadWeightOp>(
                             loc, {stateType, weightType},
-                            {state, weights[index]}, {named("unit", kMxuUnit)})
+                            {state, weights[index]}, {named("unit", unit)})
                             .getOperation();
       state = load->getResult(0);
       Operation *mxu =
@@ -1100,8 +1155,6 @@ struct Emitter {
       state = mxu->getResult(0);
       acc = mxu->getResult(1);
     }
-    if (failed(recordMatmulRule(op)))
-      return failure();
     Operation *readout = make<atlas::VirtualMXUReadoutBF16Op>(
                              op->getLoc(), {stateType, bf16Type}, {state, acc})
                              .getOperation();
@@ -1181,6 +1234,15 @@ struct Emitter {
                          op->getResult(0));
     if (isa<linalg::ExpOp>(op))
       return elementwise(op, Fn::Exp, cast<linalg::ExpOp>(op).getInputs(),
+                         op->getResult(0));
+    if (isa<linalg::SqrtOp>(op))
+      return elementwise(op, Fn::Sqrt, cast<linalg::SqrtOp>(op).getInputs(),
+                         op->getResult(0));
+    if (isa<linalg::RsqrtOp>(op))
+      return elementwise(op, Fn::Rsqrt, cast<linalg::RsqrtOp>(op).getInputs(),
+                         op->getResult(0));
+    if (isa<linalg::TanhOp>(op))
+      return elementwise(op, Fn::Tanh, cast<linalg::TanhOp>(op).getInputs(),
                          op->getResult(0));
     return reject(op, "pass 7 has no Atlas lowering for this operation");
   }

@@ -26,3 +26,9 @@ config.substitutions.append(("%PYTHON", sys.executable))
 _atlas_bin = os.environ.get("ATLAS_OOT_BIN_DIR", os.path.join(_repo, "build", "atlas", "bin"))
 if all(os.path.exists(os.path.join(_atlas_bin, tool)) for tool in ("atlas-opt", "atlas-emit")):
     config.available_features.add("atlas-tools")
+# penguin-perfmodel: PENGUIN_PERFMODEL names the target/release/npu-model-rs of a penguin-perfmodel clone, for the tests
+# that read its rtl-math tables and golden data. lit passes no environment variables on, so it is passed here.
+_perfmodel = os.environ.get("PENGUIN_PERFMODEL", "")
+if os.path.isfile(_perfmodel):
+    config.available_features.add("penguin-perfmodel")
+    config.environment["PENGUIN_PERFMODEL"] = _perfmodel

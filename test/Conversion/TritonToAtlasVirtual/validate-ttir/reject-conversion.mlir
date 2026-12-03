@@ -18,3 +18,26 @@ tt.func @fp_to_fp_rtz(%x: tensor<32x32xf32>) {
   %r = tt.fp_to_fp %x, rounding = rtz : tensor<32x32xf32> -> tensor<32x32xbf16>
   tt.return
 }
+
+// -----
+
+// numerics_profile = torch accepts an f32 to BF16 cast only on a tl.dot result (the MXU's BF16 readout, so the cast
+// changes nothing) or on one f32 add, sub, mul or div of BF16 values (reject-f32-source.mlir). Any other f32 value is
+// refused: the cast would round it, which the VPU can't do for f32 values.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @truncf_of_input(%x: tensor<32x32xf32>) {
+    // expected-error @below {{atlas: unsupported arith.truncf: numerics rule torch/arith.truncf:f32->bf16.result: rounds an f32 value that is not a tl.dot result}}
+    %r = arith.truncf %x : tensor<32x32xf32> to tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @fp_to_fp_of_input(%x: tensor<32x32xf32>) {
+    // expected-error @below {{atlas: unsupported tt.fp_to_fp: numerics rule torch/tt.fp_to_fp:f32->bf16.result: rounds an f32 value that is not a tl.dot result}}
+    %r = tt.fp_to_fp %x, rounding = rtne : tensor<32x32xf32> -> tensor<32x32xbf16>
+    tt.return
+  }
+}

@@ -55,3 +55,9 @@
 # RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_npu]; }' >> %t/c6.td
 # RUN: not numerics-tblgen %t/c6.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK6
 # CHECK6: error: hardware source hw/npu cites https://github.com/ucb-ee194-tapeout/npu_model: hardware facts come from the taped-out RTL or penguin-perfmodel (rtl-numerics), never npu_model
+#
+# A retired id: a live rule's id is also listed in a Replaces.
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/replaces.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Replaces = ["hw/arith.addf:bf16.result"]; let Because = [S_hw_vadd_bf16_result]; }' >> %t/replaces.td
+# RUN: not numerics-tblgen %t/replaces.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=REPLACES
+# REPLACES: error: rule hw/arith.addf:bf16.test: Replaces names 'hw/arith.addf:bf16.result', which is a live rule
