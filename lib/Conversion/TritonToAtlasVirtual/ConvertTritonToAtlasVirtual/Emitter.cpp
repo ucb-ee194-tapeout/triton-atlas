@@ -592,6 +592,18 @@ struct Emitter {
   LogicalResult extractSlice(tensor::ExtractSliceOp op) {
     auto found = tiles.find(op.getSource());
     if (found == tiles.end()) {
+      // A slice can be the view consumed by a linalg.pack before that pack
+      // has introduced Atlas tiles.  Preserve the host-boundary marker just
+      // like the cast path; requiring a tile here would reject valid packed
+      // loads in the Triton plugin runtime.
+      if (hostIn.contains(op.getSource())) {
+        hostIn.insert(op.getResult());
+        return success();
+      }
+      if (hostOut.contains(op.getSource())) {
+        hostOut.insert(op.getResult());
+        return success();
+      }
       if (op.getSource().getDefiningOp<tensor::EmptyOp>())
         return success();
       if (std::getenv("TTATLAS_TRACE_OPS")) {
@@ -641,7 +653,6 @@ struct Emitter {
       for (int64_t value : op.getStaticStrides())
         llvm::errs() << value << ",";
       llvm::errs() << "\n";
-      op->dump();
     }
     FailureOr<SmallVector<unsigned>> flat =
         region(op, source, op.getStaticOffsets(), op.getStaticSizes(),
