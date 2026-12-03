@@ -55,7 +55,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // A row sum records the tt.reduce site only, not the arith.addf inside its combiner.
 // CHECK-LABEL: module attributes
-// CHECK-SAME: ttatlas.numerics_rules = [{count = 1 : i64, id = "hw/tt.reduce:addf:bf16.result", loc = "{{.*}}", site = "tt.reduce:addf:bf16"}]
+// CHECK-SAME: ttatlas.numerics_rules = [{count = 1 : i64, id = "triton-atlas/tt.reduce:addf:bf16.result", loc = "{{.*}}", site = "tt.reduce:addf:bf16"}]
 module {
   tt.func @row_sum(%a: tensor<32x32xbf16>) {
     %r = "tt.reduce"(%a) <{axis = 1 : i32}> ({

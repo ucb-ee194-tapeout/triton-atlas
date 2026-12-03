@@ -181,6 +181,7 @@ class Rule {
   string DiffersFromTorch = "";
   string Note = "";
   list<string> See = [];           // ids of related rules
+  list<string> Replaces = [];      // ids of the old rules this one replaced (none may be a live rule)
   list<Source> Because;            // the sources (NumericsSources.td) that decide this rule
   assert !not(!empty(Profiles)), "a rule needs at least one profile";
   assert !not(!empty(Meaning)), "a rule needs a Meaning";
@@ -668,7 +669,7 @@ def R_triton_atlas_tt_clampf_bf16_support : Rule {  // triton-atlas/tt.clampf:bf
   let Status = "refused";
   let Meaning = [{clamp computes as torch does.}];
   let Domain = [{none; refused with a named error.}];
-  let Note = [{atlas-mlir refuses the BF16 sign clamp at -0 and NaN. Under isa, clamp as max then min is hw/tt.clampf:bf16.result.}];
+  let Note = [{atlas-mlir refuses the BF16 sign clamp at -0 and NaN. Under isa, clamp as max then min is triton-atlas/tt.clampf:bf16.result.}];
   let See = ["torch/arith.maximumf:bf16.result", "torch/arith.minimumf:bf16.result"];
   let Because = [S_triton_atlas_tt_clampf_bf16_support_by_atlas_mlir, S_triton_atlas_refuse_no_exact_route];
 }
@@ -762,17 +763,18 @@ def R_hw_arith_mulf_bf16_result : Rule {  // hw/arith.mulf:bf16.result
   let Because = [S_hw_vmul_bf16_result];
 }
 
-def R_hw_arith_negf_bf16_result : Rule {  // hw/arith.negf:bf16.result
+def R_triton_atlas_arith_negf_bf16_result : Rule {  // triton-atlas/arith.negf:bf16.result
   let Subject = Site_arith_negf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/arith.negf:bf16.result"];
   let Meaning = [{-x is x * -1, one VPU mul by 0xBF80.}];
   let Lowering = [{one VPU mul by -1.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{a NaN input gives the canonical 0x7FC0 instead of the NaN with its sign bit flipped.}];
   let Note = [{The VPU has no bitwise instruction, so a sign-bit flip is not available.}];
   let See = ["hw/arith.mulf:bf16.result"];
-  let Because = [S_triton_atlas_math_absf_bf16_support_by_hw];
+  let Because = [S_triton_atlas_math_absf_bf16_support_by_hw, S_triton_atlas_authorities_strict];
 }
 
 def R_hw_tt_dot_f8_result_matmul_unit_mxu1 : Rule {  // hw/tt.dot:f8.result@matmul_unit=mxu1
@@ -801,33 +803,35 @@ def R_hw_tt_dot_f8_result_matmul_unit_mxu0 : Rule {  // hw/tt.dot:f8.result@matm
   let Because = [S_hw_vmatmul_mxu1_result, S_hw_vmatmul_mxu1_result_by_atlas_mlir, S_hw_vmatmul_mxu0_result];
 }
 
-def R_hw_tt_dot_f8_seed : Rule {  // hw/tt.dot:f8.seed
+def R_triton_atlas_tt_dot_f8_seed : Rule {  // triton-atlas/tt.dot:f8.seed
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "seed";
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.dot:f8.seed"];
   let Meaning = [{a `tl.dot` accumulator chain over ascending K32 tiles starts from +0, or from the author's accumulator rounded to BF16, and each instruction continues from the previous BF16 partial.}];
   let Lowering = [{reset or BF16 accumulator push, then one MXU instruction per K32 tile.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{a nonzero accumulator joins the chain before its roundings, where torch adds it after an f32 matmul.}];
   let See = ["hw/tt.dot:f8.result@matmul_unit=mxu1", "export/tt.dot:f8.accumulate"];
-  let Because = [S_hw_tt_dot_f8_seed_by_hw];
+  let Because = [S_hw_tt_dot_f8_seed_by_hw, S_triton_atlas_authorities_strict];
 }
 
-def R_hw_tt_dot_f8_bias_fold_bias_into_dot_true : Rule {  // hw/tt.dot:f8.bias@fold_bias_into_dot=true
+def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_true : Rule {  // triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "bias";
   let When = [Setting<fold_bias_into_dot, "true">];
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.dot:f8.bias@fold_bias_into_dot=true"];
   let Meaning = [{the bias of a dot followed by a bias add is pushed as the chain's initial BF16 accumulator.}];
   let Lowering = [{BF16 accumulator push of the bias, then the K chain.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{the bias is added inside the chain, before the per-instruction roundings, instead of once after the matmul.}];
-  let See = ["hw/tt.dot:f8.seed"];
-  let Because = [S_hw_tt_dot_f8_seed_by_hw];
+  let See = ["hw/tt.dot:f8.result@matmul_unit=mxu1", "triton-atlas/tt.dot:f8.seed"];
+  let Because = [S_hw_tt_dot_f8_seed_by_hw, S_triton_atlas_authorities_strict];
 }
 
 def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false : Rule {  // triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false
@@ -838,24 +842,25 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false : Rule {  // triton-a
   let Profiles = [Profile_isa, Profile_torch];
   let Authority = Auth_triton_atlas;
   let Meaning = [{a bias added to a dot result stays a separate add after the K chain, lowered per the active profile's add entry.}];
-  let Lowering = [{the K chain, then hw/arith.addf:bf16.result under isa or export/atlas.qlinear.bias under torch.}];
+  let Lowering = [{the K chain, then hw/arith.addf:bf16.result under isa or torch/arith.addf:bf16.result under torch.}];
   let Domain = [{as that add entry.}];
-  let See = ["hw/arith.addf:bf16.result", "hw/arith.subf:bf16.result", "hw/tt.dot:f8.bias@fold_bias_into_dot=true"];
+  let See = ["hw/arith.addf:bf16.result", "hw/arith.subf:bf16.result", "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"];
   let Because = [S_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false_by_export, S_triton_atlas_bias_add_and_fold_option];
 }
 
-def R_hw_tt_dot_f8_fusion : Rule {  // hw/tt.dot:f8.fusion
+def R_triton_atlas_tt_dot_f8_fusion : Rule {  // triton-atlas/tt.dot:f8.fusion
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "fusion";
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.dot:f8.fusion"];
   let Meaning = [{a sum of two dots that Triton's frontend already merged into one accumulator runs as that one K chain.}];
   let Lowering = [{one K chain over both contractions, in the order Triton emits them.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{one chain rounded per K32 instruction, instead of two rounded results joined by an add (export/tt.dot:f8.fusion).}];
-  let See = ["hw/tt.dot:f8.seed", "export/tt.dot:f8.fusion"];
-  let Because = [S_hw_vmatmul_mxu1_result];
+  let See = ["hw/tt.dot:f8.result@matmul_unit=mxu1", "triton-atlas/tt.dot:f8.seed", "export/tt.dot:f8.fusion"];
+  let Because = [S_hw_vmatmul_mxu1_result, S_triton_atlas_authorities_strict];
 }
 
 def R_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8 : Rule {  // triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8
@@ -925,66 +930,71 @@ def R_triton_atlas_f32_chain : Rule {  // triton-atlas/f32.chain
   let Because = [S_triton_atlas_f32_rounded_once, S_triton_atlas_f32_arithmetic_policy];
 }
 
-def R_hw_tt_reduce_addf_bf16_result : Rule {  // hw/tt.reduce:addf:bf16.result
+def R_triton_atlas_tt_reduce_addf_bf16_result : Rule {  // triton-atlas/tt.reduce:addf:bf16.result
   let Subject = Site_tt_reduce_addf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.reduce:addf:bf16.result"];
   let Meaning = [{a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to right with the VPU add, starting from the first tile's sum.}];
   let Lowering = [{VREDSUM_ROW per tile, then VPU add left to right.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{a pairwise FP32 tree rounded to BF16 per tile and a truncating add across tiles, instead of torch's f32 reduction order rounded once.}];
   let See = ["hw/arith.addf:bf16.result", "hw/arith.subf:bf16.result"];
-  let Because = [S_hw_vredsum_row_bf16_result];
+  let Because = [S_hw_vredsum_row_bf16_result, S_triton_atlas_authorities_strict];
 }
 
-def R_hw_tt_reduce_maximumf_bf16_result : Rule {  // hw/tt.reduce:maximumf:bf16.result
+def R_triton_atlas_tt_reduce_maximumf_bf16_result : Rule {  // triton-atlas/tt.reduce:maximumf:bf16.result
   let Subject = Site_tt_reduce_maximumf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.reduce:maximumf:bf16.result"];
   let Meaning = [{a row max is one VPU row max per tile, then the tile results combined left to right with the element-wise VPU max.}];
   let Lowering = [{VREDMAX_ROW per tile, then VPU max.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{raw-bit total order: -0 is below +0, and NaN is ordered by its bits (a positive NaN is the largest value, a negative NaN the smallest) instead of propagating.}];
   let See = ["hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
-  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw];
+  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw, S_triton_atlas_authorities_strict];
 }
 
-def R_hw_tt_reduce_maxnumf_bf16_result : Rule {  // hw/tt.reduce:maxnumf:bf16.result
+def R_triton_atlas_tt_reduce_maxnumf_bf16_result : Rule {  // triton-atlas/tt.reduce:maxnumf:bf16.result
   let Subject = Site_tt_reduce_maxnumf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.reduce:maxnumf:bf16.result"];
   let Meaning = [{a row max is one VPU row max per tile, then the tile results combined left to right with the element-wise VPU max. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{VREDMAX_ROW per tile, then VPU max.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{raw-bit total order: -0 is below +0, and NaN is ordered by its bits (a positive NaN is the largest value, a negative NaN the smallest) instead of propagating. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins.}];
   let Note = [{Triton's default tl.max over a BF16 row (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits the maximumf combiner. The two differ only when an input is NaN.}];
-  let See = ["hw/tt.reduce:maximumf:bf16.result", "hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
-  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw];
+  let See = ["triton-atlas/tt.reduce:maximumf:bf16.result", "hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
+  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw, S_triton_atlas_authorities_strict];
 }
 
-def R_hw_tt_reduce_minimumf_bf16_result : Rule {  // hw/tt.reduce:minimumf:bf16.result
+def R_triton_atlas_tt_reduce_minimumf_bf16_result : Rule {  // triton-atlas/tt.reduce:minimumf:bf16.result
   let Subject = Site_tt_reduce_minimumf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.reduce:minimumf:bf16.result"];
   let Meaning = [{a row min is one VPU row min per tile, then the tile results combined left to right with the element-wise VPU min.}];
   let Lowering = [{VREDMIN_ROW per tile, then VPU min.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{raw-bit total order: -0 is below +0, and NaN is ordered by its bits (a positive NaN is the largest value, a negative NaN the smallest) instead of propagating.}];
   let See = ["hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
-  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw];
+  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw, S_triton_atlas_authorities_strict];
 }
 
-def R_hw_tt_reduce_minnumf_bf16_result : Rule {  // hw/tt.reduce:minnumf:bf16.result
+def R_triton_atlas_tt_reduce_minnumf_bf16_result : Rule {  // triton-atlas/tt.reduce:minnumf:bf16.result
   let Subject = Site_tt_reduce_minnumf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.reduce:minnumf:bf16.result"];
   let Meaning = [{a row min is one VPU row min per tile, then the tile results combined left to right with the element-wise VPU min. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{VREDMIN_ROW per tile, then VPU min.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{raw-bit total order: -0 is below +0, and NaN is ordered by its bits (a positive NaN is the largest value, a negative NaN the smallest) instead of propagating. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins.}];
   let Note = [{Triton's default tl.min over a BF16 row (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits the maximumf combiner. The two differ only when an input is NaN.}];
-  let See = ["hw/tt.reduce:minimumf:bf16.result", "hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
-  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw];
+  let See = ["triton-atlas/tt.reduce:minimumf:bf16.result", "hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
+  let Because = [S_hw_vmaximum_bf16_compare, S_hw_tt_reduce_maximumf_bf16_result_by_hw, S_triton_atlas_authorities_strict];
 }
 
 def R_hw_arith_maximumf_bf16_result : Rule {  // hw/arith.maximumf:bf16.result
@@ -994,7 +1004,7 @@ def R_hw_arith_maximumf_bf16_result : Rule {  // hw/arith.maximumf:bf16.result
   let Meaning = [{maximum(a, b) is one VPU max on the raw-bit total order; on a tie the right operand is kept.}];
   let Lowering = [{one VPU max.}];
   let Domain = [{every BF16 code.}];
-  let DiffersFromTorch = [{as hw/tt.reduce:maximumf:bf16.result, at signed zero and NaN.}];
+  let DiffersFromTorch = [{as triton-atlas/tt.reduce:maximumf:bf16.result, at signed zero and NaN.}];
   let Because = [S_hw_vmaximum_bf16_compare];
 }
 
@@ -1005,7 +1015,7 @@ def R_hw_arith_maxnumf_bf16_result : Rule {  // hw/arith.maxnumf:bf16.result
   let Meaning = [{maximum(a, b) is one VPU max on the raw-bit total order; on a tie the right operand is kept. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{one VPU max.}];
   let Domain = [{every BF16 code.}];
-  let DiffersFromTorch = [{as hw/tt.reduce:maximumf:bf16.result, at signed zero and NaN. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins.}];
+  let DiffersFromTorch = [{as triton-atlas/tt.reduce:maximumf:bf16.result, at signed zero and NaN. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins.}];
   let Note = [{Triton's default tl.maximum (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits arith.maximumf. The two differ only when an input is NaN.}];
   let See = ["hw/arith.maximumf:bf16.result"];
   let Because = [S_hw_vmaximum_bf16_compare];
@@ -1018,7 +1028,7 @@ def R_hw_arith_minimumf_bf16_result : Rule {  // hw/arith.minimumf:bf16.result
   let Meaning = [{minimum(a, b) is one VPU min on the raw-bit total order; on a tie the right operand is kept.}];
   let Lowering = [{one VPU min.}];
   let Domain = [{every BF16 code.}];
-  let DiffersFromTorch = [{as hw/tt.reduce:minimumf:bf16.result, at signed zero and NaN.}];
+  let DiffersFromTorch = [{as triton-atlas/tt.reduce:minimumf:bf16.result, at signed zero and NaN.}];
   let Because = [S_hw_vmaximum_bf16_compare];
 }
 
@@ -1029,22 +1039,23 @@ def R_hw_arith_minnumf_bf16_result : Rule {  // hw/arith.minnumf:bf16.result
   let Meaning = [{minimum(a, b) is one VPU min on the raw-bit total order; on a tie the right operand is kept. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{one VPU min.}];
   let Domain = [{every BF16 code.}];
-  let DiffersFromTorch = [{as hw/tt.reduce:minimumf:bf16.result, at signed zero and NaN. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins.}];
+  let DiffersFromTorch = [{as triton-atlas/tt.reduce:minimumf:bf16.result, at signed zero and NaN. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins.}];
   let Note = [{Triton's default tl.minimum (propagate_nan=NONE) emits this op, while propagate_nan=ALL emits arith.minimumf. The two differ only when an input is NaN.}];
   let See = ["hw/arith.minimumf:bf16.result"];
   let Because = [S_hw_vmaximum_bf16_compare];
 }
 
-def R_hw_tt_clampf_bf16_result : Rule {  // hw/tt.clampf:bf16.result
+def R_triton_atlas_tt_clampf_bf16_result : Rule {  // triton-atlas/tt.clampf:bf16.result
   let Subject = Site_tt_clampf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.clampf:bf16.result"];
   let Meaning = [{clamp(x, lo, hi) is min(max(x, lo), hi), each per hw/arith.maximumf:bf16.result and hw/arith.minimumf:bf16.result.}];
   let Lowering = [{one VPU max, then one VPU min.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{as hw/arith.maximumf:bf16.result and hw/arith.minimumf:bf16.result at signed zero and NaN; when lo > hi the result is hi.}];
   let See = ["hw/arith.maximumf:bf16.result", "hw/arith.maxnumf:bf16.result", "hw/arith.minimumf:bf16.result", "hw/arith.minnumf:bf16.result"];
-  let Because = [S_hw_vmaximum_bf16_compare];
+  let Because = [S_hw_vmaximum_bf16_compare, S_triton_atlas_authorities_strict];
 }
 
 def R_triton_atlas_arith_select_static_result : Rule {  // triton-atlas/arith.select:static.result
@@ -1099,16 +1110,17 @@ def R_hw_math_exp2_bf16_result : Rule {  // hw/math.exp2:bf16.result
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_math_exp2_bf16_result_by_hw, S_triton_atlas_math_exp2_bf16_support_by_atlas_mlir];
 }
 
-def R_hw_arith_divf_bf16_result : Rule {  // hw/arith.divf:bf16.result
+def R_triton_atlas_arith_divf_bf16_result : Rule {  // triton-atlas/arith.divf:bf16.result
   let Subject = Site_arith_divf_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/arith.divf:bf16.result"];
   let Meaning = [{a / b is a * rcp(b), the VPU reciprocal table followed by one VPU mul.}];
   let Lowering = [{one VPU rcp, then one VPU mul.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{two roundings and the table's error, where torch rounds the quotient once.}];
   let See = ["hw/arith.mulf:bf16.result"];
-  let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_arith_divf_bf16_result_by_hw];
+  let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_arith_divf_bf16_result_by_hw, S_triton_atlas_authorities_strict];
 }
 
 def R_hw_math_sqrt_bf16_result : Rule {  // hw/math.sqrt:bf16.result
@@ -1122,17 +1134,18 @@ def R_hw_math_sqrt_bf16_result : Rule {  // hw/math.sqrt:bf16.result
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_math_sqrt_bf16_result_by_hw];
 }
 
-def R_hw_math_rsqrt_bf16_result : Rule {  // hw/math.rsqrt:bf16.result
+def R_triton_atlas_math_rsqrt_bf16_result : Rule {  // triton-atlas/math.rsqrt:bf16.result
   let Subject = Site_math_rsqrt_bf16;
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/math.rsqrt:bf16.result"];
   let Meaning = [{rsqrt(x) is rcp(sqrt(x)), the VPU sqrt table followed by the reciprocal table.}];
   let Lowering = [{one VPU sqrt, then one VPU rcp.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{two table approximations compound; negative inputs give rcp(sqrt(|x|)) where torch gives NaN.}];
   let Note = [{The VPU has no reciprocal square root instruction.}];
-  let See = ["hw/math.sqrt:bf16.result", "hw/arith.divf:bf16.result"];
-  let Because = [S_hw_math_rsqrt_bf16_result_by_hw];
+  let See = ["hw/math.sqrt:bf16.result", "triton-atlas/arith.divf:bf16.result"];
+  let Because = [S_hw_math_rsqrt_bf16_result_by_hw, S_triton_atlas_authorities_strict];
 }
 
 def R_hw_math_tanh_bf16_result : Rule {  // hw/math.tanh:bf16.result
@@ -1178,10 +1191,10 @@ def R_triton_atlas_tt_extern_elementwise_nv_rsqrtf_f32_result : Rule {  // trito
   let Role = "refines";
   let Profiles = [Profile_isa, Profile_torch];
   let Authority = Auth_triton_atlas;
-  let Meaning = [{Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: hw/math.rsqrt:bf16.result under isa, atlas-mlir/math.rsqrt:bf16.result under torch. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 rsqrt; with f32_arithmetic=refuse, and always under torch, it is refused.}];
+  let Meaning = [{Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result under isa, atlas-mlir/math.rsqrt:bf16.result under torch. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 rsqrt; with f32_arithmetic=refuse, and always under torch, it is refused.}];
   let Lowering = [{the f32 policy's retype, then the rsqrt rule of the active profile.}];
   let Domain = [{as the rsqrt rule it runs as.}];
-  let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "hw/math.rsqrt:bf16.result", "atlas-mlir/math.rsqrt:bf16.result"];
+  let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "triton-atlas/math.rsqrt:bf16.result", "atlas-mlir/math.rsqrt:bf16.result"];
   let Because = [S_triton_atlas_tt_extern_elementwise___nv_rsqrtf_f32_result_by_triton, S_triton_atlas_libdevice_extern_map, S_triton_atlas_extern_rsqrt_torch_maps_atlas_mlir, S_triton_atlas_extern_refines_math_op, S_triton_atlas_f32_arithmetic_policy];
 }
 
@@ -1335,16 +1348,17 @@ def R_triton_atlas_tt_dot_f32_support : Rule {  // triton-atlas/tt.dot:f32.suppo
   let Because = [S_triton_atlas_tt_dot_bf16_support_dot_bf16_operands_refuse_by_hw, S_triton_atlas_refuse_no_exact_route];
 }
 
-def R_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1 : Rule {  // hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1
+def R_triton_atlas_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1 : Rule {  // triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1
   let Subject = Site_tt_dot_scaled_e4m3_e4m3;
   let When = [Setting<matmul_unit, "mxu1">];
   let Profiles = [Profile_isa];
-  let Authority = Auth_hw;
+  let Authority = Auth_triton_atlas;
+  let Replaces = ["hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1"];
   let Meaning = [{tl.dot_scaled on e4m3 codes is the MXU1 chain on the codes, BF16 readout once per K32 instruction, then one rescale by 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact.}];
   let Lowering = [{scale codes into PACK, the K chain on MXU1, the BF16 readout, then one VPU multiply by 2^(s_x + s_w), broadcast per row and column.}];
   let Domain = [{both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused.}];
   let DiffersFromTorch = [{Triton's generic tl.dot_scaled upcasts each operand to BF16, scales it, and accumulates in f32; this result rounds to BF16 once per K32 instruction instead. A power-of-two scale commutes with that rounding, so the two differ only in the accumulation.}];
-  let Because = [S_hw_vmatmul_mxu1_result, S_hw_vmatmul_mxu1_result_by_atlas_mlir, S_derived_kchain_bound_by_atlas_mlir, S_export_e8m0_encoding, S_export_e8m0_encoding_by_atlas_mlir, S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_triton, S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_hw];
+  let Because = [S_hw_vmatmul_mxu1_result, S_hw_vmatmul_mxu1_result_by_atlas_mlir, S_derived_kchain_bound_by_atlas_mlir, S_export_e8m0_encoding, S_export_e8m0_encoding_by_atlas_mlir, S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_triton, S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_hw, S_triton_atlas_authorities_strict];
 }
 
 def R_triton_atlas_tt_dot_scaled_e4m3_e4m3_support_matmul_unit_mxu0 : Rule {  // triton-atlas/tt.dot_scaled:e4m3:e4m3.support@matmul_unit=mxu0
@@ -1356,7 +1370,7 @@ def R_triton_atlas_tt_dot_scaled_e4m3_e4m3_support_matmul_unit_mxu0 : Rule {  //
   let Status = "refused";
   let Meaning = [{tl.dot_scaled with matmul_unit=mxu0 is refused: its meaning is the MXU1 chain.}];
   let Domain = [{none; refused with a named error.}];
-  let See = ["hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1"];
+  let See = ["triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1"];
   let Because = [S_hw_vmatmul_mxu0_result, S_hw_vmatmul_mxu1_result, S_triton_atlas_dot_scaled_both_profiles];
 }
 
@@ -1365,7 +1379,7 @@ def R_export_tt_dot_scaled_e4m3_e4m3_result : Rule {  // export/tt.dot_scaled:e4
   let Profiles = [Profile_torch];
   let Authority = Auth_export;
   let Meaning = [{tl.dot_scaled on e4m3 codes is the export's qlinear contraction: the MXU1 chain on the codes, BF16 readout once per K32 instruction, then the output rescale y * 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact. A bias add after it follows the add rules.}];
-  let Lowering = [{as hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1.}];
+  let Lowering = [{as triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1.}];
   let Domain = [{both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused.}];
   let Note = [{The activation scale comes as a constant splat and the weight scales as a loaded [N,1] uint8 tensor (tt.load:u8). Scales that vary along K have no export meaning (qlinear takes no per-block exponents).}];
   let See = ["export/tt.dot:f8.result", "triton-atlas/tt.load:u8.result"];
@@ -1380,7 +1394,7 @@ def R_triton_atlas_tt_dot_scaled_other_support : Rule {  // triton-atlas/tt.dot_
   let Status = "refused";
   let Meaning = [{tl.dot_scaled with any format other than e4m3 for both operands is refused.}];
   let Domain = [{none; refused with a named error.}];
-  let See = ["hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1", "export/tt.dot_scaled:e4m3:e4m3.result"];
+  let See = ["triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1", "export/tt.dot_scaled:e4m3:e4m3.result"];
   let Because = [S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_triton, S_triton_atlas_dot_scaled_both_profiles];
 }
 
@@ -1391,7 +1405,7 @@ def R_triton_atlas_tt_load_u8_result : Rule {  // triton-atlas/tt.load:u8.result
   let Meaning = [{a uint8 load is admitted only as a tl.dot_scaled scale operand, and moves the E8M0 codes unchanged.}];
   let Lowering = [{the codes loaded as integers and passed to PACK.}];
   let Domain = [{loads whose only users are tl.dot_scaled scale operands; any other uint8 load is refused.}];
-  let See = ["hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1", "export/tt.dot_scaled:e4m3:e4m3.result"];
+  let See = ["triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1", "export/tt.dot_scaled:e4m3:e4m3.result"];
   let Because = [S_export_e8m0_encoding, S_export_e8m0_encoding_by_atlas_mlir, S_triton_atlas_tt_load_u8_result_by_triton, S_triton_atlas_dot_scaled_both_profiles];
 }
 

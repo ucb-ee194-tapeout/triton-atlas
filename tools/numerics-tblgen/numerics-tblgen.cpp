@@ -318,6 +318,12 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
                   [&](const Record *o) { return spec.ids.at(o) == see; }))
         err(r, "rule " + id + ": See names '" + see + "', which is no rule");
   }
+  // A replaced id is retired: no live rule may use it again.
+  for (const Record *r : spec.rules)
+    for (StringRef old : r->getValueAsListOfStrings("Replaces"))
+      if (auto it = byId.find(old.str()); it != byId.end())
+        err(r, "rule " + spec.ids.at(r) + ": Replaces names '" + old +
+                   "', which is a live rule (" + it->second->getName() + ")");
   // Coverage.
   for (const Point &p : points)
     for (const Case &c : p.cases) {
@@ -897,7 +903,7 @@ std::string rulesTable(const Spec &spec) {
                      }),
                  ", ")
          << ".\n\n";
-    os << "| Rule | Profiles | Status |\n|---|---|---|\n";
+    os << "| Rule | Profiles | Status | Replaces |\n|---|---|---|---|\n";
     auto profiles = [](const Record *r) {
       return join(map_range(r->getValueAsListOfDefs("Profiles"),
                             [](const Record *p) { return name(p); }),
@@ -905,7 +911,8 @@ std::string rulesTable(const Spec &spec) {
     };
     for (const Record *r : rules)
       os << "| " << link(ruleHeading(spec, r), ruleHeading(spec, r)) << " | "
-         << profiles(r) << " | " << r->getValueAsString("Status") << " |\n";
+         << profiles(r) << " | " << r->getValueAsString("Status") << " | "
+         << cell(join(r->getValueAsListOfStrings("Replaces"), ", ")) << " |\n";
     for (const Record *r : rules) {
       os << "\n#### " << ruleHeading(spec, r)
          << "\n\n| Field | Value |\n|---|---|\n";
@@ -918,6 +925,7 @@ std::string rulesTable(const Spec &spec) {
       row("Meaning", r->getValueAsString("Meaning"));
       row("Lowering", r->getValueAsString("Lowering"));
       row("Domain", r->getValueAsString("Domain"));
+      row("Replaces", join(r->getValueAsListOfStrings("Replaces"), ", "));
       row("Differs from torch", r->getValueAsString("DiffersFromTorch"));
       row("Note", r->getValueAsString("Note"));
       std::vector<std::string> because;

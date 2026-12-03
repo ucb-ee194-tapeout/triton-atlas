@@ -149,7 +149,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// Under isa (the default profile) a merged sum and a bias are accepted: one chain, per hw/tt.dot:f8.fusion
+// Under isa (the default profile) a merged sum and a bias are accepted: one chain, per triton-atlas/tt.dot:f8.fusion
 // (normalize/chains.mlir @dot_plus_dot shows pass 2 turning it into one chain).
 module {
   tt.func @isa_sum_and_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {

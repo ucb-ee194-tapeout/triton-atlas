@@ -345,7 +345,7 @@ def S_derived_kchain_bound_by_atlas_mlir : Source<"derived/kchain.bound#atlas-ml
     [Ref<Repo_atlas_mlir, "docs/already-quantized-k32-domain.md", "3-6",
          "admitted readout domain and proof">]>;
 
-def S_hw_tt_dot_f8_seed_by_hw : Source<"hw/tt.dot:f8.seed#hw", Auth_hw,
+def S_hw_tt_dot_f8_seed_by_hw : Source<"triton-atlas/tt.dot:f8.seed#hw", Auth_hw,
     [{vmatmul starts from +0 (zeros, :351-355), vmatmul.acc from the accumulator, vmatpush.acc.bf16 writes the BF16 tile into the accumulator, vmatpush.acc.fp8 writes from_fp8 at scale 127.}],
     [Ref<Repo_penguin_perfmodel, "src/isa/isa_definition.rs", "329-338,346-355",
          [{vmatmul starts from +0 (zeros, :351-355), vmatmul.acc from the accumulator, vmatpush.acc.bf16 writes the BF16 tile into the accumulator, vmatpush.acc.fp8 writes from_fp8 at scale 127}]>]>;
@@ -375,7 +375,7 @@ def S_triton_atlas_f32_result_f32_arithmetic_bf16_by_triton : Source<"triton-atl
     [Ref<Repo_triton, "python/triton/language/semantic.py", "1606-1608",
          "dot out_dtype=bfloat16 is unsupported; use float32 and cast">]>;
 
-def S_hw_tt_reduce_maximumf_bf16_result_by_hw : Source<"hw/tt.reduce:maximumf:bf16.result#hw", Auth_hw,
+def S_hw_tt_reduce_maximumf_bf16_result_by_hw : Source<"triton-atlas/tt.reduce:maximumf:bf16.result#hw", Auth_hw,
     [{amin/amax reduce with the total-order min/max; the order is total, so the reduction order does not matter.}],
     [Ref<Repo_penguin_perfmodel, "src/isa/numerics/rtl.rs", "42-50",
          [{amin/amax reduce with the total-order min/max; the order is total, so the reduction order does not matter}]>]>;
@@ -395,7 +395,7 @@ def S_hw_math_exp2_bf16_result_by_hw : Source<"hw/math.exp2:bf16.result#hw", Aut
     [Ref<Repo_penguin_perfmodel, "rtl-math/src/tables/exp2.bin", "",
          [{RTL exp2 table: exact 2^n for integers n in [-133, 88] (re-checked on the 221 nonzero integer codes in range); +inf for n = 89 (0x42B2) and 127 (0x42FE)}]>]>;
 
-def S_hw_arith_divf_bf16_result_by_hw : Source<"hw/arith.divf:bf16.result#hw", Auth_hw,
+def S_hw_arith_divf_bf16_result_by_hw : Source<"triton-atlas/arith.divf:bf16.result#hw", Auth_hw,
     "exhaustive RTL reciprocal table (rcp(+0) = 0x7F80).",
     [Ref<Repo_penguin_perfmodel, "rtl-math/src/tables/rcp.bin", "",
          "exhaustive RTL reciprocal table (rcp(+0) = 0x7F80)">]>;
@@ -405,7 +405,7 @@ def S_hw_math_sqrt_bf16_result_by_hw : Source<"hw/math.sqrt:bf16.result#hw", Aut
     [Ref<Repo_penguin_perfmodel, "rtl-math/src/tables/sqrt.bin", "",
          "RTL sqrt table maps 0xC080 (-4) to 0x4000 (2)">]>;
 
-def S_hw_math_rsqrt_bf16_result_by_hw : Source<"hw/math.rsqrt:bf16.result#hw", Auth_hw,
+def S_hw_math_rsqrt_bf16_result_by_hw : Source<"triton-atlas/math.rsqrt:bf16.result#hw", Auth_hw,
     [{unary instructions: vmov, vrecip, vexp, vexp2, vsquare, vcube, vrelu, vsin, vcos, vtanh, vlog2, vsqrt (and vpack/vunpack); no reciprocal square root.}],
     [Ref<Repo_penguin_perfmodel, "src/isa/instructions.rs", "72-85",
          [{unary instructions: vmov, vrecip, vexp, vexp2, vsquare, vcube, vrelu, vsin, vcos, vtanh, vlog2, vsqrt (and vpack/vunpack); no reciprocal square root}]>]>;
@@ -475,12 +475,12 @@ def S_export_e8m0_encoding_by_atlas_mlir : Source<"export/e8m0.encoding#atlas-ml
     [Ref<Repo_atlas_mlir, "docs/pack-scale-domain.md", "3",
          [{the raw PACK interface admits all 256 codes; effective exponent min(c - 127, 127); code 0 and 254/255 aliasing}]>]>;
 
-def S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_triton : Source<"hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#triton", Auth_triton,
+def S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_triton : Source<"triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#triton", Auth_triton,
     [{tl.dot_scaled: E8M0 scales per 32 K elements, optional acc, fast_math, f32 output only.}],
     [Ref<Repo_triton, "python/triton/language/core.py", "2324-2367",
          [{tl.dot_scaled: E8M0 scales per 32 K elements, optional acc, fast_math, f32 output only}]>]>;
 
-def S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_hw : Source<"hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#hw", Auth_hw,
+def S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_hw : Source<"triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#hw", Auth_hw,
     [{inner_product_dot: products and BF16 partial aligned to an integer anchor, summed in a wrapping accumulator, rounded once to BF16 (nearest even); 32-bit accumulator at K = 32; vpack and vunpack take one scalar-register exponent (es1, read_erf).}],
     [Ref<Repo_penguin_perfmodel, "rtl-math/src/mxu.rs", "67-130",
          [{inner_product_dot: products and BF16 partial aligned to an integer anchor, summed in a wrapping accumulator, rounded once to BF16 (nearest even); 32-bit accumulator at K = 32}]>,
@@ -610,6 +610,12 @@ def S_triton_atlas_refuse_no_exact_route : Source<"triton-atlas/refuse-no-exact-
     [{Ops with no exact device route (BF16/f32 matmul, other casts, data-dependent select and compare, clamp, exp2/log/log2/sin/cos tables) are refused with named errors; isa accepts only exp2 on integer inputs, clamp as max then min, compile-time-mask where, and f32 arithmetic as BF16.}]> {
   let Decision = "Numerics: ops with no exact device route";
   let Reason = "Both profiles are exact or refuse, so an op the device cannot compute exactly is an error rather than a silent approximation.";
+}
+
+def S_triton_atlas_authorities_strict : Source<"triton-atlas/authorities-strict", Auth_triton_atlas,
+    [{An hw rule states what one Atlas instruction computes. A triton-atlas rule states which instructions the compiler chooses and in what order, and cites the hardware sources of those instructions.}]> {
+  let Decision = "Authorities are strict: hw is one instruction, triton-atlas is our instruction choice and order";
+  let Reason = "an hw rule states what one instruction computes; the choice and order of instructions is the compiler's";
 }
 
 def S_triton_atlas_both_profiles_refusals : Source<"triton-atlas/both-profiles-refusals", Auth_triton_atlas,
