@@ -652,6 +652,11 @@ struct Emitter {
       llvm::errs() << " strides=";
       for (int64_t value : op.getStaticStrides())
         llvm::errs() << value << ",";
+      llvm::errs() << " grid=";
+      for (int64_t value : source.grid)
+        llvm::errs() << value << ",";
+      llvm::errs() << " tileRank=" << source.tileRank
+                   << " cells=" << source.cells.size();
       llvm::errs() << "\n";
     }
     FailureOr<SmallVector<unsigned>> flat =
