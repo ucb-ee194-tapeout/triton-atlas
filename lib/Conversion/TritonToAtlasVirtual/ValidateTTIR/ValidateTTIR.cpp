@@ -94,6 +94,35 @@ std::string siteKey(Operation *op) {
   return name;
 }
 
+// A constant holding a NaN or an infinity follows the NaN rule of the profile
+// (hw/float.nan or triton-atlas/float.nan), which applies to every float site.
+// Under torch a NaN is refused (the torch entries state NaN-free domains), and
+// so is an infinity with a user that is not a max or min: only those rules
+// admit one.
+LogicalResult
+recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
+               num::Rule rule,
+               function_ref<void(const Twine &, StringRef)> emit) {
+  StringRef id = num::ruleInfo(rule).id;
+  if (id == "triton-atlas/float.nan") {
+    Attribute value = constant.getValue();
+    if (anyFloat(value, [](const APFloat &x) { return x.isNaN(); })) {
+      emit("a NaN constant; numerics_profile = torch refuses a NaN outside an "
+           "entry's stated domain, and none of them admits a NaN input",
+           id);
+      return failure();
+    }
+    if (!onlyMaxMinUsers(constant.getResult())) {
+      emit("an infinite constant with a user that is not a max or min; that "
+           "user's torch rule excludes an infinity",
+           id);
+      return failure();
+    }
+  }
+  tta::recordRule(module, rule, site, constant.getLoc());
+  return success();
+}
+
 // Pass 1 picks the numerics rule of every accepted op with the generated
 // selectRule() and records it on the module (ttatlas.numerics_rules). It
 // decides here because pass 1 sees every TTIR op and the kernel options, and a
@@ -105,14 +134,27 @@ std::string siteKey(Operation *op) {
 LogicalResult recordRules(ModuleOp module) {
   num::Options options = tta::moduleOptions(module);
   StringRef profile = tta::numericsOption(module, "numerics_profile");
+  // The NaN rule covers every site, so any site finds it.
+  num::Selection nan = num::selectRule(*num::findSite("arith.constant:f32"),
+                                       num::Slot::nan, options);
   WalkResult walked = module.walk([&](Operation *op) {
-    // The combiner of a tt.reduce belongs to the tt.reduce site.
-    if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
-      return WalkResult::advance();
     auto emitRule = [&](const Twine &reason, StringRef rule) {
       // The id goes in the text too, so a message names its rule.
       tta::emitUnsupported(op, "numerics rule " + rule + ": " + reason, rule);
     };
+    // A constant in a tt.reduce combiner counts too, so this comes before the
+    // skip of the combiner below.
+    if (auto constant = dyn_cast<arith::ConstantOp>(op);
+        constant && nan.kind == num::Selection::Selected &&
+        anyFloat(
+            constant.getValue(),
+            [](const APFloat &x) { return x.isNaN() || x.isInfinity(); }) &&
+        failed(
+            recordFloatNan(module, constant, siteKey(op), *nan.rule, emitRule)))
+      return WalkResult::interrupt();
+    // The combiner of a tt.reduce belongs to the tt.reduce site.
+    if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
+      return WalkResult::advance();
     // Before the unit check below skips every tt.dot: torch takes only the
     // accumulators its rules cover.
     if (auto dot = dyn_cast<DotOp>(op);

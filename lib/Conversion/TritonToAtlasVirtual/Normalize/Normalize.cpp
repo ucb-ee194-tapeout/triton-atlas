@@ -1,10 +1,13 @@
 // Pass 2, ttatlas-normalize. It unrolls every constant-trip scf.for, moves
 // a dot's bias out to a separate add, so every dot starts from zero or from
-// the previous dot of its chain, and tags each chain's dots ttatlas.k_chain.
+// the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
+// rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
+// multiply by -1).
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/SCF/Utils/Utils.h"
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
@@ -144,6 +147,47 @@ void unfoldBias(ArrayRef<DotOp> chain) {
   last.getResult().replaceAllUsesExcept(add, add);
 }
 
+// tt.clampf(x, lo, hi) becomes min(max(x, lo), hi): the VPU has a max and a
+// min but no clamp, and numerics rule triton-atlas/tt.clampf:bf16.result
+// defines the clamp that way (so lo > hi gives hi). Pass 1 records the rule
+// on the tt.clampf, before this pass. propagateNan = all keeps the NaN
+// propagating max and min, otherwise the number-preferring ones; the VPU runs
+// both as one instruction.
+void rewriteClamp(ClampFOp clamp) {
+  OpBuilder builder(clamp);
+  Location loc = clamp.getLoc();
+  Value x = clamp.getX(), low = clamp.getMin(), high = clamp.getMax();
+  Value result;
+  if (clamp.getPropagateNan() == PropagateNan::ALL) {
+    Value above = arith::MaximumFOp::create(builder, loc, x, low);
+    result = arith::MinimumFOp::create(builder, loc, above, high);
+  } else {
+    Value above = arith::MaxNumFOp::create(builder, loc, x, low);
+    result = arith::MinNumFOp::create(builder, loc, above, high);
+  }
+  clamp.replaceAllUsesWith(result);
+  clamp.erase();
+}
+
+// -x becomes x * -1, one VPU multiply by 0xBF80 (numerics rules
+// triton-atlas/arith.negf:bf16.result and torch/arith.negf:bf16.result): the
+// VPU has no negate and no bitwise sign flip. Never 0 - x, which gives +0 for
+// x = +0.
+void rewriteNeg(arith::NegFOp neg) {
+  OpBuilder builder(neg);
+  Type type = neg.getType();
+  auto element = cast<FloatType>(getElementTypeOrSelf(type));
+  Attribute minusOne = builder.getFloatAttr(element, -1.0);
+  if (auto tensor = dyn_cast<RankedTensorType>(type))
+    minusOne = DenseElementsAttr::get(tensor, minusOne);
+  Value constant = arith::ConstantOp::create(builder, neg.getLoc(), type,
+                                             cast<TypedAttr>(minusOne));
+  auto product =
+      arith::MulFOp::create(builder, neg.getLoc(), neg.getOperand(), constant);
+  neg.replaceAllUsesWith(product.getResult());
+  neg.erase();
+}
+
 // Tags the dots of a chain of two or more with their place in it. Tagged by
 // structure, not by loop index, so chains with no loop left also get tagged
 // and pass the stage-2 check: those Triton already unrolled
@@ -179,6 +223,8 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     if (failed(unrollLoops(getOperation())))
       return signalPassFailure();
     warnIfProgramTooLarge(getOperation());
+    getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
+    getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
     int32_t id = 0;
     for (SmallVector<DotOp> &chain : findChains(getOperation())) {

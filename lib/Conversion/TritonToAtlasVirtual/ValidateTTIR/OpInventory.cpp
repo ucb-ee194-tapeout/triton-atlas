@@ -52,6 +52,9 @@ void addLegal(ConversionTarget &target) {
                     arith::MinNumFOp, arith::MaximumFOp, arith::MinimumFOp,
                     arith::AddIOp, arith::SubIOp, arith::MulIOp, math::ExpOp,
                     math::Exp2Op, scf::YieldOp>();
+  // Pass 2 rewrites these: tt.clampf as a max then a min, arith.negf as a
+  // multiply by -1.
+  target.addLegalOp<ClampFOp, arith::NegFOp>();
   // Masks: pass 4 turns a mask with compile-time bounds into padding and
   // rejects any other (a runtime bound, a compare that isn't offs < N).
   target.addLegalOp<arith::CmpIOp, arith::AndIOp>();
@@ -99,8 +102,8 @@ void addNoDirectEquivalent(Rejection r) {
            DescriptorReduceOp, HistogramOp>(
       "data-dependent addresses; atlas-mlir accepts only constant whole-tile "
       "transfers");
-  r.reject<ClampFOp, math::ClampFOp>(
-      "no clamp op (could be built from a max then a min)");
+  r.reject<math::ClampFOp>("no clamp op (tt.clampf is accepted, as a max then "
+                           "a min)");
   r.reject<ApproxDivFOp, PreciseDivFOp>(
       "no divide op (could be built from 1 / y through the reciprocal table, "
       "then a multiply)");
@@ -116,8 +119,7 @@ void addNoDirectEquivalent(Rejection r) {
            arith::RemUIOp>("integer division and remainder");
   r.reject<arith::CmpFOp, arith::SelectOp, arith::OrIOp, arith::XOrIOp>(
       "float compares, selects, and boolean or and xor");
-  r.reject<arith::NegFOp, arith::RemFOp>(
-      "no op for this (negf could be built as x * -1)");
+  r.reject<arith::RemFOp>("no op for this");
   r.reject<arith::BitcastOp, arith::SIToFPOp, arith::UIToFPOp, arith::FPToSIOp,
            arith::FPToUIOp, arith::ConvertFOp, arith::ScalingExtFOp,
            arith::ScalingTruncFOp, arith::FlushDenormalsOp>(

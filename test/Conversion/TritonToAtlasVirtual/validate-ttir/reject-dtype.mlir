@@ -55,3 +55,70 @@ module {
     tt.return
   }
 }
+
+// -----
+
+// numerics_profile = torch refuses a NaN constant, naming triton-atlas/float.nan: torch's entries state NaN-free
+// domains. Under isa a NaN follows the hardware (hw/float.nan, numerics-rules.mlir).
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @nan(%a: tensor<32x32xbf16>) {
+    // expected-error @below {{atlas: unsupported arith.constant: numerics rule triton-atlas/float.nan: a NaN constant}}
+    %nan = arith.constant dense<0x7FC0> : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// torch's max and min treat -0 and +0 as equal, the VPU orders -0 below +0, so a -0 operand is outside the domain.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @max_minus_zero(%a: tensor<32x32xbf16>) {
+    %minus_zero = arith.constant dense<-0.000000e+00> : tensor<32x32xbf16>
+    // expected-error @below {{atlas: unsupported arith.maximumf: numerics rule torch/arith.maximumf:bf16.result: a -0 constant operand}}
+    %r = arith.maximumf %a, %minus_zero : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// A -0 reaching a max through tt.splat is outside the domain too.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @max_minus_zero_splat(%a: tensor<32x32xbf16>) {
+    %minus_zero = arith.constant -0.000000e+00 : bf16
+    %tile = tt.splat %minus_zero : bf16 -> tensor<32x32xbf16>
+    // expected-error @below {{atlas: unsupported arith.minnumf: numerics rule torch/arith.minnumf:bf16.result: a -0 constant operand}}
+    %r = arith.minnumf %a, %tile : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// An infinity is refused under torch when a user other than a max or min reads it: exp's rule excludes it.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @inf_into_exp() {
+    // expected-error @below {{atlas: unsupported arith.constant: numerics rule triton-atlas/float.nan: an infinite constant with a user that is not a max or min}}
+    %inf = arith.constant dense<0xFF80> : tensor<32x32xbf16>
+    %e = math.exp %inf : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// The same through a masked load: the pad reaches exp (a masked softmax), so it is refused.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @inf_pad_into_exp(%p: !tt.ptr<bf16>) {
+    %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %c20 = arith.constant dense<20> : tensor<32xi32>
+    %mask = arith.cmpi slt, %r, %c20 : tensor<32xi32>
+    %ps = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %pa = tt.addptr %ps, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+    // expected-error @below {{atlas: unsupported arith.constant: numerics rule triton-atlas/float.nan: an infinite constant with a user that is not a max or min}}
+    %other = arith.constant dense<0xFF80> : tensor<32xbf16>
+    %x = tt.load %pa, %mask, %other : tensor<32x!tt.ptr<bf16>>
+    %e = math.exp %x : tensor<32xbf16>
+    tt.return
+  }
+}

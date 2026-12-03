@@ -51,7 +51,40 @@ bool startsFromZero(Value init, scf::ForOp inner) {
          startsFromZero(loop.getTiedLoopInit(arg)->get(), loop);
 }
 
+// The constant `value` is, looking through the tt.splat and tt.broadcast that
+// spread a scalar over a tensor. Null if it is anything else.
+arith::ConstantOp constantBehind(Value value) {
+  while (Operation *op = value.getDefiningOp()) {
+    if (!isa<SplatOp, BroadcastOp>(op))
+      return dyn_cast<arith::ConstantOp>(op);
+    value = op->getOperand(0);
+  }
+  return nullptr;
+}
+
 } // namespace
+
+bool anyFloat(Attribute constant, function_ref<bool(const APFloat &)> test) {
+  if (auto number = dyn_cast<FloatAttr>(constant))
+    return test(number.getValue());
+  if (auto dense = dyn_cast<DenseFPElementsAttr>(constant))
+    return llvm::any_of(dense.getValues<APFloat>(), test);
+  return false;
+}
+
+// The max and min ops, and a reduction that combines with one: the rules of
+// these admit an infinity (every BF16 code but -0 and NaN). A masked load's
+// `other` lands in the load's result, so its users count, as for a splat.
+bool onlyMaxMinUsers(Value value) {
+  return llvm::all_of(value.getUsers(), [](Operation *user) {
+    if (isa<SplatOp, BroadcastOp, LoadOp>(user))
+      return onlyMaxMinUsers(user->getResult(0));
+    if (auto reduce = dyn_cast<ReduceOp>(user))
+      user = &reduce.getCombineOp().front().front();
+    return isa<arith::MaximumFOp, arith::MinimumFOp, arith::MaxNumFOp,
+               arith::MinNumFOp>(user);
+  });
+}
 
 LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
   Value acc = dot.getC();
@@ -132,6 +165,24 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
          "datapath, so rounding it would change the value",
          rule);
     return failure();
+  }
+  // torch's max and min treat -0 and +0 as equal; the VPU orders -0 below +0
+  // (hw/vmaximum.bf16.compare). A -0 constant operand is outside the domain.
+  if (rule == "torch/arith.maximumf:bf16.result" ||
+      rule == "torch/arith.maxnumf:bf16.result" ||
+      rule == "torch/arith.minimumf:bf16.result" ||
+      rule == "torch/arith.minnumf:bf16.result") {
+    for (Value operand : op->getOperands()) {
+      arith::ConstantOp constant = constantBehind(operand);
+      if (constant && anyFloat(constant.getValue(), [](const APFloat &number) {
+            return number.isNegZero();
+          })) {
+        emit("a -0 constant operand; torch's max and min treat -0 and +0 as "
+             "equal, the VPU orders -0 below +0",
+             rule);
+        return failure();
+      }
+    }
   }
   return success();
 }

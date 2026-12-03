@@ -3,7 +3,8 @@
 
 // Softmax over rows with 20 valid columns, in the form pass 4 leaves it. The masked lanes are -inf in the slot (the host
 // writes them), so the max and the sum need no mask. 1 / sum folds to the reciprocal alone, and the broadcast of a row
-// reduction is no instruction: the reduction already puts each row's result across the row. Each exp is clamped at
+// reduction is no instruction: the reduction already puts each row's result across the row. The sum starts from a +0
+// seed tile, as every row sum does (an add of the reduction and a zero splat). Each exp is clamped at
 // -200 first (exp_clamp, on by default under isa: the device's exp table is wrong far below zero); with
 // ttatlas.exp_clamp = false it is one table lookup (RAW).
 
@@ -14,7 +15,9 @@
 // CHECK: %[[FLOOR:.*]] = "atlas.virtual_vpu_splat"() <{bits = 49992 : i32}>
 // CHECK: %[[C:.*]] = "atlas.virtual_vpu_binary"(%[[D]], %[[FLOOR]]) <{kind = "max"}>
 // CHECK: %[[E:.*]] = "atlas.virtual_vpu_unary"(%[[C]]) <{kind = "exp"}>
-// CHECK: %[[SUM:.*]] = "atlas.virtual_vpu_reduce"(%[[E]]) <{kind = "row_sum"}>
+// CHECK: %[[ROWS:.*]] = "atlas.virtual_vpu_reduce"(%[[E]]) <{kind = "row_sum"}>
+// CHECK-NEXT: %[[ZERO:.*]] = "atlas.virtual_vpu_splat"() <{bits = 0 : i32}>
+// CHECK-NEXT: %[[SUM:.*]] = "atlas.virtual_vpu_binary"(%[[ROWS]], %[[ZERO]]) <{kind = "add"}>
 // CHECK: %[[R:.*]] = "atlas.virtual_vpu_unary"(%[[SUM]]) <{kind = "recip"}>
 // CHECK-NOT: "atlas.virtual_vpu_binary"(%[[SUM]]
 // CHECK: %[[Y:.*]] = "atlas.virtual_vpu_binary"(%[[E]], %[[R]]) <{kind = "mul"}>

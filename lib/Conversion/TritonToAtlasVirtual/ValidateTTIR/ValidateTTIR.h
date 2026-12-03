@@ -40,10 +40,19 @@ using RuleEmitFn = function_ref<void(const Twine &reason, StringRef rule)>;
 // another dot, or a bias, is refused naming the rule that is not lowered yet.
 LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit);
 
+// Whether any element of a float constant (a number or a dense tensor of
+// them) satisfies `test`.
+bool anyFloat(Attribute constant, function_ref<bool(const APFloat &)> test);
+
+// Whether every user of `value`, through tt.splat and tt.broadcast, is a max or
+// min (arith.maximumf, minimumf, maxnumf, minnumf, or a tt.reduce combining
+// with one): the ops whose torch rules admit an infinity.
+bool onlyMaxMinUsers(Value value);
+
 // Checks the domain of the rule chosen for `op`, when that rule has a check
 // that Conditions.cpp can't make: an f32 to BF16 cast must read a matmul
-// result, an f32 constant must be exactly a BF16 value. Success for every other
-// rule.
+// result, an f32 constant must be exactly a BF16 value, a torch max or min must
+// not read a -0 constant. Success for every other rule.
 LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit);
 
 // The element type a load or store moves in host memory: the pointee of its

@@ -3,11 +3,14 @@
 // A 32-vector is one tile too. A row reduction gives one value per row (layout rows), and a vector that is added to it
 // or broadcast must have the same layout. A bias that the host repeats across the row (rows) adds to the reduction
 // directly, and a broadcast then spreads it over the columns without any instruction. A column bias (cols) is added
-// to a tile after its broadcast along the rows.
+// to a tile after its broadcast along the rows. A row sum starts from a +0 seed tile, so its reduction is added to a
+// zero splat (numerics rule triton-atlas/tt.reduce:addf:bf16.result).
 
 // CHECK-LABEL: func.func @rowsum_plus_bias()
 // CHECK: %[[S1:.*]], %[[X:.*]] = "atlas.virtual_input_bf16"(%{{.*}}) <{index = 0 : i32}>
-// CHECK-NEXT: %[[SUM:.*]] = "atlas.virtual_vpu_reduce"(%[[X]]) <{kind = "row_sum"}>
+// CHECK-NEXT: %[[ROWS:.*]] = "atlas.virtual_vpu_reduce"(%[[X]]) <{kind = "row_sum"}>
+// CHECK-NEXT: %[[ZERO:.*]] = "atlas.virtual_vpu_splat"() <{bits = 0 : i32}>
+// CHECK-NEXT: %[[SUM:.*]] = "atlas.virtual_vpu_binary"(%[[ROWS]], %[[ZERO]]) <{kind = "add"}>
 // CHECK-NEXT: %[[S2:.*]], %[[B:.*]] = "atlas.virtual_input_bf16"(%[[S1]]) <{index = 1 : i32}>
 // CHECK-NEXT: %[[T:.*]] = "atlas.virtual_vpu_binary"(%[[SUM]], %[[B]]) <{kind = "add"}>
 // CHECK-NEXT: %[[Y:.*]] = "atlas.virtual_vpu_binary"(%[[T]], %[[X]]) <{kind = "add"}>

@@ -263,8 +263,8 @@ def S_torch_arith_negf_bf16_result_by_hw : Source<"torch/arith.negf:bf16.result#
     [{Vector (0x57) instructions are all `.bf16` or raw-bit moves; no compare, select, bitwise, negate or abs, and no FP32/f32 arithmetic; mul is the FP32 product rounded to nearest even, NaN to 0x7FC0 (neg as x times 0xBF80).}],
     [Ref<Repo_penguin_perfmodel, "src/isa/instructions.rs", "61-85",
          [{Vector (0x57) instructions are all `.bf16` or raw-bit moves; no compare, select, bitwise, negate or abs, and no FP32/f32 arithmetic}]>,
-     Ref<Repo_penguin_perfmodel, "rtl-math/src/lib.rs", "40-43,157-163",
-         [{mul is the FP32 product rounded to nearest even, NaN to 0x7FC0 (neg as x times 0xBF80)}]>]>;
+     Ref<Repo_penguin_perfmodel, "rtl-math/src/lib.rs", "12-13,40-43,153-163",
+         [{mul is the FP32 product rounded to nearest even; HardFloat's default NaN is the canonical 0x7FC0, so a NaN operand gives 0x7FC0 (neg as x times 0xBF80)}]>]>;
 
 def S_triton_atlas_math_absf_bf16_support_by_hw : Source<"triton-atlas/math.absf:bf16.support#hw", Auth_hw,
     [{Vector (0x57) instructions are all `.bf16` or raw-bit moves; no compare, select, bitwise, negate or abs, and no FP32/f32 arithmetic.}],
@@ -419,6 +419,14 @@ def S_hw_math_tanh_bf16_result_by_atlas_mlir : Source<"hw/math.tanh:bf16.result#
     "port of the RTL tanh, not tanh rounded once.",
     [Ref<Repo_atlas_mlir, "python/atlas_mlir_native/tanh_lane.py", "5-7",
          "port of the RTL tanh, not tanh rounded once">]>;
+
+def S_triton_atlas_tt_reduce_addf_bf16_result_seed : Source<"triton-atlas/tt.reduce:addf:bf16.result#seed", Auth_triton_atlas,
+    [{A row sum starts from a +0 seed tile, as atlas-mlir's reduce_sum does; it costs one VPU add per row, and the only result that changes is an all -0 row, which becomes +0 instead of -0.}],
+    [Ref<Repo_atlas_mlir, "python/atlas_mlir_native/reduction.py", "201-211",
+         "reduce_sum takes a seed tile as its second input">]> {
+  let Decision = "Numerics: row sum seed";
+  let Reason = "Both profiles follow atlas-mlir's reduce_sum, which starts every row sum from a +0 seed.";
+}
 
 def S_hw_float_nan_by_hw : Source<"hw/float.nan#hw", Auth_hw,
     [{canonical NaN 0x7FC0 (add, sub, mul, sums); unary tables return stored outputs (lib.rs:54-71); pack flushes NaN to +0 and saturates infinities (lib.rs:111-135).}],

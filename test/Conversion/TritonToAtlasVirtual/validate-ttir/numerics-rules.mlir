@@ -114,3 +114,238 @@ module {
     tt.return
   }
 }
+
+// -----
+
+// Element-wise ops under isa: one VPU instruction each, one hw rule each, sorted by id. A ReLU is maximumf(x, 0), a
+// square is x * x.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "hw/arith.addf:bf16.result"
+// CHECK-SAME: id = "hw/arith.maximumf:bf16.result"
+// CHECK-SAME: id = "hw/arith.maxnumf:bf16.result"
+// CHECK-SAME: id = "hw/arith.minimumf:bf16.result"
+// CHECK-SAME: id = "hw/arith.minnumf:bf16.result"
+// CHECK-SAME: id = "hw/arith.mulf:bf16.result"
+// CHECK-SAME: id = "hw/arith.subf:bf16.result"
+module {
+  tt.func @elementwise_isa(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
+    %relu = arith.maximumf %a, %zero : tensor<32x32xbf16>
+    %n1 = arith.maxnumf %a, %b : tensor<32x32xbf16>
+    %n2 = arith.minimumf %a, %b : tensor<32x32xbf16>
+    %n3 = arith.minnumf %a, %b : tensor<32x32xbf16>
+    %square = arith.mulf %a, %a : tensor<32x32xbf16>
+    %sum = arith.addf %a, %b : tensor<32x32xbf16>
+    %diff = arith.subf %a, %b : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// Under torch the max and min are torch's rules. A max with a +0 constant (the ReLU) is inside their domain.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "torch/arith.maximumf:bf16.result"
+// CHECK-SAME: id = "torch/arith.maxnumf:bf16.result"
+// CHECK-SAME: id = "torch/arith.minimumf:bf16.result"
+// CHECK-SAME: id = "torch/arith.minnumf:bf16.result"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @minmax_torch(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
+    %relu = arith.maximumf %a, %zero : tensor<32x32xbf16>
+    %n1 = arith.maxnumf %a, %b : tensor<32x32xbf16>
+    %n2 = arith.minimumf %a, %b : tensor<32x32xbf16>
+    %n3 = arith.minnumf %a, %b : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// Negation and clamp under isa. Pass 2 rewrites both afterwards; pass 1 records their own rules.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "triton-atlas/arith.negf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.clampf:bf16.result"
+module {
+  tt.func @neg_clamp_isa(%a: tensor<32x32xbf16>, %lo: tensor<32x32xbf16>, %hi: tensor<32x32xbf16>) {
+    %n = arith.negf %a : tensor<32x32xbf16>
+    %c = tt.clampf %a, %lo, %hi, propagateNan = none : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// Negation under torch.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "torch/arith.negf:bf16.result"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @neg_torch(%a: tensor<32x32xbf16>) {
+    %n = arith.negf %a : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// The five row reductions under isa, one rule per combiner.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "triton-atlas/tt.reduce:addf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.reduce:maximumf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.reduce:maxnumf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.reduce:minimumf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.reduce:minnumf:bf16.result"
+module {
+  tt.func @reduce_isa(%a: tensor<32x32xbf16>) {
+    %s = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.addf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m1 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.maximumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m2 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.maxnumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m3 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.minimumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m4 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.minnumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// The same reductions under torch: atlas-mlir's rules for the sum and the max, torch's own for the min.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "atlas-mlir/tt.reduce:addf:bf16.result"
+// CHECK-SAME: id = "atlas-mlir/tt.reduce:maximumf:bf16.result"
+// CHECK-SAME: id = "atlas-mlir/tt.reduce:maxnumf:bf16.result"
+// CHECK-SAME: id = "torch/tt.reduce:minimumf:bf16.result"
+// CHECK-SAME: id = "torch/tt.reduce:minnumf:bf16.result"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @reduce_torch(%a: tensor<32x32xbf16>) {
+    %s = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.addf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m1 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.maximumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m2 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.maxnumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m3 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.minimumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    %m4 = "tt.reduce"(%a) <{axis = 1 : i32}> ({
+    ^bb0(%x: bf16, %y: bf16):
+      %r = arith.minnumf %x, %y : bf16
+      tt.reduce.return %r : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// A NaN or infinite constant records the profile's NaN rule: hardware behaviour under isa, the entries' domains under
+// torch (which refuses a NaN, see reject-dtype.mlir, and keeps an infinity such as a max's -inf start).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "hw/float.nan", loc = "{{.*}}", site = "arith.constant:bf16"
+module {
+  tt.func @nan_isa(%a: tensor<32x32xbf16>) {
+    %nan = arith.constant 0x7FC0 : bf16
+    %inf = arith.constant 0xFF80 : bf16
+    tt.return
+  }
+}
+
+// -----
+
+// An infinity is kept when every user is a max or min, here through a tt.splat (a -inf start or pad).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "torch/arith.maximumf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/float.nan", loc = "{{.*}}", site = "arith.constant:bf16"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @inf_torch(%a: tensor<32x32xbf16>) {
+    %inf = arith.constant 0xFF80 : bf16
+    %tile = tt.splat %inf : bf16 -> tensor<32x32xbf16>
+    %r = arith.maximumf %a, %tile : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// A masked load's -inf pad is kept when the loaded value meets only a max or min (a masked tl.max).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "torch/arith.maximumf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/float.nan", loc = "{{.*}}", site = "arith.constant:bf16"
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @inf_pad_torch(%p: !tt.ptr<bf16>, %b: tensor<32xbf16>) {
+    %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %c20 = arith.constant dense<20> : tensor<32xi32>
+    %mask = arith.cmpi slt, %r, %c20 : tensor<32xi32>
+    %ps = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %pa = tt.addptr %ps, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+    %other = arith.constant dense<0xFF80> : tensor<32xbf16>
+    %x = tt.load %pa, %mask, %other : tensor<32x!tt.ptr<bf16>>
+    %m = arith.maximumf %x, %b : tensor<32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// The memory and cast rules both profiles share, or isa has: a masked load, an f32 store, the widening and narrowing
+// casts and an f32 constant, and an f32 add retyped to BF16 (the f32 policy).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16"
+// CHECK-SAME: id = "triton-atlas/arith.extf:bf16->f32.result"
+// CHECK-SAME: id = "triton-atlas/arith.truncf:f32->bf16.result"
+// CHECK-SAME: id = "triton-atlas/f32.result@f32_arithmetic=bf16"
+// CHECK-SAME: id = "triton-atlas/tt.fp_to_fp:bf16->f32.result"
+// CHECK-SAME: id = "triton-atlas/tt.fp_to_fp:f32->bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.load:masked.result"
+// CHECK-SAME: id = "triton-atlas/tt.store:f32.result"
+module {
+  tt.func @memory_and_casts(%p: !tt.ptr<bf16>, %q: !tt.ptr<f32>) {
+    %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %c20 = arith.constant dense<20> : tensor<32xi32>
+    %mask = arith.cmpi slt, %r, %c20 : tensor<32xi32>
+    %ps = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %pa = tt.addptr %ps, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+    %other = arith.constant dense<0.000000e+00> : tensor<32xbf16>
+    %x = tt.load %pa, %mask, %other : tensor<32x!tt.ptr<bf16>>
+    %wide = arith.extf %x : tensor<32xbf16> to tensor<32xf32>
+    %wide2 = tt.fp_to_fp %x : tensor<32xbf16> -> tensor<32xf32>
+    %one = arith.constant dense<1.000000e+00> : tensor<32xf32>
+    %sum = arith.addf %wide, %one : tensor<32xf32>
+    %narrow = arith.truncf %sum : tensor<32xf32> to tensor<32xbf16>
+    %narrow2 = tt.fp_to_fp %sum, rounding = rtne : tensor<32xf32> -> tensor<32xbf16>
+    %qs = tt.splat %q : !tt.ptr<f32> -> tensor<32x!tt.ptr<f32>>
+    %qa = tt.addptr %qs, %r : tensor<32x!tt.ptr<f32>>, tensor<32xi32>
+    tt.store %qa, %sum : tensor<32x!tt.ptr<f32>>
+    tt.return
+  }
+}

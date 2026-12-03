@@ -238,10 +238,10 @@ def Site_math_rsqrt_bf16 : Site<"math.rsqrt:bf16", "math.rsqrt", 0>;
 def Site_math_rsqrt_f32 : Site<"math.rsqrt:f32", "math.rsqrt", 0>;
 def Site_math_tanh_bf16 : Site<"math.tanh:bf16", "math.tanh", 0>;
 def Site_math_tanh_f32 : Site<"math.tanh:f32", "math.tanh", 0>;
-def Site_arith_negf_bf16 : Site<"arith.negf:bf16", "arith.negf", 0>;
-def Site_arith_negf_f32 : Site<"arith.negf:f32", "arith.negf", 0>;
-def Site_tt_clampf_bf16 : Site<"tt.clampf:bf16", "tt.clampf", 0>;
-def Site_tt_clampf_f32 : Site<"tt.clampf:f32", "tt.clampf", 0>;
+def Site_arith_negf_bf16 : Site<"arith.negf:bf16", "arith.negf", 1>;
+def Site_arith_negf_f32 : Site<"arith.negf:f32", "arith.negf", 1>;
+def Site_tt_clampf_bf16 : Site<"tt.clampf:bf16", "tt.clampf", 1>;
+def Site_tt_clampf_f32 : Site<"tt.clampf:f32", "tt.clampf", 1>;
 def Site_math_absf_bf16 : Site<"math.absf:bf16", "math.absf", 0>;
 def Site_arith_select_static : Site<"arith.select:static", "arith.select", 0>;
 def Site_arith_select_dynamic : Site<"arith.select:dynamic", "arith.select", 0>;
@@ -498,6 +498,7 @@ def R_torch_arith_negf_bf16_result : Rule {  // torch/arith.negf:bf16.result
   let Subject = Site_arith_negf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{-x flips the sign bit only, as torch does, including signed zero and infinities.}];
   let Lowering = [{one VPU mul by -1 (0xBF80). The product is exact, so rounding changes nothing.}];
   let Domain = [{every BF16 code except NaN; NaN is refused per triton-atlas/float.nan.}];
@@ -522,6 +523,7 @@ def R_torch_arith_maximumf_bf16_result : Rule {  // torch/arith.maximumf:bf16.re
   let Subject = Site_arith_maximumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{torch.maximum compares numerically and returns NaN when either input is NaN.}];
   let Lowering = [{one VPU max.}];
   let Domain = [{every BF16 code except -0 (0x8000) and NaN. There the raw-bit total order of hw/vmaximum.bf16.compare agrees with the numeric order.}];
@@ -533,6 +535,7 @@ def R_torch_arith_maxnumf_bf16_result : Rule {  // torch/arith.maxnumf:bf16.resu
   let Subject = Site_arith_maxnumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{as torch/arith.maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree.}];
   let Lowering = [{one VPU max.}];
   let Domain = [{as torch/arith.maximumf:bf16.result: NaN inputs are outside it and refused (triton-atlas/float.nan).}];
@@ -545,6 +548,7 @@ def R_torch_arith_minimumf_bf16_result : Rule {  // torch/arith.minimumf:bf16.re
   let Subject = Site_arith_minimumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{torch.minimum compares numerically and returns NaN when either input is NaN.}];
   let Lowering = [{one VPU min.}];
   let Domain = [{every BF16 code except -0 (0x8000) and NaN. There the raw-bit total order of hw/vmaximum.bf16.compare agrees with the numeric order.}];
@@ -556,6 +560,7 @@ def R_torch_arith_minnumf_bf16_result : Rule {  // torch/arith.minnumf:bf16.resu
   let Subject = Site_arith_minnumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{as torch/arith.minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree.}];
   let Lowering = [{one VPU min.}];
   let Domain = [{as torch/arith.minimumf:bf16.result: NaN inputs are outside it and refused (triton-atlas/float.nan).}];
@@ -678,16 +683,18 @@ def R_atlas_mlir_tt_reduce_addf_bf16_result : Rule {  // atlas-mlir/tt.reduce:ad
   let Subject = Site_tt_reduce_addf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
-  let Meaning = [{A row sum over several tiles takes one per-tile row_sum at a time, left to right, and combines them with the truncating VPU add, not torch/arith.addf:bf16.result. A standalone reduction starts from a +0 seed. A softmax denominator starts from the first tile's sum.}];
-  let Lowering = [{per-tile row_sum, then truncating VPU add, left to right; +0 seed when standalone.}];
+  let Status = "implemented";
+  let Meaning = [{A row sum over several tiles takes one per-tile row_sum at a time, left to right, and combines them with the truncating VPU add, not torch/arith.addf:bf16.result. Every row sum, a softmax denominator included, starts from a +0 seed, as atlas-mlir's reduce_sum does.}];
+  let Lowering = [{a +0 seed tile, then each per-tile row_sum added to the running sum with the truncating VPU add, left to right.}];
   let Domain = [{finite inputs.}];
-  let Because = [S_hw_vredsum_row_bf16_result, S_hw_vadd_bf16_result, S_atlas_mlir_tt_reduce_addf_bf16_result_by_atlas_mlir];
+  let Because = [S_hw_vredsum_row_bf16_result, S_hw_vadd_bf16_result, S_atlas_mlir_tt_reduce_addf_bf16_result_by_atlas_mlir, S_triton_atlas_tt_reduce_addf_bf16_result_seed];
 }
 
 def R_atlas_mlir_tt_reduce_maximumf_bf16_result : Rule {  // atlas-mlir/tt.reduce:maximumf:bf16.result
   let Subject = Site_tt_reduce_maximumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
+  let Status = "implemented";
   let Meaning = [{A row maximum runs on the device with the hardware's total bit ordering, from a -inf initializer. Inside softmax, per-tile maxima combine with the element-wise device max.}];
   let Lowering = [{VPU row max; element-wise VPU max for combining tiles.}];
   let Domain = [{all BF16 values, ordered per hw/vmaximum.bf16.compare.}];
@@ -698,6 +705,7 @@ def R_atlas_mlir_tt_reduce_maxnumf_bf16_result : Rule {  // atlas-mlir/tt.reduce
   let Subject = Site_tt_reduce_maxnumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_atlas_mlir;
+  let Status = "implemented";
   let Meaning = [{as atlas-mlir/tt.reduce:maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree.}];
   let Lowering = [{VPU row max; element-wise VPU max for combining tiles.}];
   let Domain = [{as atlas-mlir/tt.reduce:maximumf:bf16.result, and rows free of NaN; a NaN input is refused (triton-atlas/float.nan).}];
@@ -710,6 +718,7 @@ def R_torch_tt_reduce_minimumf_bf16_result : Rule {  // torch/tt.reduce:minimumf
   let Subject = Site_tt_reduce_minimumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{a row min returns torch's amin, which propagates NaN and treats -0 and +0 as equal.}];
   let Lowering = [{VPU row min.}];
   let Domain = [{rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with torch's amin.}];
@@ -722,6 +731,7 @@ def R_torch_tt_reduce_minnumf_bf16_result : Rule {  // torch/tt.reduce:minnumf:b
   let Subject = Site_tt_reduce_minnumf_bf16;
   let Profiles = [Profile_torch];
   let Authority = Auth_torch;
+  let Status = "implemented";
   let Meaning = [{as torch/tt.reduce:minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree.}];
   let Lowering = [{VPU row min.}];
   let Domain = [{as torch/tt.reduce:minimumf:bf16.result, and rows free of NaN; a NaN input is refused (triton-atlas/float.nan).}];
@@ -734,6 +744,7 @@ def R_hw_arith_addf_bf16_result : Rule {  // hw/arith.addf:bf16.result
   let Subject = Site_arith_addf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{a + b is one VPU add.}];
   let Lowering = [{one VPU add.}];
   let Domain = [{every BF16 code.}];
@@ -745,6 +756,7 @@ def R_hw_arith_subf_bf16_result : Rule {  // hw/arith.subf:bf16.result
   let Subject = Site_arith_subf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{a - b is one VPU sub.}];
   let Lowering = [{one VPU sub.}];
   let Domain = [{every BF16 code.}];
@@ -756,6 +768,7 @@ def R_hw_arith_mulf_bf16_result : Rule {  // hw/arith.mulf:bf16.result
   let Subject = Site_arith_mulf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{a * b is one VPU mul, rounded to the nearest BF16, ties to even.}];
   let Lowering = [{one VPU mul.}];
   let Domain = [{every BF16 code.}];
@@ -768,6 +781,7 @@ def R_triton_atlas_arith_negf_bf16_result : Rule {  // triton-atlas/arith.negf:b
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/arith.negf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{-x is x * -1, one VPU mul by 0xBF80.}];
   let Lowering = [{one VPU mul by -1.}];
   let Domain = [{every BF16 code.}];
@@ -882,6 +896,7 @@ def R_triton_atlas_f32_result_f32_arithmetic_bf16 : Rule {  // triton-atlas/f32.
   let When = [Setting<f32_arithmetic, "bf16">];
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{f32 element-wise arithmetic runs as the BF16 isa entry for the same op. The kernel's metadata lists every retyped op.}];
   let Lowering = [{retype each f32 element-wise op to BF16, then lower it per its isa entry.}];
   let Domain = [{as each op's isa entry.}];
@@ -935,12 +950,14 @@ def R_triton_atlas_tt_reduce_addf_bf16_result : Rule {  // triton-atlas/tt.reduc
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:addf:bf16.result"];
-  let Meaning = [{a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to right with the VPU add, starting from the first tile's sum.}];
-  let Lowering = [{VREDSUM_ROW per tile, then VPU add left to right.}];
+  let Status = "implemented";
+  let Meaning = [{a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to right with the VPU add, starting from a +0 seed tile.}];
+  let Lowering = [{a +0 seed tile, then VREDSUM_ROW per tile, each added to the running sum with the VPU add, left to right, as atlas-mlir's reduce_sum starts (reduction.py:201-211 at the pinned commit). One extra VPU add per row.}];
+  let Note = [{The seed changes one result: a row of all -0 sums to +0, where a sum started from the first tile would give -0. The same lowering serves every row sum, including a softmax denominator, where exp outputs are never -0, so the seed changes no value there.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{a pairwise FP32 tree rounded to BF16 per tile and a truncating add across tiles, instead of torch's f32 reduction order rounded once.}];
   let See = ["hw/arith.addf:bf16.result", "hw/arith.subf:bf16.result"];
-  let Because = [S_hw_vredsum_row_bf16_result, S_triton_atlas_authorities_strict];
+  let Because = [S_hw_vredsum_row_bf16_result, S_triton_atlas_authorities_strict, S_triton_atlas_tt_reduce_addf_bf16_result_seed];
 }
 
 def R_triton_atlas_tt_reduce_maximumf_bf16_result : Rule {  // triton-atlas/tt.reduce:maximumf:bf16.result
@@ -948,6 +965,7 @@ def R_triton_atlas_tt_reduce_maximumf_bf16_result : Rule {  // triton-atlas/tt.r
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:maximumf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a row max is one VPU row max per tile, then the tile results combined left to right with the element-wise VPU max.}];
   let Lowering = [{VREDMAX_ROW per tile, then VPU max.}];
   let Domain = [{every BF16 code.}];
@@ -961,6 +979,7 @@ def R_triton_atlas_tt_reduce_maxnumf_bf16_result : Rule {  // triton-atlas/tt.re
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:maxnumf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a row max is one VPU row max per tile, then the tile results combined left to right with the element-wise VPU max. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{VREDMAX_ROW per tile, then VPU max.}];
   let Domain = [{every BF16 code.}];
@@ -975,6 +994,7 @@ def R_triton_atlas_tt_reduce_minimumf_bf16_result : Rule {  // triton-atlas/tt.r
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:minimumf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a row min is one VPU row min per tile, then the tile results combined left to right with the element-wise VPU min.}];
   let Lowering = [{VREDMIN_ROW per tile, then VPU min.}];
   let Domain = [{every BF16 code.}];
@@ -988,6 +1008,7 @@ def R_triton_atlas_tt_reduce_minnumf_bf16_result : Rule {  // triton-atlas/tt.re
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:minnumf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a row min is one VPU row min per tile, then the tile results combined left to right with the element-wise VPU min. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{VREDMIN_ROW per tile, then VPU min.}];
   let Domain = [{every BF16 code.}];
@@ -1001,6 +1022,7 @@ def R_hw_arith_maximumf_bf16_result : Rule {  // hw/arith.maximumf:bf16.result
   let Subject = Site_arith_maximumf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{maximum(a, b) is one VPU max on the raw-bit total order; on a tie the right operand is kept.}];
   let Lowering = [{one VPU max.}];
   let Domain = [{every BF16 code.}];
@@ -1012,6 +1034,7 @@ def R_hw_arith_maxnumf_bf16_result : Rule {  // hw/arith.maxnumf:bf16.result
   let Subject = Site_arith_maxnumf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{maximum(a, b) is one VPU max on the raw-bit total order; on a tie the right operand is kept. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{one VPU max.}];
   let Domain = [{every BF16 code.}];
@@ -1025,6 +1048,7 @@ def R_hw_arith_minimumf_bf16_result : Rule {  // hw/arith.minimumf:bf16.result
   let Subject = Site_arith_minimumf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{minimum(a, b) is one VPU min on the raw-bit total order; on a tie the right operand is kept.}];
   let Lowering = [{one VPU min.}];
   let Domain = [{every BF16 code.}];
@@ -1036,6 +1060,7 @@ def R_hw_arith_minnumf_bf16_result : Rule {  // hw/arith.minnumf:bf16.result
   let Subject = Site_arith_minnumf_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{minimum(a, b) is one VPU min on the raw-bit total order; on a tie the right operand is kept. The same instruction serves the NaN-propagating op.}];
   let Lowering = [{one VPU min.}];
   let Domain = [{every BF16 code.}];
@@ -1050,6 +1075,7 @@ def R_triton_atlas_tt_clampf_bf16_result : Rule {  // triton-atlas/tt.clampf:bf1
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.clampf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{clamp(x, lo, hi) is min(max(x, lo), hi), each per hw/arith.maximumf:bf16.result and hw/arith.minimumf:bf16.result.}];
   let Lowering = [{one VPU max, then one VPU min.}];
   let Domain = [{every BF16 code.}];
@@ -1166,6 +1192,7 @@ def R_hw_float_nan : Rule {  // hw/float.nan
   let Aspect = "nan";
   let Profiles = [Profile_isa];
   let Authority = Auth_hw;
+  let Status = "implemented";
   let Meaning = [{NaN and infinity follow each instruction's hardware behaviour, as its isa entry states: arithmetic NaN results are the canonical 0x7FC0, the unary tables return their stored outputs, and PACK flushes NaN to +0 and saturates infinities to +-448.}];
   let Lowering = [{none of its own; each op's entry applies.}];
   let Domain = [{every BF16 code.}];
@@ -1216,6 +1243,7 @@ def R_triton_atlas_float_nan : Rule {  // triton-atlas/float.nan
   let Aspect = "nan";
   let Profiles = [Profile_torch];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{NaN and infinity follow the source op, never the quantizer's behaviour. A NaN or infinite input outside an entry's stated domain is refused.}];
   let Lowering = [{each entry's domain states which special values it admits.}];
   let Domain = [{as each entry states.}];
@@ -1238,6 +1266,7 @@ def R_triton_atlas_tt_load_masked_result : Rule {  // triton-atlas/tt.load:maske
   let Subject = Site_tt_load_masked;
   let Profiles = [Profile_isa, Profile_torch];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{masked-off lanes hold exactly the kernel's `other` value}];
   let Lowering = [{the load fills masked-off lanes with `other` before any arithmetic reads them.}];
   let Domain = [{masks pass 4 can resolve at compile time; `other` a constant. Any other mask is refused.}];
@@ -1249,6 +1278,7 @@ def R_triton_atlas_tt_store_f32_result : Rule {  // triton-atlas/tt.store:f32.re
   let Subject = Site_tt_store_f32;
   let Profiles = [Profile_isa, Profile_torch];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{an f32 store writes the value exactly; under the f32 policy the value is BF16-representable, so the store is an exact widening}];
   let Lowering = [{the BF16 value widened exactly into the f32 output buffer.}];
   let Domain = [{values the f32 policy produced; every BF16 value widens exactly.}];
@@ -1272,6 +1302,7 @@ def R_triton_atlas_arith_constant_f32_result_f32_arithmetic_bf16 : Rule {  // tr
   let When = [Setting<f32_arithmetic, "bf16">];
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{an f32 constant is rounded once to the nearest BF16 (ties to even) and listed as retyped}];
   let Lowering = [{the constant rounded once to BF16 at compile time.}];
   let Domain = [{every finite f32 constant.}];
@@ -1296,6 +1327,7 @@ def R_triton_atlas_arith_extf_bf16_f32_result : Rule {  // triton-atlas/arith.ex
   let Subject = Site_arith_extf_bf16_f32;
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{widening is exact}];
   let Lowering = [{no instruction: the BF16 value is kept.}];
   let Domain = [{every BF16 code.}];
@@ -1307,6 +1339,7 @@ def R_triton_atlas_tt_fp_to_fp_bf16_f32_result : Rule {  // triton-atlas/tt.fp_t
   let Subject = Site_tt_fp_to_fp_bf16_f32;
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{widening is exact}];
   let Lowering = [{no instruction: the BF16 value is kept.}];
   let Domain = [{every BF16 code.}];
@@ -1318,6 +1351,7 @@ def R_triton_atlas_arith_truncf_f32_bf16_result : Rule {  // triton-atlas/arith.
   let Subject = Site_arith_truncf_f32_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{the operand is already a BF16 value under the f32 policy, so narrowing is exact (and equals round-to-nearest- even)}];
   let Lowering = [{no instruction: the value is already BF16.}];
   let Domain = [{values the f32 policy keeps BF16-representable, and a tt.dot_scaled result.}];
@@ -1329,6 +1363,7 @@ def R_triton_atlas_tt_fp_to_fp_f32_bf16_result : Rule {  // triton-atlas/tt.fp_t
   let Subject = Site_tt_fp_to_fp_f32_bf16;
   let Profiles = [Profile_isa];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{as arith.truncf:f32->bf16}];
   let Lowering = [{no instruction: the value is already BF16.}];
   let Domain = [{values the f32 policy keeps BF16-representable, and a tt.dot_scaled result.}];

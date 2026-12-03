@@ -723,7 +723,19 @@ struct Emitter {
     if (seed.kind == Cell::Splat &&
         (seed.bits == identity ||
          (kind == "row_sum" && seed.bits == kNegZero))) {
-      // An identity start is dropped: the virtual reduction takes none.
+      // The virtual reduction takes no start, so an identity start is dropped
+      // for a max and a min. A sum starts from a +0 seed tile, as atlas-mlir's
+      // reduce_sum does (atlas-mlir@65c8d22c reduction.py:201-211): the first
+      // tile's sum is added to +0, so an all -0 row gives +0. Rule
+      // triton-atlas/tt.reduce:addf:bf16.result.
+      if (kind == "row_sum") {
+        FailureOr<unsigned> seeded =
+            binary(op, "add", reduced, addCell(splat(kZero)));
+        if (failed(seeded))
+          return failure();
+        cells[*seeded].reduction = kind;
+        reduced = *seeded;
+      }
     } else if (seed.kind == Cell::Ready && seed.reduction == kind) {
       // A row spanning several tiles: the partial result passes through the
       // init.
