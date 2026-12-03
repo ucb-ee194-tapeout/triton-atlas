@@ -62,7 +62,7 @@ module {
 class MetadataExportTest(unittest.TestCase):
 
     def manifest(self):
-        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v2.json").read_text())
+        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v3.json").read_text())
         golden["name"] = "copy"
         return json.dumps(golden)
 
@@ -83,12 +83,12 @@ class MetadataExportTest(unittest.TestCase):
 
     def test_native_producer_and_determinism(self):
         command = [
-            shutil.which("triton-atlas-opt"),
-            str(ROOT / "test/convert/metadata.mlir"), "--convert-triton-to-atlas-virtual",
-            "--verify-atlas-virtual-stream"
+            shutil.which("triton-atlas-opt"), "-", "--convert-triton-to-atlas-virtual", "--verify-atlas-virtual-stream"
         ]
-        first = subprocess.check_output(command, text=True)
-        self.assertEqual(first, subprocess.check_output(command, text=True))
+        # The lit file holds several cases split by "// -----"; the golden check uses the first (default options).
+        source = (ROOT / "test/convert/metadata.mlir").read_text().split("// -----")[0]
+        first = subprocess.check_output(command, input=source, text=True)
+        self.assertEqual(first, subprocess.check_output(command, input=source, text=True))
         context, module = self.parse(first)
         metadata = {}
         compiler._export_kernel_metadata(module, metadata)
@@ -97,6 +97,10 @@ class MetadataExportTest(unittest.TestCase):
         self.assertEqual(manifest["inputs"][1]["offset"], 96)
         self.assertEqual(manifest["inputs"][1]["other"], 0xFF80)
         self.assertEqual(manifest["dram_base"], {"input": 0x91000000, "output": 0x91001000})
+        # The pass test's module has no numerics tags: every option reads as its default.
+        self.assertEqual(manifest["numerics"]["profile"], "isa")
+        self.assertEqual(manifest["numerics"]["options"]["matmul_unit"], {"value": "mxu1", "explicit": False})
+        self.assertEqual(manifest["numerics"]["rules_not_torch_exact"], [])
 
     def test_native_options_handoff(self):
         context, module = self.parse(COPY_BF16_TILE)
@@ -106,6 +110,37 @@ class MetadataExportTest(unittest.TestCase):
         manifest = json.loads(metadata["ttatlas_kernel"])
         self.assertEqual(manifest["dram_base"], {"input": 0x90002000, "output": 0x90002800})
         self.assertEqual(metadata["num_warps"], 1)
+        self.assertEqual(manifest["numerics"]["options"]["exp_clamp"], {"value": False, "explicit": False})
+
+    def test_numerics_options_reach_manifest(self):
+        backend = compiler.AtlasBackend(types.SimpleNamespace(backend="atlas", arch="virtual"))
+        for kwargs, profile, option, expected in (
+            ({"numerics_profile": "torch"}, "torch", "f32_arithmetic", {"value": "refuse", "explicit": False}),
+            ({"exp_clamp": True}, "isa", "exp_clamp", {"value": True, "explicit": True}),
+            ({"matmul_unit": "mxu1"}, "isa", "matmul_unit", {"value": "mxu1", "explicit": True}),
+            ({"matmul_unit": "mxu0"}, "isa", "matmul_unit", {"value": "mxu0", "explicit": True}),
+            ({"fold_bias_into_dot": True}, "isa", "fold_bias_into_dot", {"value": True, "explicit": True}),
+            ({"f32_arithmetic": "refuse"}, "isa", "f32_arithmetic", {"value": "refuse", "explicit": True}),
+        ):
+            with self.subTest(kwargs=kwargs):
+                context, module = self.parse(COPY_BF16_TILE)
+                module.context = context
+                metadata = {}
+                compiler.AtlasBackend.make_atlas_virtual(module, metadata, backend.parse_options(kwargs))
+                numerics = json.loads(metadata["ttatlas_kernel"])["numerics"]
+                self.assertEqual(numerics["profile"], profile)
+                self.assertEqual(numerics["options"][option], expected)
+                self.assertNotIn("dot_fp8_scales", numerics)
+
+    def test_quantize_fp8_needs_a_matching_pass(self):
+        # No pass matches the declared scales to their dots yet, so pass 7 refuses the option.
+        backend = compiler.AtlasBackend(types.SimpleNamespace(backend="atlas", arch="virtual"))
+        context, module = self.parse(COPY_BF16_TILE)
+        module.context = context
+        options = backend.parse_options({"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": [[1, -2]]})
+        # The pass names the reason in its diagnostic; the exception only says the pipeline failed.
+        with self.assertRaisesRegex(RuntimeError, "PassManager::run failed"):
+            compiler.AtlasBackend.make_atlas_virtual(module, {}, options)
 
     def test_options_validation_and_cache(self):
         defaults = compiler.AtlasOptions()
@@ -115,6 +150,51 @@ class MetadataExportTest(unittest.TestCase):
                                                                       "unknown"}, {"precision_policy": "unknown"}):
             with self.assertRaises(ValueError):
                 compiler.AtlasOptions(**kwargs)
+
+    def test_numerics_options(self):
+        defaults = compiler.AtlasOptions()
+        self.assertEqual((defaults.numerics_profile, defaults.matmul_unit, defaults.exp_clamp, defaults.f32_arithmetic),
+                         ("isa", "mxu1", False, "bf16"))
+        self.assertEqual((defaults.dot_bf16_operands, defaults.dot_fp8_scales), ("refuse", ()))
+        for kwargs in ({"exp_clamp": True}, {"matmul_unit": "mxu0"}, {"numerics_profile": "torch"},
+                       {"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": ((1, 1), )}):
+            self.assertNotEqual(defaults.hash(), compiler.AtlasOptions(**kwargs).hash())
+        # JSON turns tuples into lists; the options stay hashable.
+        listed = compiler.AtlasOptions(dot_bf16_operands="quantize_fp8", dot_fp8_scales=[[1, 2], [3, 4]])
+        self.assertEqual(listed.dot_fp8_scales, ((1, 2), (3, 4)))
+        hash(listed.dot_fp8_scales)
+        # Torch's effective f32 arithmetic is refuse.
+        self.assertEqual(compiler.AtlasOptions(numerics_profile="torch").f32_arithmetic, "refuse")
+        for kwargs, message in (
+            ({"numerics_profile": "fast"}, "numerics_profile"),
+            ({"matmul_unit": "mxu2"}, "matmul_unit"),
+            ({"f32_arithmetic": "f32"}, "f32_arithmetic"),
+            ({"dot_bf16_operands": "fp8"}, "dot_bf16_operands"),
+            ({"exp_clamp": 1}, "exp_clamp"),
+            ({"numerics_profile": "torch", "matmul_unit": "mxu0"}, "matmul_unit"),
+            ({"numerics_profile": "torch", "exp_clamp": True}, "exp_clamp"),
+            ({"numerics_profile": "torch", "fold_bias_into_dot": True}, "fold_bias_into_dot"),
+            ({"numerics_profile": "torch", "f32_arithmetic": "bf16", "numerics_explicit":
+              ("f32_arithmetic", )}, "f32_arithmetic"),
+            ({"dot_bf16_operands": "quantize_fp8"}, "dot_fp8_scales"),
+            ({"dot_fp8_scales": ((1, 2), )}, "dot_fp8_scales"),
+            ({"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": ((1, ), )}, "dot_fp8_scales"),
+            ({"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": ((1.0, 2), )}, "dot_fp8_scales"),
+            ({"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": 5}, "dot_fp8_scales"),
+            ({"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": ((128, 0), )}, "dot_fp8_scales"),
+            ({"dot_bf16_operands": "quantize_fp8", "dot_fp8_scales": ((0, -128), )}, "dot_fp8_scales"),
+            ({"numerics_explicit": ("bogus", )}, "numerics_explicit"),
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, message):
+                compiler.AtlasOptions(**kwargs)
+
+    def test_explicit_options_are_recorded(self):
+        backend = compiler.AtlasBackend(types.SimpleNamespace(backend="atlas", arch="virtual"))
+        self.assertEqual(backend.parse_options({}).numerics_explicit, ())
+        self.assertEqual(backend.parse_options({"exp_clamp": False, "num_warps": 1}).numerics_explicit, ("exp_clamp", ))
+        # A saved specialization passes every field back, so its own list wins.
+        saved = backend.parse_options({"matmul_unit": "mxu0"}).__dict__
+        self.assertEqual(backend.parse_options(saved).numerics_explicit, ("matmul_unit", ))
 
     def parse(self, text):
         context = ir.context()
@@ -152,7 +232,7 @@ class MetadataExportTest(unittest.TestCase):
             compiler._export_kernel_metadata(module, {})
 
     def test_mismatched_name(self):
-        context, module = self.parse(self.function('{"version":2,"name":"other"}'))
+        context, module = self.parse(self.function('{"version":3,"name":"other"}'))
         with self.assertRaisesRegex(ValueError, "matching the Atlas function name"):
             compiler._export_kernel_metadata(module, {})
 

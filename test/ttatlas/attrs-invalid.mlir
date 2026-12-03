@@ -57,7 +57,7 @@ module attributes {ttatlas.precision_policy = "fp32"} {}
 
 // -----
 
-// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 2}}
+// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 3}}
 func.func @k() attributes {ttatlas.kernel = "{\22version\22: 1}"} {
   return
 }
@@ -105,3 +105,105 @@ func.func @res() -> (i32 {ttatlas.fold_bias_into_dot = 7 : i32}) {
 // Canonicalize rebuilds constants without their attributes, so tags on constants are rejected.
 // expected-error @below {{ttatlas.fold_bias_into_dot is on a constant; canonicalize drops attributes of constants, so tag the op that uses it}}
 %a = arith.constant {ttatlas.fold_bias_into_dot = true} 0 : i32
+
+// -----
+
+// expected-error @below {{ttatlas.numerics_profile must be isa or torch}}
+module attributes {ttatlas.numerics_profile = "fast"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.matmul_unit must be mxu1 or mxu0}}
+module attributes {ttatlas.matmul_unit = "mxu2"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.f32_arithmetic must be bf16 or refuse}}
+module attributes {ttatlas.f32_arithmetic = true} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_bf16_operands must be refuse or quantize_fp8}}
+module attributes {ttatlas.dot_bf16_operands = "fp8"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.exp_clamp must be a bool}}
+module attributes {ttatlas.exp_clamp = "on"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_fp8_scales must be a JSON array in a string}}
+module attributes {ttatlas.dot_fp8_scales = "{}"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.numerics_rules must be a list of strings}}
+module attributes {ttatlas.numerics_rules = [1 : i32]} {}
+
+// Module-level numerics conflicts: torch forbids the isa-only switches, and FP8 scales go with quantize_fp8.
+
+// -----
+
+// expected-error @below {{ttatlas.matmul_unit = mxu0 conflicts with numerics_profile = torch}}
+module attributes {ttatlas.numerics_profile = "torch", ttatlas.matmul_unit = "mxu0"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.exp_clamp = true conflicts with numerics_profile = torch}}
+module attributes {ttatlas.numerics_profile = "torch", ttatlas.exp_clamp = true} {}
+
+// -----
+
+// expected-error @below {{ttatlas.fold_bias_into_dot = true conflicts with numerics_profile = torch}}
+module attributes {ttatlas.numerics_profile = "torch", ttatlas.fold_bias_into_dot = true} {}
+
+// -----
+
+// expected-error @below {{ttatlas.f32_arithmetic = bf16 conflicts with numerics_profile = torch}}
+module attributes {ttatlas.numerics_profile = "torch", ttatlas.f32_arithmetic = "bf16"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_bf16_operands = quantize_fp8 needs a non-empty ttatlas.dot_fp8_scales}}
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_bf16_operands = quantize_fp8 needs a non-empty ttatlas.dot_fp8_scales}}
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_fp8_scales is non-empty but ttatlas.dot_bf16_operands is not quantize_fp8}}
+module attributes {ttatlas.dot_fp8_scales = "[[1, 2]]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_fp8_scales must be a list of [s_x, s_w] integer pairs}}
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[[1, 2, 3]]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_fp8_scales must be a list of [s_x, s_w] integer pairs}}
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[[1, 0.5]]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_fp8_scales must be exponents within [-127, 127] (E8M0 effective range)}}
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[[128, 0]]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.dot_fp8_scales must be exponents within [-127, 127] (E8M0 effective range)}}
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[[0, -128]]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.numerics_dot_scales must be a list of {s_x, s_w, loc} entries}}
+module attributes {ttatlas.numerics_dot_scales = "[{\22s_x\22: 1, \22s_w\22: 2}]"} {}
+
+// -----
+
+// expected-error @below {{ttatlas.numerics_dot_scales must be exponents within [-127, 127] (E8M0 effective range)}}
+module attributes {ttatlas.numerics_dot_scales = "[{\22s_x\22: 1, \22s_w\22: 200, \22loc\22: \22k.py:1:1\22}]"} {}

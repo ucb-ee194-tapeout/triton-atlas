@@ -106,7 +106,7 @@ class HandoffTest(unittest.TestCase):
                              "timed")
                     rejected(
                         baseline.replace("module attributes {",
-                                         "module attributes {ttatlas.kernel = \"{\\\"version\\\": 2}\", "),
+                                         "module attributes {ttatlas.kernel = \"{\\\"version\\\": 3}\", "),
                         "unexpected TTAtlas metadata")
                     rejected(
                         baseline.replace('"atlas.start"() :',

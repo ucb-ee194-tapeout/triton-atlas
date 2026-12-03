@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "name": "matmul_relu_kernel",
   "dram_base": {
     "input": 2415919104,
@@ -91,5 +91,36 @@
     1,
     1,
     1
-  ]
+  ],
+  "numerics": {
+    "profile": "isa",
+    "options": {
+      "numerics_profile": {
+        "value": "isa",
+        "explicit": false
+      },
+      "matmul_unit": {
+        "value": "mxu1",
+        "explicit": false
+      },
+      "exp_clamp": {
+        "value": false,
+        "explicit": false
+      },
+      "f32_arithmetic": {
+        "value": "bf16",
+        "explicit": false
+      },
+      "dot_bf16_operands": {
+        "value": "refuse",
+        "explicit": false
+      },
+      "fold_bias_into_dot": {
+        "value": false,
+        "explicit": false
+      }
+    },
+    "rules_not_torch_exact": [],
+    "f32_retyped": []
+  }
 }

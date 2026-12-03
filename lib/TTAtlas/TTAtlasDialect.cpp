@@ -6,6 +6,7 @@
 
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/Builders.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "llvm/ADT/STLExtras.h"
@@ -238,9 +239,74 @@ static LogicalResult verifyKernelJson(Operation *op, Attribute value) {
            << kKernel
            << " is not valid JSON: " << llvm::toString(parsed.takeError());
   const llvm::json::Object *object = parsed->getAsObject();
-  if (!object || object->getInteger("version") != 2)
+  if (!object || object->getInteger("version") != 3)
     return op->emitOpError()
-           << kKernel << " must be a JSON object with \"version\": 2";
+           << kKernel << " must be a JSON object with \"version\": 3";
+  return success();
+}
+
+// Parses `text` as JSON; nullopt if it is not valid JSON.
+static std::optional<llvm::json::Value> parseJson(StringRef text) {
+  llvm::Expected<llvm::json::Value> parsed = llvm::json::parse(text);
+  if (!parsed) {
+    llvm::consumeError(parsed.takeError());
+    return std::nullopt;
+  }
+  return std::move(*parsed);
+}
+
+// Whether `value` is a string attribute holding one of `choices`.
+static bool verifyChoice(Attribute value, ArrayRef<StringRef> choices) {
+  auto text = dyn_cast<StringAttr>(value);
+  return text && llvm::is_contained(choices, text.getValue());
+}
+
+// Conflicts between module-level numerics tags. Each rule is reported from one
+// of the tags it involves (`name`), so a conflict is reported once. Absent tags
+// take the defaults of AtlasOptions (compiler.py); under torch the default
+// f32_arithmetic is "refuse".
+static LogicalResult verifyNumericsConflicts(ModuleOp module, StringRef name) {
+  auto text = [&](StringRef tag, StringRef fallback) {
+    auto attr = module->getAttrOfType<StringAttr>(tag);
+    return attr ? attr.getValue() : fallback;
+  };
+  auto flag = [&](StringRef tag) {
+    auto attr = module->getAttrOfType<BoolAttr>(tag);
+    return attr && attr.getValue();
+  };
+  auto conflict = [&](const Twine &what) {
+    return module.emitOpError() << name << " " << what;
+  };
+  if (text(kNumericsProfile, "isa") == "torch") {
+    if (name == kMatmulUnit && text(kMatmulUnit, "mxu1") == "mxu0")
+      return conflict("= mxu0 conflicts with numerics_profile = torch");
+    if (name == kExpClamp && flag(kExpClamp))
+      return conflict("= true conflicts with numerics_profile = torch");
+    if (name == kFoldBiasIntoDot && flag(kFoldBiasIntoDot))
+      return conflict("= true conflicts with numerics_profile = torch");
+    if (name == kF32Arithmetic && text(kF32Arithmetic, "refuse") == "bf16")
+      return conflict("= bf16 conflicts with numerics_profile = torch");
+  }
+  if (name == kDotBf16Operands || name == kDotFp8Scales) {
+    bool quantize = text(kDotBf16Operands, "refuse") == "quantize_fp8";
+    bool hasScales = false;
+    if (auto scales = module->getAttrOfType<StringAttr>(kDotFp8Scales)) {
+      llvm::Expected<llvm::json::Value> parsed =
+          llvm::json::parse(scales.getValue());
+      if (parsed) {
+        const llvm::json::Array *list = parsed->getAsArray();
+        hasScales = list && !list->empty();
+      } else {
+        llvm::consumeError(parsed.takeError());
+      }
+    }
+    if (name == kDotBf16Operands && quantize && !hasScales)
+      return conflict(
+          "= quantize_fp8 needs a non-empty ttatlas.dot_fp8_scales");
+    if (name == kDotFp8Scales && hasScales && !quantize)
+      return conflict("is non-empty but ttatlas.dot_bf16_operands is not "
+                      "quantize_fp8");
+  }
   return success();
 }
 
@@ -280,6 +346,72 @@ static LogicalResult verifyTag(Operation *op, NamedAttribute attr) {
   }
   if (name == kFoldBiasIntoDot)
     return isa<BoolAttr>(value) ? success() : fail("a bool");
+  if (name == kNumericsProfile)
+    return verifyChoice(value, {"isa", "torch"}) ? success()
+                                                 : fail("isa or torch");
+  if (name == kMatmulUnit)
+    return verifyChoice(value, {"mxu1", "mxu0"}) ? success()
+                                                 : fail("mxu1 or mxu0");
+  if (name == kF32Arithmetic)
+    return verifyChoice(value, {"bf16", "refuse"}) ? success()
+                                                   : fail("bf16 or refuse");
+  if (name == kDotBf16Operands)
+    return verifyChoice(value, {"refuse", "quantize_fp8"})
+               ? success()
+               : fail("refuse or quantize_fp8");
+  if (name == kExpClamp)
+    return isa<BoolAttr>(value) ? success() : fail("a bool");
+  if (name == kNumericsDotScales) {
+    auto text = dyn_cast<StringAttr>(value);
+    std::optional<llvm::json::Value> parsed =
+        text ? parseJson(text.getValue()) : std::nullopt;
+    const llvm::json::Array *list = parsed ? parsed->getAsArray() : nullptr;
+    if (!list)
+      return fail("a JSON array in a string");
+    for (const llvm::json::Value &entry : *list) {
+      const llvm::json::Object *object = entry.getAsObject();
+      if (!object || !object->getString("loc"))
+        return fail("a list of {s_x, s_w, loc} entries");
+      for (StringRef key : {"s_x", "s_w"}) {
+        std::optional<int64_t> exponent = object->getInteger(key);
+        if (!exponent)
+          return fail("a list of {s_x, s_w, loc} entries");
+        if (*exponent < kE8m0MinExponent || *exponent > kE8m0MaxExponent)
+          return fail("exponents within [" + Twine(kE8m0MinExponent) + ", " +
+                      Twine(kE8m0MaxExponent) + "] (E8M0 effective range)");
+      }
+    }
+    return success();
+  }
+  if (name == kDotFp8Scales || name == kNumericsExplicit) {
+    auto text = dyn_cast<StringAttr>(value);
+    std::optional<llvm::json::Value> parsed =
+        text ? parseJson(text.getValue()) : std::nullopt;
+    const llvm::json::Array *list = parsed ? parsed->getAsArray() : nullptr;
+    if (!list)
+      return fail("a JSON array in a string");
+    if (name == kDotFp8Scales) {
+      for (const llvm::json::Value &pair : *list) {
+        const llvm::json::Array *items = pair.getAsArray();
+        if (!items || items->size() != 2 || !(*items)[0].getAsInteger() ||
+            !(*items)[1].getAsInteger())
+          return fail("a list of [s_x, s_w] integer pairs");
+        for (const llvm::json::Value &exponent : *items)
+          if (*exponent.getAsInteger() < kE8m0MinExponent ||
+              *exponent.getAsInteger() > kE8m0MaxExponent)
+            return fail("exponents within [" + Twine(kE8m0MinExponent) + ", " +
+                        Twine(kE8m0MaxExponent) + "] (E8M0 effective range)");
+      }
+    }
+    return success();
+  }
+  if (name == kNumericsRules || name == kNumericsF32Retyped) {
+    auto list = dyn_cast<ArrayAttr>(value);
+    if (list &&
+        llvm::all_of(list, [](Attribute a) { return isa<StringAttr>(a); }))
+      return success();
+    return fail("a list of strings");
+  }
   if (name == kKernel)
     return verifyKernelJson(op, value);
   return op->emitOpError() << "unknown tag " << name;
@@ -289,6 +421,9 @@ LogicalResult TTAtlasDialect::verifyOperationAttribute(Operation *op,
                                                        NamedAttribute attr) {
   if (failed(verifyTag(op, attr)))
     return failure();
+  if (auto module = dyn_cast<ModuleOp>(op))
+    if (failed(verifyNumericsConflicts(module, attr.getName().getValue())))
+      return failure();
   // Canonicalize folds and dedups constants by value and rebuilds them without
   // their attributes, so a tag on a constant would silently disappear.
   if (op->hasTrait<OpTrait::ConstantLike>() && attr.getName() != kSlot)

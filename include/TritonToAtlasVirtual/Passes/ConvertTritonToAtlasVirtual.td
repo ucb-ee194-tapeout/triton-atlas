@@ -7,7 +7,7 @@ def ConvertTritonToAtlasVirtual : Pass<"convert-triton-to-atlas-virtual", "mlir:
     over the specialized linalg ops. tt.func becomes an argument-free func.func: virtual_start, one virtual_input_* /
     virtual_output_bf16 per slot threaded on the state token, func.return of the final token; casts, loads,
     stores and address math are removed. The function carries atlas.input_dram_base / output_dram_base and
-    ttatlas.kernel (JSON, schema v2). An op with no pattern is an error naming it.
+    ttatlas.kernel (JSON, schema v3). An op with no pattern is an error naming it.
   }];
 
   // The ops this pass creates, and the ttatlas tags it reads; MLIR loads these dialects before the pass runs.

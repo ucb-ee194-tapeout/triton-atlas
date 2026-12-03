@@ -24,15 +24,15 @@ from . import PACKAGE_DIR, PLUGIN_LIBRARY
 
 @lru_cache(maxsize=1)
 def _kernel_validator():
-    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v2.schema.json").read_text())
+    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v3.schema.json").read_text())
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
 def _validate_kernel_metadata(manifest, name):
     parsed = json.loads(manifest)
-    if not isinstance(parsed, dict) or parsed.get("version") != 2 or parsed.get("name") != name:
-        raise ValueError("ttatlas.kernel must be a version-2 manifest matching the Atlas function name")
+    if not isinstance(parsed, dict) or parsed.get("version") != 3 or parsed.get("name") != name:
+        raise ValueError("ttatlas.kernel must be a version-3 manifest matching the Atlas function name")
     _kernel_validator().validate(parsed)
     for table in (parsed["inputs"], parsed["outputs"]):
         if [entry["index"] for entry in table] != list(range(len(table))):
@@ -67,6 +67,21 @@ def _export_kernel_metadata(mod, metadata):
     metadata["shared"] = 0
 
 
+# The options whose value the manifest records as default or explicit (spec/numerics.yaml).
+_NUMERICS_OPTIONS = ("numerics_profile", "matmul_unit", "exp_clamp", "f32_arithmetic", "dot_bf16_operands",
+                     "fold_bias_into_dot")
+_NUMERICS_CHOICES = {
+    "numerics_profile": ("isa", "torch"),
+    "matmul_unit": ("mxu1", "mxu0"),
+    "f32_arithmetic": ("bf16", "refuse"),
+    "dot_bf16_operands": ("refuse", "quantize_fp8"),
+}
+
+# atlas-hw: the effective exponent of an E8M0 scale code is min(code - 127, 127), so -127..127 (spec/numerics.yaml
+# scale.e8m0; mirrors kE8m0MinExponent/kE8m0MaxExponent in include/TTAtlas/TTAtlas.h).
+_E8M0_EXPONENTS = range(-127, 128)
+
+
 @dataclasses.dataclass(frozen=True)
 class AtlasOptions:
     # Fields Triton's frontend and CompiledKernel read from every backend's options.
@@ -96,6 +111,28 @@ class AtlasOptions:
     # it is for developing pass 7's load-accumulator pattern. Set on the module as ttatlas.fold_bias_into_dot,
     # which pass 2 reads.
     fold_bias_into_dot: bool = False
+    # Numerics options (spec/numerics.yaml). The profile sets what every op means; the rest are switches inside it.
+    # Each is written on the module as ttatlas.<name> (make_atlas_virtual) and recorded in the kernel manifest's
+    # `numerics` block with whether it was set or left at its default.
+    #   numerics_profile: "isa" (an op means what its Atlas sequence computes) or "torch" (what PyTorch computes).
+    #   matmul_unit: which MXU runs each K chain. "mxu0" is isa only.
+    #   exp_clamp: insert max(x, -200) before the exp table. isa only.
+    #   f32_arithmetic: "bf16" runs f32 element-wise work in BF16 and reports it; "refuse" makes it an error. Under
+    #     torch the effective value is always "refuse": the module and the manifest record "refuse", and asking for
+    #     "bf16" explicitly is an error. Left at the default, "bf16" means "the profile's choice".
+    #   dot_bf16_operands: "refuse" rejects a BF16 tl.dot operand; "quantize_fp8" quantizes it to FP8 with the scales in
+    #     dot_fp8_scales.
+    #   dot_fp8_scales: one (s_x, s_w) pair of integer power-of-two exponents per tt.dot, in TTIR program
+    #     order. Required with quantize_fp8, rejected without. A tuple of tuples so Triton's cache key stays hashable.
+    numerics_profile: str = "isa"
+    matmul_unit: str = "mxu1"
+    exp_clamp: bool = False
+    f32_arithmetic: str = "bf16"
+    dot_bf16_operands: str = "refuse"
+    dot_fp8_scales: tuple = ()
+    # The option names (of _NUMERICS_OPTIONS) the user passed, for the manifest's "explicit" flag. parse_options fills
+    # it; do not set it by hand. It is part of the cache key, so passing a default value explicitly recompiles.
+    numerics_explicit: tuple = ()
 
     # Backend placement choices participate in Triton's option/cache hash.
     precision_policy: str = "fp8-bf16-v1"
@@ -103,6 +140,48 @@ class AtlasOptions:
     dram_base: int = 0x90000000
 
     def __post_init__(self):
+        for name, allowed in _NUMERICS_CHOICES.items():
+            if getattr(self, name) not in allowed:
+                raise ValueError(f"unsupported {name}={getattr(self, name)!r}; choose one of {', '.join(allowed)}")
+        if type(self.exp_clamp) is not bool:
+            raise ValueError("exp_clamp must be a bool")
+        if type(self.fold_bias_into_dot) is not bool:
+            raise ValueError("fold_bias_into_dot must be a bool")
+        explicit = set(self.numerics_explicit)
+        if not explicit <= set(_NUMERICS_OPTIONS):
+            raise ValueError(f"numerics_explicit names unknown options: {sorted(explicit - set(_NUMERICS_OPTIONS))}")
+        object.__setattr__(self, "numerics_explicit", tuple(sorted(explicit)))
+        if self.numerics_profile == "torch":
+            if self.matmul_unit == "mxu0":
+                raise ValueError('matmul_unit="mxu0" is not available with numerics_profile="torch" (torch uses mxu1)')
+            if self.exp_clamp:
+                raise ValueError('exp_clamp=True is not available with numerics_profile="torch"')
+            if self.fold_bias_into_dot:
+                raise ValueError('fold_bias_into_dot=True is not available with numerics_profile="torch" '
+                                 "(torch refuses an accumulator seeded with a non-zero bias)")
+            if self.f32_arithmetic == "bf16" and "f32_arithmetic" in explicit:
+                raise ValueError('f32_arithmetic="bf16" is not available with numerics_profile="torch" '
+                                 '(torch refuses f32 element-wise work; use "refuse")')
+            # The default "bf16" means "the profile's choice", which under torch is "refuse".
+            object.__setattr__(self, "f32_arithmetic", "refuse")
+        try:
+            pairs = list(self.dot_fp8_scales)
+        except TypeError:
+            raise ValueError(f"dot_fp8_scales must be a sequence of (s_x, s_w) pairs, got {self.dot_fp8_scales!r}")
+        scales = []
+        for pair in pairs:
+            if (not isinstance(pair, (tuple, list)) or len(pair) != 2
+                    or any(type(exponent) is not int for exponent in pair)):
+                raise ValueError(f"dot_fp8_scales must hold (s_x, s_w) integer pairs, got {pair!r}")
+            if any(not _E8M0_EXPONENTS.start <= exponent < _E8M0_EXPONENTS.stop for exponent in pair):
+                raise ValueError(f"dot_fp8_scales exponents must be in [{_E8M0_EXPONENTS.start}, "
+                                 f"{_E8M0_EXPONENTS.stop - 1}] (E8M0 effective exponents), got {pair!r}")
+            scales.append(tuple(pair))
+        object.__setattr__(self, "dot_fp8_scales", tuple(scales))
+        if self.dot_bf16_operands == "quantize_fp8" and not scales:
+            raise ValueError('dot_bf16_operands="quantize_fp8" needs dot_fp8_scales: one (s_x, s_w) pair per tt.dot')
+        if self.dot_bf16_operands != "quantize_fp8" and scales:
+            raise ValueError('dot_fp8_scales is only used with dot_bf16_operands="quantize_fp8"')
         if self.precision_policy != "fp8-bf16-v1":
             raise ValueError("unsupported Atlas precision policy")
         if self.layout not in ("row_major", "tile_major"):
@@ -136,6 +215,12 @@ class AtlasBackend(BaseBackend):
 
     def parse_options(self, options: dict) -> object:
         args = {k: v for k, v in options.items() if k in AtlasOptions.__dataclass_fields__}
+        # Triton calls this with only what the user passed (kernel[grid](..., exp_clamp=True) or triton.compile's
+        # options; triton v3.9.0 python/triton/runtime/jit.py:711, compiler/compiler.py:243), so the names present
+        # are the explicit ones. A kernel rebuilt from a saved specialization passes every field, including
+        # numerics_explicit (jit.py:379-391, 873-876); that saved list wins.
+        if "numerics_explicit" not in args:
+            args["numerics_explicit"] = tuple(sorted(k for k in args if k in _NUMERICS_OPTIONS))
         args["arch"] = self.target.arch
         return AtlasOptions(**args)
 
@@ -208,6 +293,17 @@ class AtlasBackend(BaseBackend):
             # fold_bias_into_dot reaches pass 2 as a module tag (include/TTAtlas/TTAtlas.h), so every IR dump records it.
             mod.set_attr("ttatlas.fold_bias_into_dot", builder.get_bool_attr(options.fold_bias_into_dot))
             mod.set_attr("ttatlas.precision_policy", builder.get_string_attr(options.precision_policy))
+            # The numerics options (include/TTAtlas/TTAtlas.h). Triton's Python IR bindings build no array attributes,
+            # so the two lists go as JSON strings that the manifest producer reads back.
+            mod.set_attr("ttatlas.numerics_profile", builder.get_string_attr(options.numerics_profile))
+            mod.set_attr("ttatlas.matmul_unit", builder.get_string_attr(options.matmul_unit))
+            mod.set_attr("ttatlas.exp_clamp", builder.get_bool_attr(options.exp_clamp))
+            mod.set_attr("ttatlas.f32_arithmetic", builder.get_string_attr(options.f32_arithmetic))
+            mod.set_attr("ttatlas.dot_bf16_operands", builder.get_string_attr(options.dot_bf16_operands))
+            mod.set_attr("ttatlas.dot_fp8_scales",
+                         builder.get_string_attr(json.dumps([list(pair) for pair in options.dot_fp8_scales])))
+            mod.set_attr("ttatlas.numerics_explicit",
+                         builder.get_string_attr(json.dumps(list(options.numerics_explicit))))
             # Triton's Python IR bindings cannot build i64 or custom enum
             # attributes. This private handoff is normalized by our metadata
             # producer; shared typed encodings remain unchanged.

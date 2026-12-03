@@ -1,4 +1,4 @@
-// Pass 7: the DRAM bases and ttatlas.kernel (schema v2), from the slots the
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v3), from the slots the
 // emission walk read.
 #include "Emitter.h"
 #include "TTAtlas/AtlasTarget.h"
@@ -59,6 +59,110 @@ llvm::json::Object slotJson(ttatlas::SlotAttr slot) {
   return out;
 }
 
+// The manifest's `numerics` block: the profile, each option's value and whether
+// the user set it (ttatlas.numerics_explicit lists the names set; a module
+// without the tag, as in a pass test, has only defaults), the spec ids of rules
+// whose result is not exactly torch's, the ops retyped from f32 to BF16 and,
+// with quantize_fp8, the per-dot FP8 scales. Defaults below are AtlasOptions'
+// (compiler.py).
+LogicalResult numericsJson(ModuleOp module, llvm::json::Object &out,
+                           function_ref<LogicalResult(const Twine &)> fail) {
+  // A list option written by Python as a JSON string.
+  auto jsonArray = [&](StringRef tag, llvm::json::Array &result) {
+    auto text = module->getAttrOfType<StringAttr>(tag);
+    if (!text)
+      return success();
+    llvm::Expected<llvm::json::Value> parsed =
+        llvm::json::parse(text.getValue());
+    if (!parsed) {
+      llvm::consumeError(parsed.takeError());
+      return fail(Twine(tag) + " is not valid JSON");
+    }
+    const llvm::json::Array *list = parsed->getAsArray();
+    if (!list)
+      return fail(Twine(tag) + " must be a JSON array");
+    result = *list;
+    return success();
+  };
+  // A list a pass wrote as an ArrayAttr of StringAttr; absent means empty.
+  auto stringList = [&](StringRef tag, llvm::json::Array &result) {
+    Attribute attr = module->getAttr(tag);
+    if (!attr)
+      return success();
+    auto list = dyn_cast<ArrayAttr>(attr);
+    if (!list)
+      return fail(Twine(tag) + " must be a list of strings");
+    for (Attribute item : list) {
+      auto text = dyn_cast<StringAttr>(item);
+      if (!text)
+        return fail(Twine(tag) + " must be a list of strings");
+      result.push_back(text.getValue().str());
+    }
+    return success();
+  };
+
+  llvm::json::Array explicitNames;
+  if (failed(jsonArray(ttatlas::kNumericsExplicit, explicitNames)))
+    return failure();
+  auto isExplicit = [&](StringRef name) {
+    return llvm::any_of(explicitNames, [&](const llvm::json::Value &value) {
+      return value.getAsString() == name;
+    });
+  };
+  auto stringOption = [&](StringRef tag, StringRef fallback) {
+    auto text = module->getAttrOfType<StringAttr>(tag);
+    return text ? text.getValue().str() : fallback.str();
+  };
+  auto boolOption = [&](StringRef tag) {
+    auto flag = module->getAttrOfType<BoolAttr>(tag);
+    return flag && flag.getValue();
+  };
+
+  std::string profile = stringOption(ttatlas::kNumericsProfile, "isa");
+  llvm::json::Object options;
+  auto addOption = [&](StringRef name, llvm::json::Value value) {
+    options[name] = llvm::json::Object{{"value", std::move(value)},
+                                       {"explicit", isExplicit(name)}};
+  };
+  addOption("numerics_profile", profile);
+  addOption("matmul_unit", stringOption(ttatlas::kMatmulUnit, "mxu1"));
+  addOption("exp_clamp", boolOption(ttatlas::kExpClamp));
+  // Under torch the effective f32 arithmetic is refuse, so that is the default.
+  addOption("f32_arithmetic",
+            stringOption(ttatlas::kF32Arithmetic,
+                         profile == "torch" ? "refuse" : "bf16"));
+  addOption("dot_bf16_operands",
+            stringOption(ttatlas::kDotBf16Operands, "refuse"));
+  addOption("fold_bias_into_dot", boolOption(ttatlas::kFoldBiasIntoDot));
+
+  llvm::json::Array rules, retyped;
+  if (failed(stringList(ttatlas::kNumericsRules, rules)) ||
+      failed(stringList(ttatlas::kNumericsF32Retyped, retyped)))
+    return failure();
+  // The declared scales (ttatlas.dot_fp8_scales) carry no dot location. The
+  // manifest lists only per-dot entries {s_x, s_w, loc}, which a lowering pass
+  // writes as ttatlas.numerics_dot_scales once it has matched scales to dots.
+  llvm::json::Array dotScales;
+  bool quantize =
+      stringOption(ttatlas::kDotBf16Operands, "refuse") == "quantize_fp8";
+  if (quantize) {
+    if (!module->hasAttr(ttatlas::kNumericsDotScales))
+      return fail("dot_bf16_operands = quantize_fp8 is not supported yet: no "
+                  "pass has matched the scales to their dots (no " +
+                  Twine(ttatlas::kNumericsDotScales) + ")");
+    if (failed(jsonArray(ttatlas::kNumericsDotScales, dotScales)))
+      return failure();
+  }
+
+  out["profile"] = profile;
+  out["options"] = std::move(options);
+  out["rules_not_torch_exact"] = std::move(rules);
+  out["f32_retyped"] = std::move(retyped);
+  if (quantize)
+    out["dot_fp8_scales"] = std::move(dotScales);
+  return success();
+}
+
 } // namespace
 
 LogicalResult attachKernelMetadata(func::FuncOp function,
@@ -99,7 +203,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return failure();
 
   llvm::json::Object manifest;
-  manifest["version"] = 2;
+  manifest["version"] = 3;
   manifest["name"] = function.getSymName();
   manifest["dram_base"] =
       llvm::json::Object{{"input", base}, {"output", outputBase}};
@@ -113,6 +217,10 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     manifest[name] = std::move(slots);
   }
   manifest["grid"] = llvm::json::Array{1, 1, 1};
+  llvm::json::Object numerics;
+  if (failed(numericsJson(module, numerics, fail)))
+    return failure();
+  manifest["numerics"] = std::move(numerics);
   std::string text;
   llvm::raw_string_ostream(text) << llvm::json::Value(std::move(manifest));
   function->setAttr(ttatlas::kKernel, builder.getStringAttr(text));

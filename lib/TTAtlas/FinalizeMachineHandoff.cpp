@@ -31,8 +31,19 @@ struct FinalizeMachineHandoff
         failed(atlas::verifyAtlasTimingState(module, /*requireTimed=*/true)))
       return signalPassFailure();
 
-    SmallVector<StringRef> obsolete = {kLayout, kDramBase, kFoldBiasIntoDot,
-                                       kPrecisionPolicy};
+    SmallVector<StringRef> obsolete = {kLayout,
+                                       kDramBase,
+                                       kFoldBiasIntoDot,
+                                       kPrecisionPolicy,
+                                       kNumericsProfile,
+                                       kMatmulUnit,
+                                       kExpClamp,
+                                       kF32Arithmetic,
+                                       kDotBf16Operands,
+                                       kDotFp8Scales,
+                                       kNumericsExplicit,
+                                       kNumericsRules,
+                                       kNumericsF32Retyped};
     bool invalid = false;
     module.walk([&](Operation *op) {
       if (op != module.getOperation() &&
