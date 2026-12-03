@@ -116,8 +116,9 @@ spec states, not yet what the passes do.
 
 **Porting a GPU Triton kernel.** These are refused in both profiles, each with an error naming the op:
 - a `tl.dot` with BF16 or f32 operands, unless `dot_bf16_operands="quantize_fp8"` (the MXU takes only FP8);
-- a `tl.where`, comparison or clamp that depends on runtime data (the vector unit has no compare or select);
-  `tl.where` with a compile-time mask, and clamp as `max` then `min` under `isa`, are fine;
+- a `tl.where` or comparison that depends on runtime data (the vector unit has no compare or select);
+  `tl.where` with a compile-time mask is fine;
+- a clamp under `torch`; under `isa` a clamp compiles as `max` then `min`, also with runtime bounds;
 - `abs` (the vector unit has no bitwise instruction); `-x` compiles as `x * -1`;
 - `log`, `log2`, `sin` and `cos`, and `exp2` except on integer inputs under `isa`;
 - casts other than BF16 and f32, and `libdevice` calls other than `exp` and `rsqrt`.
