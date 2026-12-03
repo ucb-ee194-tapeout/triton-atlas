@@ -105,7 +105,7 @@ recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
                num::Rule rule,
                function_ref<void(const Twine &, StringRef)> emit) {
   StringRef id = num::ruleInfo(rule).id;
-  if (id == "triton-atlas/float.nan") {
+  if (id == TTATLAS_RULE(triton_atlas_float_nan)) {
     Attribute value = constant.getValue();
     if (anyFloat(value, [](const APFloat &x) { return x.isNaN(); })) {
       emit("a NaN constant; numerics_profile = torch refuses a NaN outside an "
@@ -273,11 +273,13 @@ LogicalResult recordRules(ModuleOp module) {
     // of the rule its BF16 site selects: the f32 rule says "as each op's isa
     // entry" or "as the BF16 op".
     StringRef domainRule = num::ruleInfo(*chosen.rule).id;
-    bool roundedOnce = domainRule == "triton-atlas/f32.arith.rounded_once";
+    bool roundedOnce =
+        domainRule == TTATLAS_RULE(triton_atlas_f32_arith_rounded_once);
     std::optional<num::Site> bf16Site;
     std::optional<num::Rule> bf16Rule;
     if ((roundedOnce ||
-         domainRule == "triton-atlas/f32.result@f32_arithmetic=bf16") &&
+         domainRule ==
+             TTATLAS_RULE(triton_atlas_f32_result_f32_arithmetic_bf16)) &&
         siteName.ends_with(":f32")) {
       std::string bf16Key = siteName.drop_back(3).str() + "bf16";
       if ((bf16Site = num::findSite(bf16Key))) {

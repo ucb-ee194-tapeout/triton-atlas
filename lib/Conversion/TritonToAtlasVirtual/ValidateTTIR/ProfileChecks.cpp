@@ -230,7 +230,7 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
         emit("another op reads the K loop's partial sum. numerics_profile = "
              "torch keeps that sum in f32; Atlas keeps a BF16 partial, so the "
              "other op would see a different value",
-             "export/tt.dot:f8.fusion");
+             TTATLAS_RULE(export_tt_dot_f8_fusion));
         return failure();
       }
       if (startsFromZero(init, loop))
@@ -246,7 +246,7 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
          "numerics_profile = torch rounds each matmul separately and joins "
          "them with one add; that is not lowered yet. Only an scf.for K loop "
          "with one tt.dot per iteration is accepted",
-         "export/tt.dot:f8.fusion");
+         TTATLAS_RULE(export_tt_dot_f8_fusion));
     return failure();
   }
   // The bias is one BF16 add after the chain (pass 2), so the add's rule
@@ -264,7 +264,7 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
        "(a bias or a residual). numerics_profile = torch needs the exact "
        "BF16 add for it, which is pending; the VPU add truncates, so it "
        "would give a different result",
-       "torch/arith.addf:bf16.result");
+       TTATLAS_RULE(torch_arith_addf_bf16_result));
   return failure();
 }
 
@@ -272,8 +272,8 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
   // A cast to BF16 is exact on the BF16 readout of a matmul, and on the one
   // f32 add, sub, mul or div of BF16 values that the cast rounds
   // (isRoundedOnce): it is the BF16 op's own rounding.
-  if (rule == "torch/arith.truncf:f32->bf16.result" ||
-      rule == "torch/tt.fp_to_fp:f32->bf16.result") {
+  if (rule == TTATLAS_RULE(torch_arith_truncf_f32_bf16_result) ||
+      rule == TTATLAS_RULE(torch_tt_fp_to_fp_f32_bf16_result)) {
     Value operand = op->getOperand(0);
     if (producedByDot(operand) || isRoundedOnce(operand.getDefiningOp()))
       return success();
@@ -286,7 +286,9 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
   }
   // An f32 constant is kept only when BF16 holds it exactly, so pass 5's
   // rounding changes nothing.
-  if (rule == "triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse") {
+  if (rule ==
+      TTATLAS_RULE(
+          triton_atlas_arith_constant_f32_result_f32_arithmetic_refuse)) {
     auto value = cast<arith::ConstantOp>(op).getValue();
     if (!anyFloat(value,
                   [](const APFloat &number) { return !exactInBf16(number); }))
@@ -300,10 +302,10 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
   // (hw/vmaximum.bf16.compare). A -0 constant operand is outside the domain,
   // also one that reaches a max or min tt.reduce, or arrives as a masked
   // load's pad.
-  if (rule == "torch/arith.maximumf:bf16.result" ||
-      rule == "torch/arith.maxnumf:bf16.result" ||
-      rule == "torch/arith.minimumf:bf16.result" ||
-      rule == "torch/arith.minnumf:bf16.result" ||
+  if (rule == TTATLAS_RULE(torch_arith_maximumf_bf16_result) ||
+      rule == TTATLAS_RULE(torch_arith_maxnumf_bf16_result) ||
+      rule == TTATLAS_RULE(torch_arith_minimumf_bf16_result) ||
+      rule == TTATLAS_RULE(torch_arith_minnumf_bf16_result) ||
       (maxMinCombiner(op) && rule.starts_with("atlas-mlir/tt.reduce:"))) {
     for (Value operand : op->getOperands()) {
       arith::ConstantOp constant = constantBehind(operand, true);

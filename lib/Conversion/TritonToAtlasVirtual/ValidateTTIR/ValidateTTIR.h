@@ -7,10 +7,21 @@
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/IR/TypeUtilities.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include "triton-atlas/Target/Numerics/Numerics.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 #include "triton/Dialect/Triton/IR/Types.h"
 
 namespace mlir::triton::validate {
+
+// The id of a rule, named by its enumerator:
+// TTATLAS_RULE(torch_arith_addf_bf16_result) is "torch/arith.addf:bf16.result".
+// An id the spec lacks does not compile, where a string literal would never
+// match.
+inline StringRef ruleId(ttatlas::numerics::Rule rule) {
+  return ttatlas::numerics::ruleInfo(rule).id;
+}
+#define TTATLAS_RULE(name)                                                     \
+  ::mlir::triton::validate::ruleId(::mlir::ttatlas::numerics::Rule::R_##name)
 
 // The error text of each illegal op in the inventory, "<kind>: <detail>".
 using Reasons = DenseMap<OperationName, std::string>;
