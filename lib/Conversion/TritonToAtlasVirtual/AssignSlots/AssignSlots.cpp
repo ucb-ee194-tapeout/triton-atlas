@@ -58,6 +58,13 @@ std::optional<APFloat> splatValue(Value value) {
   FloatAttr scalar;
   if (auto splat = value.getDefiningOp<SplatOp>())
     value = splat.getSrc();
+  if (auto constant = value.getDefiningOp<arith::ConstantOp>()) {
+    if (auto attr = dyn_cast<FloatAttr>(constant.getValue()))
+      return attr.getValue();
+    if (auto dense = dyn_cast<DenseFPElementsAttr>(constant.getValue());
+        dense && dense.isSplat())
+      return dense.getSplatValue<APFloat>();
+  }
   if (matchPattern(value, m_Constant(&scalar)))
     return scalar.getValue();
   DenseFPElementsAttr dense;

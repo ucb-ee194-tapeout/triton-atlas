@@ -34,6 +34,13 @@ struct FoldUnitExtentDimsCompat
     return "fold linalg unit dimensions without cross-image region cleanup";
   }
   void runOnOperation() override {
+    // Unit-dimension folding is optional for the Atlas emitter.  In the
+    // Triton Python runtime the wheel's tensor view canonicalizer can turn
+    // the static insert-slice chain used by multi-tile stores into dynamic
+    // views; keeping the original static chain lets slot assignment and
+    // emission describe every 32x32 output tile directly.
+    if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+      return;
     SmallVector<Operation *> snapshots;
     getOperation()->walk([&](linalg::GenericOp op) {
       snapshots.push_back(op->clone());
