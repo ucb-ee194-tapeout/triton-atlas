@@ -36,12 +36,11 @@ struct RejectUnsupported : ConversionPattern {
 
   LogicalResult matchAndRewrite(Operation *op, ArrayRef<Value>,
                                 ConversionPatternRewriter &) const override {
-    // Prints "atlas: unsupported <op>: "; the reason follows.
-    auto emit = [&] { return tta::emitUnsupported(op, ""); };
+    auto emit = [&](const Twine &reason) { tta::emitUnsupported(op, reason); };
     if (auto it = reasons->find(op->getName()); it != reasons->end())
-      emit() << it->second;
+      emit(it->second);
     else if (succeeded(checkConditions(op, emit))) // else it reported why
-      emit() << "not an op TTIR contains (not in pass 1's op inventory)";
+      emit("not an op TTIR contains (not in pass 1's op inventory)");
     return failure();
   }
 

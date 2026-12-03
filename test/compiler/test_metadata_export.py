@@ -3,6 +3,8 @@ import importlib.util
 import importlib.metadata
 import json
 import copy
+import dataclasses
+import pickle
 import subprocess
 import shutil
 from pathlib import Path
@@ -62,7 +64,7 @@ module {
 class MetadataExportTest(unittest.TestCase):
 
     def manifest(self):
-        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v2.json").read_text())
+        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v3.json").read_text())
         golden["name"] = "copy"
         return json.dumps(golden)
 
@@ -116,6 +118,64 @@ class MetadataExportTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compiler.AtlasOptions(**kwargs)
 
+    def test_numerics_options_follow_the_spec(self):
+        spec = json.loads((PLUGIN.parent / "numerics.json").read_text())
+        defaults = compiler.AtlasOptions()
+        isa_defaults = spec["profile_defaults"].get("isa", {})
+        for name, option in spec["options"].items():
+            expected = tuple(option["default"]) if option["type"] == "dot_scales" else option["default"]
+            self.assertEqual(getattr(defaults, name), isa_defaults.get(name, expected), name)
+        # The manifest schema writes the option values out; they must equal the spec's.
+        schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v3.schema.json").read_text())
+        written = schema["properties"]["numerics"]["properties"]["options"]["properties"]
+        self.assertEqual(set(written), set(spec["options"]))
+        for name, option in spec["options"].items():
+            if option["type"] != "dot_scales":
+                self.assertEqual(written[name]["properties"]["value"]["enum"], option["values"], name)
+        # An option left unset takes the profile's default; set, a forbidden value is an error.
+        self.assertEqual(compiler.AtlasOptions(numerics_profile="torch").f32_arithmetic, "refuse")
+        self.assertIs(compiler.AtlasOptions(numerics_profile="torch").exp_clamp, False)
+        self.assertIs(defaults.exp_clamp, True)
+        for assignment in spec["profile_forbids"]["torch"]:
+            name, _, text = assignment.partition("=")
+            value = {"true": True, "false": False}.get(text, text)
+            with self.assertRaisesRegex(ValueError, "not available with numerics_profile='torch'"):
+                compiler.AtlasOptions(numerics_profile="torch", **{name: value})
+        for kwargs in ({"matmul_unit": "mxu2"}, {"exp_clamp": 1}, {"dot_bf16_operands": "quantize_fp8"},
+                       {"dot_fp8_scales": (("k.py:1:1", 0, 0), )}, {"numerics_explicit": ("layout", )}):
+            with self.assertRaises(ValueError):
+                compiler.AtlasOptions(**kwargs)
+        quantize = compiler.AtlasOptions(dot_bf16_operands="quantize_fp8", dot_fp8_scales=[("k.py:9:1", 1, 2),
+                                                                                           ("k.py:3:1", -127, 127)])
+        self.assertEqual(quantize.dot_fp8_scales, (("k.py:3:1", -127, 127), ("k.py:9:1", 1, 2)))
+        for scales in ([("k.py:1:1", 0, 0), ("k.py:1:1", 1, 1)], [("k.py:1:1", 128, 0)], [("", 0, 0)]):
+            with self.assertRaises(ValueError):
+                compiler.AtlasOptions(dot_bf16_operands="quantize_fp8", dot_fp8_scales=scales)
+
+    def test_parse_options_records_explicit_names(self):
+        backend = compiler.AtlasBackend.__new__(compiler.AtlasBackend)
+        backend.target = types.SimpleNamespace(arch="virtual")
+        options = backend.parse_options({"exp_clamp": True, "f32_arithmetic": None, "layout": "tile_major"})
+        self.assertEqual(options.numerics_explicit, ("exp_clamp", ))
+        self.assertEqual(options.f32_arithmetic, "bf16")
+        # A kernel rebuilt from a saved specialization passes every field; its saved list wins.
+        saved = backend.parse_options({**dataclasses.asdict(options), "numerics_explicit": ("matmul_unit", )})
+        self.assertEqual(saved.numerics_explicit, ("matmul_unit", ))
+
+    def test_refusal_raises_with_op_and_location(self):
+        context, module = self.parse(
+            COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.sqrt %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
+        module.context = context
+        with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
+            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions())
+        self.assertEqual(caught.exception.op, "math.sqrt")
+        self.assertTrue(caught.exception.reason.startswith("no lowering yet"), caught.exception.refusals)
+        self.assertTrue(caught.exception.loc)
+        self.assertIsNone(caught.exception.rule)
+        copied = pickle.loads(pickle.dumps(caught.exception))
+        self.assertEqual((copied.op, copied.refusals), (caught.exception.op, caught.exception.refusals))
+        self.assertEqual(compiler._take_refusals(), [])
+
     def parse(self, text):
         context = ir.context()
         ir.load_dialects(context)
@@ -152,7 +212,7 @@ class MetadataExportTest(unittest.TestCase):
             compiler._export_kernel_metadata(module, {})
 
     def test_mismatched_name(self):
-        context, module = self.parse(self.function('{"version":2,"name":"other"}'))
+        context, module = self.parse(self.function('{"version":3,"name":"other"}'))
         with self.assertRaisesRegex(ValueError, "matching the Atlas function name"):
             compiler._export_kernel_metadata(module, {})
 
