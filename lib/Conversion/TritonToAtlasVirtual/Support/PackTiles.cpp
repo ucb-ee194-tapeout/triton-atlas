@@ -5,10 +5,6 @@
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton-atlas/Target/AtlasTarget.h"
 
-#include "llvm/Support/raw_ostream.h"
-
-#include <cstdlib>
-
 namespace mlir::triton {
 namespace {
 
@@ -79,19 +75,6 @@ std::optional<SmallVector<PackTile>> outputTiles(linalg::UnPackOp unpack) {
     grid[0] = PackTile{expand, 0, 0};
   } else {
     while (auto insert = source.getDefiningOp<tensor::InsertSliceOp>()) {
-      if (std::getenv("TTATLAS_TRACE_OPS")) {
-        llvm::errs() << "ttatlas output insert offsets=";
-        for (int64_t value : insert.getStaticOffsets())
-          llvm::errs() << value << ",";
-        llvm::errs() << " sizes=";
-        for (int64_t value : insert.getStaticSizes())
-          llvm::errs() << value << ",";
-        llvm::errs() << " strides=";
-        for (int64_t value : insert.getStaticStrides())
-          llvm::errs() << value << ",";
-        llvm::errs() << " source=" << insert.getSourceType()
-                     << " dest=" << insert.getDestType() << "\n";
-      }
       auto tile = tileSlice(insert, gridRank);
       if (!tile || tile->row >= rows || tile->col >= cols) {
         ttatlas::emitUnsupported(unpack, "a stored tensor must be built from "

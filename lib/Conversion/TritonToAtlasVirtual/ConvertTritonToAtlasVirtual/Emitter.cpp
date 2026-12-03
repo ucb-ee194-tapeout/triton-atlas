@@ -44,7 +44,6 @@ constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
 // an output 15, every other op at least one. Checked on four of the lit tests'
 // kernels: the sum of these never exceeds the words atlas-mlir emits.
 constexpr unsigned kBF16InputWords = 16, kFP8InputWords = 11, kOutputWords = 15;
-constexpr int64_t kTile = 32;
 
 // One tile (or one 32-vector). Pending: a slot not yet read. Splat: every
 // element is `bits`. Ready: an Atlas value. ChainMid: a K chain's matmul that
@@ -208,13 +207,6 @@ struct Emitter {
     if (auto constant = value.getDefiningOp<arith::ConstantOp>())
       if (auto scalar = dyn_cast<FloatAttr>(constant.getValue()))
         return addCell(splat(bf16Bits(scalar.getValue())));
-    if (std::getenv("TTATLAS_TRACE_OPS")) {
-      Operation *def = value.getDefiningOp();
-      llvm::errs() << "ttatlas missing tile type=" << value.getType()
-                   << " def="
-                   << (def ? def->getName().getStringRef() : "block-arg")
-                   << "\n";
-    }
     return reject(user, "an operand is not one defined tile (pass 4 leaves one "
                         "tile per compute value)");
   }
@@ -513,7 +505,7 @@ struct Emitter {
       } else {
         auto source = tiles.find(op.getSource());
         if (source == tiles.end() && !std::getenv("TTATLAS_PLUGIN_RUNTIME"))
-          return reject(op, "a pack of anything but a load (pass 4 folds "
+          return reject(op, "a pack of anything but a tt.load (pass 4 folds "
                            "packs of empty or constant tensors)");
         if (source == tiles.end())
           return reject(op, "a pack source has no tiles");
@@ -600,18 +592,6 @@ struct Emitter {
   LogicalResult extractSlice(tensor::ExtractSliceOp op) {
     auto found = tiles.find(op.getSource());
     if (found == tiles.end()) {
-      // A slice can be the view consumed by a linalg.pack before that pack
-      // has introduced Atlas tiles.  Preserve the host-boundary marker just
-      // like the cast path; requiring a tile here would reject valid packed
-      // loads in the Triton plugin runtime.
-      if (hostIn.contains(op.getSource())) {
-        hostIn.insert(op.getResult());
-        return success();
-      }
-      if (hostOut.contains(op.getSource())) {
-        hostOut.insert(op.getResult());
-        return success();
-      }
       if (op.getSource().getDefiningOp<tensor::EmptyOp>())
         return success();
       if (std::getenv("TTATLAS_TRACE_OPS")) {
@@ -644,26 +624,8 @@ struct Emitter {
                    llvm::all_of(source.grid, [](int64_t extent) {
                      return extent == 1;
                    });
-    bool dynamicOffsets =
-        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic);
-    // A dense accumulator seed can be tiled before unit-dimension folding.
-    // Its dynamic row/column view is still a vector of identical zero cells;
-    // preserve the splat cell instead of asking the tile-grid region mapper to
-    // resolve a runtime coordinate that cannot affect the value.
-    bool uniform = !source.cells.empty() && source.cells.front() != kNone &&
-                   llvm::all_of(source.cells, [&](unsigned cell) {
-                     return cell == source.cells.front();
-                   });
-    if (dynamicOffsets && uniform && resultShape.size() == 2 &&
-        resultShape[0] == 1 && resultShape[1] > 0 &&
-        resultShape[1] % kTile == 0) {
-      // All cells are identical, so a single logical tile is sufficient for
-      // the accumulator view (the following matmul consumes one tile).
-      tiles[op.getResult()] = single(source.cells.front(), resultShape.size());
-      return success();
-    }
     if (vectorView && oneCell &&
-        dynamicOffsets) {
+        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic)) {
       tiles[op.getResult()] = Tiles{{1}, source.cells, 1};
       return success();
     }
@@ -678,11 +640,6 @@ struct Emitter {
       llvm::errs() << " strides=";
       for (int64_t value : op.getStaticStrides())
         llvm::errs() << value << ",";
-      llvm::errs() << " grid=";
-      for (int64_t value : source.grid)
-        llvm::errs() << value << ",";
-      llvm::errs() << " tileRank=" << source.tileRank
-                   << " cells=" << source.cells.size();
       llvm::errs() << "\n";
     }
     FailureOr<SmallVector<unsigned>> flat =
@@ -766,14 +723,6 @@ struct Emitter {
   LogicalResult reshape(Operation *op, Value input, Value output) {
     auto found = tiles.find(input);
     if (found == tiles.end()) {
-      if (hostIn.contains(input)) {
-        hostIn.insert(output);
-        return success();
-      }
-      if (hostOut.contains(input)) {
-        hostOut.insert(output);
-        return success();
-      }
       // The unit-dimension compatibility pass can reshape the destination
       // tensor.empty used by linalg.pack/unpack.  It is only an allocation
       // shape helper, not a data tile, so there is deliberately no tile entry
@@ -829,34 +778,6 @@ struct Emitter {
           return load && load.getOther() == use.get();
         }))
       return success();
-    auto dense = dyn_cast<DenseFPElementsAttr>(op.getValue());
-    // Triton lowers a tiled accumulator initialized to zero as one dense
-    // tensor (for example 64x64), then extracts and reinserts individual
-    // 32x32 tiles around the matmul chain.  It is not a host constant: every
-    // tile is the same zero seed.  Keep that structure in the tile map so
-    // the output chain can be followed by the emitter.  The plugin runtime
-    // leaves unit-extent folding disabled because that compatibility fold can
-    // produce malformed linalg shapes, so this case must be handled here.
-    bool zeroAccumulator =
-        dense && dense.isSplat() && dense.getSplatValue<APFloat>().isZero() &&
-        type.getRank() == 2 &&
-        ((type.getDimSize(0) >= 32 && type.getDimSize(1) >= 32 &&
-          type.getDimSize(0) % 32 == 0 && type.getDimSize(1) % 32 == 0) ||
-         (type.getDimSize(0) == 1 && type.getDimSize(1) % 32 == 0) ||
-         (type.getDimSize(1) == 1 && type.getDimSize(0) % 32 == 0));
-    if (zeroAccumulator) {
-      if (type.getDimSize(0) == 1 || type.getDimSize(1) == 1) {
-        tiles[op.getResult()] = single(addCell(splat(kZero)), 2);
-        return success();
-      }
-      Tiles result;
-      result.tileRank = 2;
-      result.grid = {type.getDimSize(0) / 32, type.getDimSize(1) / 32};
-      unsigned cell = addCell(splat(kZero));
-      result.cells.assign(tileCount(result.grid), cell);
-      tiles[op.getResult()] = result;
-      return success();
-    }
     bool rowVector = type.getRank() == 2 && type.getDimSize(0) == 1 &&
                      type.getDimSize(1) == 32;
     int64_t tileRank = (type.getRank() == 1 || rowVector) ? 1 : 2;
@@ -866,18 +787,8 @@ struct Emitter {
                      [](int64_t extent) { return extent == 32; }) &&
         (type.getRank() != 2 || type.getDimSize(0) == 32 || rowVector);
     if (!tiled) {
-      if (std::getenv("TTATLAS_TRACE_OPS")) {
-        llvm::errs() << "ttatlas constant rejected type=" << type << " users=";
-        for (Operation *user : op->getUsers()) {
-          llvm::errs() << user->getName().getStringRef() << ",";
-          if (isa<linalg::MatmulOp>(user)) {
-            llvm::errs() << " matmul_operands=";
-            for (Value operand : user->getOperands())
-              llvm::errs() << operand.getType() << ";";
-          }
-        }
-        llvm::errs() << "\n";
-      }
+      if (std::getenv("TTATLAS_TRACE_OPS"))
+        llvm::errs() << "ttatlas constant rejected type=" << type << "\n";
       return reject(op, "a constant tensor that is not one 32x32 tile, one "
                         "32-vector or a grid of 32x32 tiles");
     }
@@ -905,6 +816,7 @@ struct Emitter {
       tiles[op.getResult()] = result;
       return success();
     }
+    auto dense = dyn_cast<DenseFPElementsAttr>(op.getValue());
     if (!dense || !dense.isSplat())
       return reject(op, "a tile constant that is not a splat needs a slot (the "
                         "host writes it)");
