@@ -148,10 +148,12 @@ void buildLegalizeShapesPipeline(OpPassManager &pm) {
   pm.addPass(createTileGrid()); // 4c
   addTraceCheckpoint(pm);
   addCleanup(pm);
-  if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
-    pm.addPass(std::make_unique<FoldUnitExtentDimsCompat>());
-  else
-    pm.addPass(createLinalgFoldUnitExtentDimsPass()); // 4d
+  // The stock fold pass is required in the runtime path as well: without it,
+  // a 64-wide matmul remains a row-wise 1x64 linalg operation instead of the
+  // 32x32 tile contract consumed by Atlas.  The compatibility wrapper remains
+  // available for older standalone reproducer work, but must not replace the
+  // real shape fold in the plugin pipeline.
+  pm.addPass(createLinalgFoldUnitExtentDimsPass()); // 4d
   addTraceCheckpoint(pm);
   addCleanup(pm);
 }
