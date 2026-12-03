@@ -2,7 +2,7 @@
 // on every grid dimension above 1 (a contraction's K included, which chains
 // the K steps through the accumulator) and every loop is unrolled, so each op
 // is one tile and program order gives a legal schedule.
-#include "TTAtlas/AtlasTarget.h"
+#include "triton-atlas/Target/AtlasTarget.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
