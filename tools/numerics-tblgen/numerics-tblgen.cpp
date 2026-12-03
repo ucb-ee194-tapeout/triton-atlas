@@ -155,12 +155,12 @@ std::string inputText(const Record *in) {
   if (kind == "pos_pow2")
     return formatv("a positive normal value in [2^{0}, 2^{1}]", lo, hi);
   if (kind == "mag_pow2")
-    return formatv("a signed zero, or a normal value with magnitude in "
+    return formatv("a signed zero or a normal value with magnitude in "
                    "[2^{0}, 2^{1}]",
                    lo, hi);
   if (kind == "max_abs")
-    return formatv(
-        "a signed zero, or a normal value with magnitude at most {0}", hi);
+    return formatv("a signed zero or a normal value with magnitude at most {0}",
+                   hi);
   return formatv("an integer in [{0}, {1}]", lo, hi);
 }
 
@@ -536,7 +536,7 @@ void emitCpp(raw_ostream &os, const Spec &spec,
   for (const Record *r : spec.rules)
     for (const Record *in : r->getValueAsListOfDefs("Inputs"))
       os << formatv("    {{Rule::{0}, {1}, InputKind::{2}, {3}, {4}, "
-                    "\"a {5}constant that is not {6}\"},\n",
+                    "\"a {5}constant other than {6}\"},\n",
                     r->getName(), in->getValueAsInt("Operand"),
                     in->getValueAsString("Kind"), in->getValueAsInt("Lo"),
                     in->getValueAsInt("Hi"),

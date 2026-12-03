@@ -125,7 +125,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Meaning | a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide. |
 | Lowering | VPU rcp, then VPU mul. |
 | Domain | a numerator and a positive normal denominator in the ranges listed under Inputs. The denominator's declared reciprocal ranges [1, 32] and [1, 65536] lie inside the widest, so the compiler checks constants against the widest only. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
-| Inputs | operand 0 (numerator): a signed zero, or a normal value with magnitude in [2^-63, 2^63]; operand 1 (denominator): a positive normal value in [2^-63, 2^63] |
+| Inputs | operand 0 (numerator): a signed zero or a normal value with magnitude in [2^-63, 2^63]; operand 1 (denominator): a positive normal value in [2^-63, 2^63] |
 | Differs from torch | two roundings (the reciprocal table, then the multiply) and the table's error, where torch rounds the quotient once (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:139-154). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 
@@ -568,7 +568,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Meaning | exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped. |
 | Lowering | one VPU exp; a constant outside the domain is refused at compile time. |
 | Domain | atlas-mlir's general exp lane, the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
-| Inputs | operand 0: a signed zero, or a normal value with magnitude at most 80 |
+| Inputs | operand 0: a signed zero or a normal value with magnitude at most 80 |
 | Differs from torch | on the domain, 274 of the 33,860 codes differ from torch's BF16 exp by 1 ulp, none by more (derived/math.exp:bf16.result#torch). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 | Note | atlas-mlir also declares two narrower variants, which triton-atlas does not use: a standalone source exp on \|x\| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200), and a non-positive lane on [-128, 0] or -inf. |

@@ -180,7 +180,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @divide_by_zero(%a: tensor<32x32xbf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant that is not a positive normal value in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant other than a positive normal value in [2^-63, 2^63]}}
     %r = arith.divf %a, %zero : tensor<32x32xbf16>
     tt.return
   }
@@ -191,7 +191,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @sqrt_negative() {
     %minus = arith.constant dense<-4.000000e+00> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported math.sqrt: numerics rule atlas-mlir/math.sqrt:bf16.result: a constant that is not a positive normal value in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported math.sqrt: numerics rule atlas-mlir/math.sqrt:bf16.result: a constant other than a positive normal value in [2^-63, 2^63]}}
     %r = math.sqrt %minus : tensor<32x32xbf16>
     tt.return
   }
@@ -202,7 +202,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @exp_too_large() {
     %big = arith.constant dense<1.000000e+02> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported math.exp: numerics rule atlas-mlir/math.exp:bf16.result: a constant that is not a signed zero, or a normal value with magnitude at most 80}}
+    // expected-error @below {{atlas: unsupported math.exp: numerics rule atlas-mlir/math.exp:bf16.result: a constant other than a signed zero or a normal value with magnitude at most 80}}
     %r = math.exp %big : tensor<32x32xbf16>
     tt.return
   }
@@ -214,7 +214,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module {
   tt.func @exp2_fraction() {
     %half = arith.constant dense<5.000000e-01> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported math.exp2: numerics rule hw/math.exp2:bf16.result: a constant that is not an integer in [-133, 88]}}
+    // expected-error @below {{atlas: unsupported math.exp2: numerics rule hw/math.exp2:bf16.result: a constant other than an integer in [-133, 88]}}
     %r = math.exp2 %half : tensor<32x32xbf16>
     tt.return
   }
@@ -226,7 +226,7 @@ module {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @divide_big_numerator(%b: tensor<32x32xbf16>) {
     %big = arith.constant dense<1.267650e+30> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a numerator constant that is not a signed zero, or a normal value with magnitude in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a numerator constant other than a signed zero or a normal value with magnitude in [2^-63, 2^63]}}
     %r = arith.divf %big, %b : tensor<32x32xbf16>
     tt.return
   }
@@ -239,7 +239,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @divide_by_splat_zero(%a: tensor<32x32xbf16>) {
     %zero = arith.constant 0.000000e+00 : bf16
     %tile = tt.splat %zero : bf16 -> tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant that is not a positive normal value in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant other than a positive normal value in [2^-63, 2^63]}}
     %r = arith.divf %a, %tile : tensor<32x32xbf16>
     tt.return
   }
@@ -250,7 +250,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @rsqrt_negative() {
     %minus = arith.constant dense<-1.000000e+00> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported math.rsqrt: numerics rule atlas-mlir/math.rsqrt:bf16.result: a constant that is not a positive normal value in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported math.rsqrt: numerics rule atlas-mlir/math.rsqrt:bf16.result: a constant other than a positive normal value in [2^-63, 2^63]}}
     %r = math.rsqrt %minus : tensor<32x32xbf16>
     tt.return
   }
@@ -261,7 +261,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @rsqrt_zero() {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported math.rsqrt: numerics rule atlas-mlir/math.rsqrt:bf16.result: a constant that is not a positive normal value in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported math.rsqrt: numerics rule atlas-mlir/math.rsqrt:bf16.result: a constant other than a positive normal value in [2^-63, 2^63]}}
     %r = math.rsqrt %zero : tensor<32x32xbf16>
     tt.return
   }
@@ -273,7 +273,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module {
   tt.func @exp2_f32_fraction() {
     %half = arith.constant dense<5.000000e-01> : tensor<32x32xf32>
-    // expected-error @below {{atlas: unsupported math.exp2: numerics rule hw/math.exp2:bf16.result: a constant that is not an integer in [-133, 88]}}
+    // expected-error @below {{atlas: unsupported math.exp2: numerics rule hw/math.exp2:bf16.result: a constant other than an integer in [-133, 88]}}
     %r = math.exp2 %half : tensor<32x32xf32>
     tt.return
   }

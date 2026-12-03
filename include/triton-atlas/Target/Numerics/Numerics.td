@@ -167,8 +167,8 @@ include "triton-atlas/Target/Numerics/NumericsSources.td"
 // A bound a rule's Domain puts on one operand. Pass 1 refuses a constant outside it (data is not checked), and the
 // generated rules page states it, so the Domain prose does not repeat the numbers. Kind:
 //   pos_pow2  a positive normal value in [2^Lo, 2^Hi];
-//   mag_pow2  a signed zero, or a normal value with magnitude in [2^Lo, 2^Hi];
-//   max_abs   a signed zero, or a normal value with magnitude at most Hi (Lo unused);
+//   mag_pow2  a signed zero or a normal value with magnitude in [2^Lo, 2^Hi];
+//   max_abs   a signed zero or a normal value with magnitude at most Hi (Lo unused);
 //   integer   an integer in [Lo, Hi].
 class Input<int op, string kind, int lo, int hi, string name = ""> {
   int Operand = op;

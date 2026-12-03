@@ -138,7 +138,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @divide_by_zero(%a: tensor<32x32xbf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
-    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant that is not a positive normal value}}
+    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant other than a positive normal value}}
     %q = arith.divf %af, %zero : tensor<32x32xf32>
     %r = arith.truncf %q : tensor<32x32xf32> to tensor<32x32xbf16>
     tt.return
