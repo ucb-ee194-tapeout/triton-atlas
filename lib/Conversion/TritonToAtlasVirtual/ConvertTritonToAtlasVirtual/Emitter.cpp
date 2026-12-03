@@ -44,6 +44,7 @@ constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
 // an output 15, every other op at least one. Checked on four of the lit tests'
 // kernels: the sum of these never exceeds the words atlas-mlir emits.
 constexpr unsigned kBF16InputWords = 16, kFP8InputWords = 11, kOutputWords = 15;
+constexpr int64_t kTile = 32;
 
 // One tile (or one 32-vector). Pending: a slot not yet read. Splat: every
 // element is `bits`. Ready: an Atlas value. ChainMid: a K chain's matmul that
@@ -636,8 +637,27 @@ struct Emitter {
                    llvm::all_of(source.grid, [](int64_t extent) {
                      return extent == 1;
                    });
+    bool dynamicOffsets =
+        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic);
+    // A dense accumulator seed can be tiled before unit-dimension folding.
+    // Its dynamic row/column view is still a vector of identical zero cells;
+    // preserve the splat cell instead of asking the tile-grid region mapper to
+    // resolve a runtime coordinate that cannot affect the value.
+    bool uniform = !source.cells.empty() && source.cells.front() != kNone &&
+                   llvm::all_of(source.cells, [&](unsigned cell) {
+                     return cell == source.cells.front();
+                   });
+    if (dynamicOffsets && uniform && resultShape.size() == 2 &&
+        resultShape[0] == 1 && resultShape[1] > 0 &&
+        resultShape[1] % kTile == 0) {
+      int64_t vectors = resultShape[1] / kTile;
+      tiles[op.getResult()] =
+          Tiles{{vectors}, SmallVector<unsigned>(vectors, source.cells.front()),
+                1};
+      return success();
+    }
     if (vectorView && oneCell &&
-        llvm::any_of(op.getStaticOffsets(), ShapedType::isDynamic)) {
+        dynamicOffsets) {
       tiles[op.getResult()] = Tiles{{1}, source.cells, 1};
       return success();
     }
