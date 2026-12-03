@@ -685,7 +685,18 @@ struct Assigner {
     for (Operation *op : memoryOps) {
       auto load = dyn_cast<LoadOp>(op);
       DenseSet<Value> seen;
-      bool packed = load && feedsPack(load.getResult(), seen);
+      bool hasNonBoundaryUse =
+          load && llvm::any_of(load->getUsers(), [](Operation *user) {
+            return !isa<StoreOp, arith::ExtFOp, arith::TruncFOp>(user);
+          });
+      // If the separate runtime's linalg TypeIDs hide an intermediate view,
+      // the recursive check above cannot see the eventual pack.  A used load
+      // with any non-boundary consumer is nevertheless a compute input in the
+      // plugin path; keep it host-backed and let the pack carry the slots.
+      bool packed = load &&
+                    (feedsPack(load.getResult(), seen) ||
+                     (std::getenv("TTATLAS_PLUGIN_RUNTIME") &&
+                      hasNonBoundaryUse));
       if (load && !packed && !load->use_empty() && !assignCopy(op, true))
         return false;
     }
