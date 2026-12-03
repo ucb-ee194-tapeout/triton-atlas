@@ -58,7 +58,9 @@ Each kernel compiles under one numerics profile (`numerics_profile`), which fixe
   difference from PyTorch is written down; nothing is approximated without saying so.
 - `torch`: an op means what PyTorch computes. Quantized matmuls follow the atlas-torchao export, which defines the
   model flow's bits. Where the hardware cannot give PyTorch's bits (`exp`, divide, `tanh`, `sqrt`), the compiler uses
-  atlas-mlir's declared approximation on a stated input range and refuses inputs outside it.
+  atlas-mlir's declared approximation on a stated input range. A constant outside that range is refused; a value that
+  arrives as data is not checked, so the range is a promise the kernel makes. BF16 add and subtract are refused until
+  the exact add lands, because the vector unit's add truncates.
 
 Neither profile falls back to the host: an op the chip cannot run is a compile error that names it.
 
@@ -84,7 +86,11 @@ NVIDIA the default is `"tf32"`, triton v3.9.0 `third_party/nvidia/backend/compil
 the whole kernel: every add, `exp` and reduction, not only the dots.
 
 **Options.** Pass them per launch (`kernel[grid](..., exp_clamp=True)`) or in `triton.compile`'s `options`. Each
-option, and whether it was set or left at its default, goes into the kernel's manifest (version 3, `numerics` block).
+option, and whether it was set or left at its default, goes into the kernel's manifest (version 4, `numerics` block).
+The manifest also says, for each op's rule, its status, its authority, four flags (differs from torch, differs from
+atlas-mlir, approximation, assumes an input domain) and the bound on the difference from torch. Each time Triton
+compiles a kernel (not on a cache hit) it raises one `AtlasNumericsWarning` that sums them (under `isa` only for
+planned rules and type changes); filter it with `warnings.simplefilter` or turn it into an error.
 The values below come from the spec; the build generates the tables that the compiler checks options against.
 
 | Option | Values (default first) | What it changes |
@@ -101,12 +107,12 @@ A conflicting combination, such as `exp_clamp=True` with `numerics_profile="torc
 compiled. An op the compiler refuses raises `AtlasUnsupportedError`, which carries the op, its source location and
 the reason.
 
-**Status:** the options are checked and recorded, and so is the rule every op follows. Of the lowerings, only `exp`
-acts on an option so far: under `isa` it clamps unless `exp_clamp=False`. Most rules are still `planned`, meaning the
-spec states them but no pass enforces them yet, so a recorded rule says what the op is meant to compute, not that the
-lowering already does it. Pass 7 runs every matmul on MXU0 for now, so `numerics_profile="torch"` refuses a kernel
-with a `tl.dot`. `dot_bf16_operands="quantize_fp8"` is recorded, but a BF16 `tl.dot` is still refused until a pass
-quantizes it. The `libdevice` and Inductor behaviour below is what the spec states, not yet what the passes do.
+**Status:** the options are checked and recorded, and so is the rule every op follows. A rule is `implemented` when a
+pass lowers the op that way and a test shows it; that now covers matmuls on either MXU, the element-wise ops, the row
+reductions, softmax and the table ops (`exp`, `exp2`, divide, `sqrt`, `rsqrt`, `tanh`). Under `torch`, an op whose rule
+is still `planned` is refused; under `isa` it compiles and the manifest flags it. `dot_bf16_operands="quantize_fp8"` is
+recorded, but a BF16 `tl.dot` is still refused until a pass quantizes it. The `libdevice` behaviour below is what the
+spec states, not yet what the passes do.
 
 **Porting a GPU Triton kernel.** These are refused in both profiles, each with an error naming the op:
 - a `tl.dot` with BF16 or f32 operands, unless `dot_bf16_operands="quantize_fp8"` (the MXU takes only FP8);
@@ -120,8 +126,8 @@ quantizes it. The `libdevice` and Inductor behaviour below is what the spec stat
 in BF16 (the manifest records the f32 rule at each such op), `libdevice.exp` and `libdevice.rsqrt` map to the `isa`
 sequences, and its -inf mask values follow the hardware's stated behaviour. Under `torch`, the spec defines one f32 add,
 subtract, multiply or divide on BF16 values rounded straight back to BF16 (it equals the BF16 op rounded to nearest
-even), and refuses longer f32 chains. No pass detects that case yet, so `torch` refuses Inductor's f32 element-wise work
-for now.
+even), and refuses longer f32 chains. The multiply and divide forms compile; the add and subtract forms are refused
+until the exact add lands.
 
 ## Developing the backend
 
