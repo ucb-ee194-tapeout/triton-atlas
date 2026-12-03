@@ -174,6 +174,13 @@ class MetadataExportTest(unittest.TestCase):
         self.assertIsNone(caught.exception.rule)
         copied = pickle.loads(pickle.dumps(caught.exception))
         self.assertEqual((copied.op, copied.refusals), (caught.exception.op, caught.exception.refusals))
+        # A numerics rule that refuses the op is named: torch refuses exp2.
+        context, module = self.parse(
+            COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.exp2 %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
+        module.context = context
+        with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
+            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions(numerics_profile="torch"))
+        self.assertEqual(caught.exception.rule, "triton-atlas/math.exp2:bf16.support")
 
     def parse(self, text):
         context = ir.context()

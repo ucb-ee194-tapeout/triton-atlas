@@ -138,8 +138,8 @@ LogicalResult recordRules(ModuleOp module) {
     }
     // A rule whose status is refused says the op has no meaning we can meet.
     if (num::ruleInfo(*chosen.rule).status == "refused") {
-      tta::emitUnsupported(op, "refused by numerics rule " +
-                                   num::ruleInfo(*chosen.rule).id);
+      StringRef id = num::ruleInfo(*chosen.rule).id;
+      tta::emitUnsupported(op, "refused by numerics rule " + id, id);
       return WalkResult::interrupt();
     }
     tta::recordRule(module, *chosen.rule, siteName, op->getLoc());

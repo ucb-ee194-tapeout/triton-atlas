@@ -77,9 +77,11 @@ inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};
 // tests can match the text: "atlas: unsupported <op-name>: <reason>" at the
 // op's source location (the kernel's Python line).
 // Each call in a named compile (beginCompile) is also recorded, so the Python
-// backend can raise an exception that names the op, location and reason
+// backend can raise an exception that names the op, location, reason and
+// `rule`, the id of the numerics rule that refused the op, if one did
 // (ttatlas_take_refusals in Diagnostics.cpp).
-InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason);
+InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason,
+                                   StringRef rule = {});
 
 // Names the compile that runs in `context`, so emitUnsupported records its
 // rejections under `compile`; the plugin's pipeline callback calls it.

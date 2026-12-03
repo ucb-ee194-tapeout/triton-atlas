@@ -140,8 +140,9 @@ struct Emitter {
     fp8Type = atlas::VirtualFP8Type::get(context);
   }
 
-  LogicalResult reject(Operation *op, const Twine &reason) {
-    ttatlas::emitUnsupported(op, reason);
+  LogicalResult reject(Operation *op, const Twine &reason,
+                       StringRef rule = {}) {
+    ttatlas::emitUnsupported(op, reason, rule);
     return failure();
   }
 
@@ -356,8 +357,9 @@ struct Emitter {
                         ttatlas::numericsOption(module, "numerics_profile") +
                         " does not allow");
     if (num::ruleInfo(*chosen.rule).status == "refused")
-      return reject(op, "refused by numerics rule " +
-                            num::ruleInfo(*chosen.rule).id);
+      return reject(
+          op, "refused by numerics rule " + num::ruleInfo(*chosen.rule).id,
+          num::ruleInfo(*chosen.rule).id);
     ttatlas::recordRule(module, *chosen.rule, num::siteInfo(*site).key,
                         op->getLoc());
     return success();

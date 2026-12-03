@@ -162,12 +162,12 @@ def _check_links(options):
 
 class AtlasUnsupportedError(RuntimeError):
     """A pass rejected an op ("atlas: unsupported <op>: <reason>"). Carries the first rejection (sorted by location)
-    as op, loc and reason, and all of them in `refusals`. `rule` is the spec rule id that refuses the op; it is None
-    until the lowering passes name their rules."""
+    as op, loc, reason and rule, and all of them in `refusals`. `rule` is the id of the numerics rule that refused the
+    op (numerics.md), or None when the op was refused for another reason, such as no lowering yet."""
 
     def __init__(self, refusals):
         first = refusals[0]
-        self.op, self.loc, self.reason, self.rule = first["op"], first["loc"], first["reason"], None
+        self.op, self.loc, self.reason, self.rule = first["op"], first["loc"], first["reason"], first["rule"]
         self.refusals = refusals
         super().__init__("\n".join(f"{r['loc']}: atlas: unsupported {r['op']}: {r['reason']}" for r in refusals))
 

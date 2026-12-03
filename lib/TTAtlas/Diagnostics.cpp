@@ -1,8 +1,8 @@
 // The one rejection format every pass uses: "atlas: unsupported <op>:
 // <reason>". Each rejection is also kept in a list per compile that the
 // Python backend takes after a failed pass run (ttatlas_take_refusals), so it
-// can raise an exception that names the op, location and reason instead of
-// MLIR's "PassManager::run failed".
+// can raise an exception that names the op, location, reason and rule instead
+// of MLIR's "PassManager::run failed".
 #include "TTAtlas/TTAtlas.h"
 
 #include "mlir/IR/Builders.h"
@@ -23,7 +23,7 @@
 namespace mlir::ttatlas {
 namespace {
 struct Refusal {
-  std::string op, loc, reason;
+  std::string op, loc, reason, rule;
 };
 // Each compile runs in its own MLIRContext (Triton makes one per compile), and
 // beginCompile names it, so compiles on different threads keep separate lists.
@@ -50,7 +50,8 @@ std::string locationKey(Location loc) {
   return text;
 }
 
-InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason) {
+InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason,
+                                   StringRef rule) {
   {
     std::lock_guard<std::mutex> lock(refusalsMutex);
     // A context no compile named (triton-atlas-opt, lit) records nothing.
@@ -58,7 +59,7 @@ InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason) {
     if (compile != compileOf.end())
       refusals[compile->second].push_back({op->getName().getStringRef().str(),
                                            locationKey(op->getLoc()),
-                                           reason.str()});
+                                           reason.str(), rule.str()});
   }
   return op->emitError() << "atlas: unsupported " << op->getName() << ": "
                          << reason;
@@ -67,10 +68,11 @@ InFlightDiagnostic emitUnsupported(Operation *op, const llvm::Twine &reason) {
 } // namespace mlir::ttatlas
 
 // Returns the rejections of compile `compile` as a JSON array of
-// {"op", "loc", "reason"}, sorted (function passes may run on several threads,
-// so the record order is not fixed), and forgets the compile. The caller owns
-// the string and frees it with ttatlas_free. Exported for compiler.py, which
-// calls both through ctypes.
+// {"op", "loc", "reason", "rule"} ("rule" is null unless a numerics rule
+// refused the op), sorted (function passes may run on several threads, so the
+// record order is not fixed), and forgets the compile. The caller owns the
+// string and frees it with ttatlas_free. Exported for compiler.py, which calls
+// both through ctypes.
 extern "C" __attribute__((visibility("default"))) char *
 ttatlas_take_refusals(const char *compile) {
   using namespace mlir::ttatlas;
@@ -90,8 +92,12 @@ ttatlas_take_refusals(const char *compile) {
   });
   llvm::json::Array list;
   for (const Refusal &r : taken)
-    list.push_back(
-        llvm::json::Object{{"op", r.op}, {"loc", r.loc}, {"reason", r.reason}});
+    list.push_back(llvm::json::Object{
+        {"op", r.op},
+        {"loc", r.loc},
+        {"reason", r.reason},
+        {"rule", r.rule.empty() ? llvm::json::Value(nullptr)
+                                : llvm::json::Value(r.rule)}});
   std::string json;
   llvm::raw_string_ostream(json) << llvm::json::Value(std::move(list));
   return strdup(json.c_str());
