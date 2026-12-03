@@ -78,10 +78,9 @@ llvm::json::Array jsonListTag(ModuleOp module, const Twine &tag) {
 
 // The spec's entry for a rule id; the module records ids only.
 const ttatlas::numerics::RuleInfo &ruleOf(StringRef id) {
-  for (const ttatlas::numerics::RuleInfo &info : ttatlas::numerics::kRules)
-    if (info.id == id)
-      return info;
-  llvm_unreachable("the module records only ids of the spec's rules");
+  std::optional<ttatlas::numerics::Rule> rule = ttatlas::numerics::findRule(id);
+  assert(rule && "the module records only ids of the spec's rules");
+  return ttatlas::numerics::ruleInfo(*rule);
 }
 
 // The manifest's `numerics` block (schema: ttatlas.kernel.v4.schema.json):

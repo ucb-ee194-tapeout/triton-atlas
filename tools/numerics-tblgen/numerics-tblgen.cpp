@@ -509,7 +509,14 @@ void emitCpp(raw_ostream &os, const Spec &spec,
         quoted(r->getValueAsString("Retype")),
         r->getValueAsBit("AssumesDomain") ? "true" : "false");
   os << "};\ninline const RuleInfo &ruleInfo(Rule r) { return "
-        "kRules[static_cast<size_t>(r)]; }\n\n";
+        "kRules[static_cast<size_t>(r)]; }\n"
+        "// The rule with this id (a module records ids only), as findSite "
+        "does "
+        "for sites.\n"
+        "inline std::optional<Rule> findRule(llvm::StringRef id) {\n"
+        "  for (size_t i = 0; i < std::size(kRules); ++i)\n"
+        "    if (kRules[i].id == id)\n      return static_cast<Rule>(i);\n  "
+        "return std::nullopt;\n}\n\n";
 
   os << "// What choosing a rule implies for the options: its Sets (a per-op "
         "choice).\n"
