@@ -766,6 +766,14 @@ struct Emitter {
   LogicalResult reshape(Operation *op, Value input, Value output) {
     auto found = tiles.find(input);
     if (found == tiles.end()) {
+      if (hostIn.contains(input)) {
+        hostIn.insert(output);
+        return success();
+      }
+      if (hostOut.contains(input)) {
+        hostOut.insert(output);
+        return success();
+      }
       // The unit-dimension compatibility pass can reshape the destination
       // tensor.empty used by linalg.pack/unpack.  It is only an allocation
       // shape helper, not a data tile, so there is deliberately no tile entry
