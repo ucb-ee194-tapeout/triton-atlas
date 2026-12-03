@@ -55,14 +55,35 @@ bool startsFromZero(Value init, scf::ForOp inner) {
 namespace {
 
 // The constant `value` is, looking through the tt.splat and tt.broadcast that
-// spread a scalar over a tensor. Null if it is anything else.
-arith::ConstantOp constantBehind(Value value) {
+// spread a scalar over a tensor. With `throughLoad`, also through a masked
+// tt.load to its `other`, the pad that lands in the load's result (the
+// counterpart of onlyMaxMinUsers, which follows the constant's users the same
+// way). Null if it is anything else.
+arith::ConstantOp constantBehind(Value value, bool throughLoad = false) {
   while (Operation *op = value.getDefiningOp()) {
+    if (auto load = dyn_cast<LoadOp>(op);
+        load && throughLoad && load.getOther()) {
+      value = load.getOther();
+      continue;
+    }
     if (!isa<SplatOp, BroadcastOp>(op))
       return dyn_cast<arith::ConstantOp>(op);
     value = op->getOperand(0);
   }
   return nullptr;
+}
+
+// The combiner of a tt.reduce that is a max or min (the one op of the region
+// besides tt.reduce.return), else null.
+Operation *maxMinCombiner(Operation *op) {
+  auto reduce = dyn_cast<ReduceOp>(op);
+  if (!reduce)
+    return nullptr;
+  Operation *combiner = &reduce.getCombineOp().front().front();
+  return isa<arith::MaximumFOp, arith::MinimumFOp, arith::MaxNumFOp,
+             arith::MinNumFOp>(combiner)
+             ? combiner
+             : nullptr;
 }
 
 // Whether BF16 holds the number exactly.
@@ -276,13 +297,16 @@ LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit) {
     return failure();
   }
   // torch's max and min treat -0 and +0 as equal; the VPU orders -0 below +0
-  // (hw/vmaximum.bf16.compare). A -0 constant operand is outside the domain.
+  // (hw/vmaximum.bf16.compare). A -0 constant operand is outside the domain,
+  // also one that reaches a max or min tt.reduce, or arrives as a masked
+  // load's pad.
   if (rule == "torch/arith.maximumf:bf16.result" ||
       rule == "torch/arith.maxnumf:bf16.result" ||
       rule == "torch/arith.minimumf:bf16.result" ||
-      rule == "torch/arith.minnumf:bf16.result") {
+      rule == "torch/arith.minnumf:bf16.result" ||
+      (maxMinCombiner(op) && rule.starts_with("atlas-mlir/tt.reduce:"))) {
     for (Value operand : op->getOperands()) {
-      arith::ConstantOp constant = constantBehind(operand);
+      arith::ConstantOp constant = constantBehind(operand, true);
       if (constant && anyFloat(constant.getValue(), [](const APFloat &number) {
             return number.isNegZero();
           })) {

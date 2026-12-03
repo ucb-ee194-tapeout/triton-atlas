@@ -95,6 +95,40 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
+// A -0 pad of a masked load that reaches a max is outside the domain too.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @max_minus_zero_pad(%p: !tt.ptr<bf16>, %a: tensor<32xbf16>) {
+    %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %c20 = arith.constant dense<20> : tensor<32xi32>
+    %mask = arith.cmpi slt, %r, %c20 : tensor<32xi32>
+    %ps = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %pa = tt.addptr %ps, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+    %other = arith.constant dense<-0.000000e+00> : tensor<32xbf16>
+    %x = tt.load %pa, %mask, %other : tensor<32x!tt.ptr<bf16>>
+    // expected-error @below {{atlas: unsupported arith.maximumf: numerics rule torch/arith.maximumf:bf16.result: a -0 constant operand}}
+    %m = arith.maximumf %a, %x : tensor<32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// A -0 that feeds a max reduction (a -0 seed or pad) is outside the domain.
+module attributes {ttatlas.numerics_profile = "torch"} {
+  tt.func @reduce_max_minus_zero() {
+    %minus_zero = arith.constant dense<-0.000000e+00> : tensor<32x32xbf16>
+    // expected-error @below {{atlas: unsupported tt.reduce: numerics rule atlas-mlir/tt.reduce:maximumf:bf16.result: a -0 constant operand}}
+    %m = "tt.reduce"(%minus_zero) <{axis = 1 : i32}> ({
+    ^bb0(%u: bf16, %v: bf16):
+      %w = arith.maximumf %u, %v : bf16
+      tt.reduce.return %w : bf16
+    }) : (tensor<32x32xbf16>) -> tensor<32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
 // An infinity is refused under torch when a user other than a max or min reads it: exp's rule excludes it.
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @inf_into_exp() {
