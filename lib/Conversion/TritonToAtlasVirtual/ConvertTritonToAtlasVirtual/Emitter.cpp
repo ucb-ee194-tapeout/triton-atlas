@@ -657,10 +657,9 @@ struct Emitter {
     if (dynamicOffsets && uniform && resultShape.size() == 2 &&
         resultShape[0] == 1 && resultShape[1] > 0 &&
         resultShape[1] % kTile == 0) {
-      int64_t vectors = resultShape[1] / kTile;
-      tiles[op.getResult()] =
-          Tiles{{vectors}, SmallVector<unsigned>(vectors, source.cells.front()),
-                1};
+      // All cells are identical, so a single logical tile is sufficient for
+      // the accumulator view (the following matmul consumes one tile).
+      tiles[op.getResult()] = single(source.cells.front(), resultShape.size());
       return success();
     }
     if (vectorView && oneCell &&
