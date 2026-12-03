@@ -1,7 +1,7 @@
-# Runs the .mlir and .test files under test/ (.test: a check with no MLIR input, such as test/spec/): each file's RUN
-# lines, checked by FileCheck (https://llvm.org/docs/CommandGuide/lit.html). The tools come from this build: build/bin
-# (triton-atlas-opt, numerics-tblgen) and the LLVM in env.sh (FileCheck, not). make test runs it; T=<file or folder>
-# picks tests.
+# Runs the .mlir and .test files under test/ (.test: a check with no MLIR input, such as test/Target/Numerics/): each
+# file's RUN lines, checked by FileCheck (https://llvm.org/docs/CommandGuide/lit.html). The tools come from this build:
+# build/bin (triton-atlas-opt, numerics-tblgen) and the LLVM in env.sh (FileCheck, not). make test runs it;
+# T=<file or folder> picks tests.
 # lit defines config before running this file.
 # ruff: noqa: F821
 import os

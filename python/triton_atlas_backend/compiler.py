@@ -5,7 +5,7 @@
 # make_ttir follows Triton's two backends, NVIDIA and AMD, pass for pass (see the comment there). A line marked
 # "Atlas:" is where we differ from them; every other line is theirs.
 #
-# The "atlas_virtual" stage runs our C++ pipeline (lib/TritonToAtlasVirtual/Pipeline.cpp) and exports its
+# The "atlas_virtual" stage runs our C++ pipeline (lib/Conversion/TritonToAtlasVirtual/Pipeline.cpp) and exports its
 # validated kernel manifest.
 # Run mode (lowering to program.bin) comes in phase 2.
 import ctypes
@@ -87,14 +87,16 @@ def _export_kernel_metadata(mod, metadata, options=None):
     metadata["shared"] = 0
 
 
-# The numerics spec as JSON, generated at build time by numerics-tblgen from include/TTAtlas/TTAtlasNumerics.td and
-# installed next to the plugin, so this file keeps no copy of the options' values, defaults or profile rules.
+# The numerics spec as JSON, generated at build time by numerics-tblgen from
+# include/triton-atlas/Target/Numerics/Numerics.td and installed next to the plugin, so this file keeps no copy of the
+# options' values, defaults or profile rules.
 _NUMERICS_FILE = PLUGIN_LIBRARY.parent / "numerics.json"
 _NUMERICS = json.loads(_NUMERICS_FILE.read_text())
 _NUMERICS_OPTIONS = _NUMERICS["options"]
 
 # atlas-hw: the effective exponent of an E8M0 scale code is min(code - 127, 127), so -127..127 (source
-# export/e8m0.encoding in TTAtlasNumericsSources.td; kE8m0MinExponent and kE8m0MaxExponent in include/TTAtlas/TTAtlas.h).
+# export/e8m0.encoding in NumericsSources.td; kE8m0MinExponent and kE8m0MaxExponent in
+# include/triton-atlas/Dialect/TTAtlas/IR/Dialect.h).
 _E8M0_EXPONENTS = range(-127, 128)
 
 
@@ -237,10 +239,10 @@ class AtlasOptions:
     # it is for developing pass 7's load-accumulator pattern. Set on the module as ttatlas.fold_bias_into_dot,
     # which pass 2 reads.
     fold_bias_into_dot: bool = False
-    # Numerics options (the Option records of include/TTAtlas/TTAtlasNumerics.td, which say what each value means; the
-    # README shows them in use). The profile sets what every op means; the rest are switches inside it. Each is
-    # written on the module as ttatlas.<name>. The defaults here must equal the spec's (a test checks it); values,
-    # profile_forbids, profile_defaults, requires and used_with are read from the generated numerics.json.
+    # Numerics options (the Option records of include/triton-atlas/Target/Numerics/Numerics.td, which say what each
+    # value means; the README shows them in use). The profile sets what every op means; the rest are switches inside it.
+    # Each is written on the module as ttatlas.<name>. The defaults here must equal the spec's (a test checks it);
+    # values, profile_forbids, profile_defaults, requires and used_with are read from the generated numerics.json.
     numerics_profile: str = "isa"
     matmul_unit: str = "mxu1"
     # None: the profile's choice (true under isa; torch forbids true); __post_init__ fills it in.
@@ -308,10 +310,11 @@ class AtlasBackend(BaseBackend):
         return ()
 
     def get_codegen_implementation(self, options):
-        # atlas-hw: the 32x32 tile (include/TTAtlas/AtlasTarget.h, kTileSize; atlas-mlir docs/compiler-pipeline.md:109).
-        # tl.dot asks the backend for its smallest (M, N, K) (triton v3.9.0 python/triton/language/semantic.py:1596-1601;
-        # NVIDIA's version: third_party/nvidia/backend/compiler.py:22-34). Atlas's MXU works on whole 32x32 tiles,
-        # so ask for 32 in every dimension; a smaller dot fails in Triton's frontend with Triton's own message.
+        # atlas-hw: the 32x32 tile (include/triton-atlas/Target/AtlasTarget.h, kTileSize; atlas-mlir
+        # docs/compiler-pipeline.md:109). tl.dot asks the backend for its smallest (M, N, K) (triton v3.9.0
+        # python/triton/language/semantic.py:1596-1601; NVIDIA's version: third_party/nvidia/backend/compiler.py:22-34).
+        # Atlas's MXU works on whole 32x32 tiles, so ask for 32 in every dimension; a smaller dot fails in Triton's
+        # frontend with Triton's own message.
         return {"min_dot_size": lambda lhs_type, rhs_type: (32, 32, 32)}
 
     def get_module_map(self):
@@ -371,8 +374,8 @@ class AtlasBackend(BaseBackend):
         if options is not None:
             builder = ir.builder(mod.context)
             # The numerics options, fold_bias_into_dot among them, reach the passes as module tags
-            # (include/TTAtlas/TTAtlas.h), so every IR dump records them; the dialect verifies them against the same
-            # generated tables.
+            # (include/triton-atlas/Dialect/TTAtlas/IR/Dialect.h), so every IR dump records them; the dialect verifies
+            # them against the same generated tables.
             for name, spec in _NUMERICS_OPTIONS.items():
                 value = getattr(options, name)
                 if spec["type"] == "bool":

@@ -5,8 +5,6 @@
 // (MIT).
 #include "Atlas/AtlasDialect.h"
 #include "Atlas/AtlasVirtualVerification.h"
-#include "TTAtlas/TTAtlas.h"
-#include "TritonToAtlasVirtual/Passes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -16,6 +14,8 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
+#include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton/Tools/PluginUtils.h"
 #include "triton/Version.h"
 

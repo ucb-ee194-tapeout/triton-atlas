@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# Checks every ref of the numerics sources (include/TTAtlas/TTAtlasNumericsSources.td, read from the generated
-# numerics.json) against the pinned commit of its repo: the file exists there and has at least as many lines as `lines`
-# ("a-b" or "a") reaches. Reads local clones, one per repo named after the URL's last part, with
-# `git show <commit>:<path>`; make spec.refs clones or fetches them first. Prints one `<id>: <problem>` line per problem
-# and exits 1 if there is any.
+# Checks every ref of the numerics sources (include/triton-atlas/Target/Numerics/NumericsSources.td, read from the
+# generated numerics.json) against the pinned commit of its repo: the file exists there and has at least as many lines
+# as `lines` ("a-b" or "a") reaches. Reads local clones, one per repo named after the URL's last part, with `git show
+# <commit>:<path>`; make spec.refs clones or fetches them first. Prints one `<id>: <problem>` line per problem and exits
+# 1 if there is any.
 #
 #   NUMERICS_REFS_DIR=<dir holding one clone per repo> python scripts/check_numerics_refs.py [--spec numerics.json]
 #   python scripts/check_numerics_refs.py --fetch    clone or fetch the pins first (the only network use)
@@ -62,7 +62,9 @@ def check(spec, refs_dir):
 def main():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--spec", default=os.path.join(root, "build", "plugin", "include", "TTAtlas", "numerics.json"))
+    parser.add_argument(
+        "--spec", default=os.path.join(root, "build", "plugin", "include", "triton-atlas", "Target", "Numerics",
+                                       "numerics.json"))
     parser.add_argument("--fetch", action="store_true", help="clone or fetch the pinned commits first")
     args = parser.parse_args()
     refs_dir = os.environ.get("NUMERICS_REFS_DIR") or os.path.join(root, "build", "spec-refs")
