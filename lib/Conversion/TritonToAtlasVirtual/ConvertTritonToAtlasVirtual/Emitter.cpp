@@ -787,8 +787,12 @@ struct Emitter {
                      [](int64_t extent) { return extent == 32; }) &&
         (type.getRank() != 2 || type.getDimSize(0) == 32 || rowVector);
     if (!tiled) {
-      if (std::getenv("TTATLAS_TRACE_OPS"))
-        llvm::errs() << "ttatlas constant rejected type=" << type << "\n";
+      if (std::getenv("TTATLAS_TRACE_OPS")) {
+        llvm::errs() << "ttatlas constant rejected type=" << type << " users=";
+        for (Operation *user : op->getUsers())
+          llvm::errs() << user->getName().getStringRef() << ",";
+        llvm::errs() << "\n";
+      }
       return reject(op, "a constant tensor that is not one 32x32 tile, one "
                         "32-vector or a grid of 32x32 tiles");
     }
