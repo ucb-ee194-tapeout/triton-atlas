@@ -113,7 +113,7 @@
                   "numerics_profile": {
                     "properties": {
                       "value": {
-                        "const": "torch"
+                        "const": "reference"
                       }
                     }
                   }
@@ -139,7 +139,7 @@
                   "numerics_profile": {
                     "properties": {
                       "value": {
-                        "const": "torch"
+                        "const": "reference"
                       }
                     }
                   }
@@ -165,7 +165,7 @@
                   "numerics_profile": {
                     "properties": {
                       "value": {
-                        "const": "torch"
+                        "const": "reference"
                       }
                     }
                   }
@@ -191,7 +191,7 @@
                   "numerics_profile": {
                     "properties": {
                       "value": {
-                        "const": "torch"
+                        "const": "reference"
                       }
                     }
                   }
@@ -403,7 +403,7 @@
                 "value": {
                   "enum": [
                     "isa",
-                    "torch"
+                    "reference"
                   ]
                 }
               },

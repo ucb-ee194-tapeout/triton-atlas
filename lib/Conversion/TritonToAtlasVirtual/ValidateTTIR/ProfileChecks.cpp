@@ -164,7 +164,7 @@ bool isRoundedOnce(Operation *op) {
          getElementTypeOrSelf(user->getResult(0).getType()).isBF16();
 }
 
-LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
+LogicalResult checkReferenceDot(DotOp dot, RuleEmitFn emit) {
   Value acc = dot.getC();
   if (matchPattern(acc, m_PosZeroFloat()))
     return success();
@@ -176,12 +176,13 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
     Value init = loop.getTiedLoopInit(arg)->get();
     // A K loop step: this dot, directly in the body, is what the loop yields.
     if (dot->getBlock() == arg.getOwner() && yielded == dot.getResult()) {
-      // Another op reading the partial sum would see torch's f32 value, while
-      // Atlas holds a BF16 partial per K step.
+      // Another op reading the partial sum would see the source's f32 value,
+      // while Atlas holds a BF16 partial per K step.
       if (!arg.hasOneUse()) {
-        emit("another op reads the K loop's partial sum. numerics_profile = "
-             "torch keeps that sum in f32; Atlas keeps a BF16 partial, so the "
-             "other op would see a different value",
+        emit("another op reads the K loop's partial sum. The source keeps that "
+             "sum in f32, but numerics_profile = reference runs the loop as a "
+             "K32 chain with BF16 partials, so the other op would see a "
+             "different value",
              TTATLAS_RULE(export_tt_dot_f8_fusion));
         return failure();
       }
@@ -195,15 +196,15 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
   if (producedByDot(previous)) {
     emit("adds the result of another tt.dot into this accumulator (a sum of "
          "two matmuls, or a K loop that was unrolled by hand). "
-         "numerics_profile = torch rounds each matmul separately and joins "
-         "them with one add; that is not lowered yet. Only an scf.for K loop "
-         "with one tt.dot per iteration is accepted",
+         "numerics_profile = reference rounds each matmul separately and "
+         "joins them with one add; that is not lowered yet. Only an scf.for K "
+         "loop with one tt.dot per iteration is accepted",
          TTATLAS_RULE(export_tt_dot_f8_fusion));
     return failure();
   }
   // The bias is one BF16 add after the chain (pass 2), so the add's rule
-  // decides: under torch it is planned, and the gate refuses it until the exact
-  // add lands.
+  // decides: under the reference profile it is planned, and the gate refuses it
+  // until the exact add lands.
   namespace num = ttatlas::numerics;
   auto module = dot->getParentOfType<ModuleOp>();
   num::Selection add =
@@ -213,7 +214,7 @@ LogicalResult checkTorchDot(DotOp dot, RuleEmitFn emit) {
       ttatlas::ruleRefusal(module, *add.rule).empty())
     return success();
   emit("its accumulator is not a +0 constant or a K loop that starts from +0 "
-       "(a bias or a residual). numerics_profile = torch needs the exact "
+       "(a bias or a residual). numerics_profile = reference needs the exact "
        "BF16 add for it, which is pending; the VPU add truncates, so it "
        "would give a different result",
        TTATLAS_RULE(torch_arith_addf_bf16_result));

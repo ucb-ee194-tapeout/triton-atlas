@@ -61,10 +61,10 @@ std::string ruleRefusal(ModuleOp module, numerics::Rule rule) {
   if (info.status == "refused")
     return (Twine("refused by numerics rule ") + info.id).str();
   if (info.status == "planned" &&
-      numericsOption(module, "numerics_profile") == "torch")
+      numericsOption(module, "numerics_profile") == "reference")
     return (Twine("numerics rule ") + info.id +
-            " is planned: numerics_profile = torch refuses an op whose rule "
-            "has no lowering yet")
+            " is planned: numerics_profile = reference refuses an op whose "
+            "rule has no lowering yet")
         .str();
   return "";
 }

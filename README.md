@@ -56,9 +56,11 @@ Each kernel compiles under one numerics profile (`numerics_profile`), which fixe
 - `isa` (the default): an op means what its Atlas instruction sequence computes. A BF16 add truncates its FP32 sum
   instead of rounding it, `exp` is a hardware lookup table, and `max` orders raw bits, so -0 < +0. Every such
   difference from PyTorch is written down; nothing is approximated without saying so.
-- `torch`: an op means what PyTorch computes. Quantized matmuls follow the atlas-torchao export, which defines the
-  model flow's bits. Where the hardware cannot give PyTorch's bits (`exp`, divide, `tanh`, `sqrt`), the compiler uses
-  atlas-mlir's declared approximation on a stated input range. A constant outside that range is refused; a value that
+- `reference`: the exported model computed by atlas-mlir's declared semantics (`reference_eval`). Matmuls are K32
+  chains with BF16 partials, and quantized matmuls follow the atlas-torchao export, which defines the model flow's
+  bits. Host-style ops take PyTorch's rounding, exact or refused. Table functions are atlas-mlir's declared
+  approximations, and the manifest flags them: where the hardware cannot give PyTorch's bits (`exp`, divide, `tanh`,
+  `sqrt`), the compiler uses one on a stated input range. A constant outside that range is refused; a value that
   arrives as data is not checked, so the range is a promise the kernel makes. BF16 add and subtract are refused until
   the exact add lands, because the vector unit's add truncates.
 
@@ -95,38 +97,38 @@ The values below come from the spec; the build generates the tables that the com
 
 | Option | Values (default first) | What it changes |
 |---|---|---|
-| `numerics_profile` | `"isa"`, `"torch"` | the meaning of every op |
+| `numerics_profile` | `"isa"`, `"reference"` | the meaning of every op |
 | `matmul_unit` | `"mxu1"`, `"mxu0"` | which MXU runs each K chain; `"mxu0"` is `isa` only |
-| `exp_clamp` | unset, `False`, `True` | computes `exp(max(x, -200))`, because the table is wrong below -336; unset means `True` under `isa` and `False` under `torch`, which allows only `False` |
-| `f32_arithmetic` | unset, `"bf16"`, `"refuse"` | `isa` runs f32 element-wise work in BF16, or refuses it; unset means `"bf16"` under `isa` and `"refuse"` under `torch`, which allows only `"refuse"` |
+| `exp_clamp` | unset, `False`, `True` | computes `exp(max(x, -200))`, because the table is wrong below -336; unset means `True` under `isa` and `False` under `reference`, which allows only `False` |
+| `f32_arithmetic` | unset, `"bf16"`, `"refuse"` | `isa` runs f32 element-wise work in BF16, or refuses it; unset means `"bf16"` under `isa` and `"refuse"` under `reference`, which allows only `"refuse"` |
 | `dot_bf16_operands` | `"refuse"`, `"quantize_fp8"` | BF16 `tl.dot` operands are refused, or packed to FP8 with the per-dot exponents in `dot_fp8_scales` |
 | `dot_fp8_scales` | `()`, or one `(loc, s_x, s_w)` per `tt.dot` | the dot's source location (`file:line:col`, as the manifest writes it) and the power-of-two exponents of its operands; required with `"quantize_fp8"`, and used only with it |
 | `fold_bias_into_dot` | `False`, `True` | seeds the MXU with the bias; `isa` only |
 
-A conflicting combination, such as `exp_clamp=True` with `numerics_profile="torch"`, is an error when the kernel is
+A conflicting combination, such as `exp_clamp=True` with `numerics_profile="reference"`, is an error when the kernel is
 compiled. An op the compiler refuses raises `AtlasUnsupportedError`, which carries the op, its source location and
 the reason.
 
 **Status:** the options are checked and recorded, and so is the rule every op follows. A rule is `implemented` when a
 pass lowers the op that way and a test shows it; that now covers matmuls on either MXU, the element-wise ops, the row
-reductions, softmax and the table ops (`exp`, `exp2`, divide, `sqrt`, `rsqrt`, `tanh`). Under `torch`, an op whose rule
-is still `planned` is refused; under `isa` it compiles and the manifest flags it. `dot_bf16_operands="quantize_fp8"` is
-recorded, but a BF16 `tl.dot` is still refused until a pass quantizes it. The `libdevice` behaviour below is what the
-spec states, not yet what the passes do.
+reductions, softmax and the table ops (`exp`, `exp2`, divide, `sqrt`, `rsqrt`, `tanh`). Under `reference`, an op whose
+rule is still `planned` is refused; under `isa` it compiles and the manifest flags it.
+`dot_bf16_operands="quantize_fp8"` is recorded, but a BF16 `tl.dot` is still refused until a pass quantizes it. The
+`libdevice` behaviour below is what the spec states, not yet what the passes do.
 
 **Porting a GPU Triton kernel.** These are refused in both profiles (except the clamp, below), each with an error naming the op:
 - a `tl.dot` with BF16 or f32 operands, unless `dot_bf16_operands="quantize_fp8"` (the MXU takes only FP8);
 - a `tl.where` or comparison that depends on runtime data (the vector unit has no compare or select);
   `tl.where` with a compile-time mask is fine;
-- a clamp, under `torch` only; under `isa` it compiles as `max` then `min`, also with runtime bounds;
+- a clamp, under `reference` only; under `isa` it compiles as `max` then `min`, also with runtime bounds;
 - `abs` (the vector unit has no bitwise instruction); `-x` compiles as `x * -1`;
 - `log`, `log2`, `sin` and `cos`, and `exp2` except on integer inputs under `isa`;
 - casts other than BF16 and f32, and `libdevice` calls other than `exp` and `rsqrt`.
 
 **Inductor.** Kernels generated by `torch.compile` compile under `isa`, the default. There, Inductor's f32 upcasts run
 in BF16 (the manifest records the f32 rule at each such op), `libdevice.exp` and `libdevice.rsqrt` map to the `isa`
-sequences, and its -inf mask values follow the hardware's stated behaviour. Under `torch`, the spec defines one f32 add,
-subtract, multiply or divide on BF16 values rounded straight back to BF16 (it equals the BF16 op rounded to nearest
+sequences, and its -inf mask values follow the hardware's stated behaviour. Under `reference`, the spec defines one f32
+add, subtract, multiply or divide on BF16 values rounded straight back to BF16 (it equals the BF16 op rounded to nearest
 even), and refuses longer f32 chains. The multiply and divide forms compile; the add and subtract forms are refused
 until the exact add lands.
 

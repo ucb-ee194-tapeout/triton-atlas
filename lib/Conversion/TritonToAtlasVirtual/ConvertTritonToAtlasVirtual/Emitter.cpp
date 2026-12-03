@@ -361,7 +361,7 @@ struct Emitter {
   // Records the tt.dot rule for the module's options. Pass 1 skips tt.dot:f8,
   // whose rules vary with matmul_unit in the isa profile, so only this
   // records it. Refuses when the profile forbids the unit or the rule is
-  // refused (or planned, under torch).
+  // refused (or planned, under the reference profile).
   LogicalResult recordMatmulRule(Operation *op) {
     namespace num = ttatlas::numerics;
     auto module = op->getParentOfType<ModuleOp>();

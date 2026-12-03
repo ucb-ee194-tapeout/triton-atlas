@@ -11,9 +11,9 @@ tt.func @absf(%x: tensor<32x32xf32>, %i: tensor<32x32xi32>, %c: i1, %p: !tt.ptr<
 
 // -----
 
-// Under torch, exp2 is refused: atlas-mlir compiles no exp2, and the table is checked only on integer inputs.
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @exp2_torch(%x: tensor<32x32xbf16>) {
+// Under reference, exp2 is refused: atlas-mlir compiles no exp2, and the table is checked only on integer inputs.
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @exp2_reference(%x: tensor<32x32xbf16>) {
     // expected-error @below {{atlas: unsupported math.exp2: refused by numerics rule triton-atlas/math.exp2:bf16.support}}
     %r = math.exp2 %x : tensor<32x32xbf16>
     tt.return

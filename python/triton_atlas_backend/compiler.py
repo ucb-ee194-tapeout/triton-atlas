@@ -183,8 +183,8 @@ class AtlasNumericsWarning(UserWarning):
     """What differs numerically in a compiled kernel, one warning per kernel, raised when Triton compiles the kernel (not on a cache hit), built from the manifest's numerics.rules
     flags (docs/numerics.md). It goes through `warnings`, so a caller can filter it or turn it into an error
     (warnings.simplefilter("error", AtlasNumericsWarning)). Under numerics_profile="isa" an op means what its Atlas
-    instructions compute, so only planned rules and type changes are reported; under "torch" the ops that differ from
-    torch, approximate it, assume an input domain or are planned are."""
+    instructions compute, so only planned rules and type changes are reported; under "reference" the ops that differ
+    from torch, approximate it, assume an input domain or are planned are."""
 
 
 def _ops(count):
@@ -195,7 +195,7 @@ def _warn_numerics(parsed):
     """Warns once for the kernel `parsed` (its manifest), by summing the flags of its rules. Silent when there is
     nothing to report."""
     numerics = parsed["numerics"]
-    torch = numerics["options"]["numerics_profile"]["value"] == "torch"
+    reference = numerics["options"]["numerics_profile"]["value"] == "reference"
     rules = numerics["rules"]
 
     def ops(keep):
@@ -203,7 +203,7 @@ def _warn_numerics(parsed):
         return sum(r["count"] for r in entries), sorted({r["site"] for r in entries})
 
     parts = []
-    if torch:
+    if reference:
         for flag, text in (("differs_torch", "differing from torch"), ("approx", "approximating torch"),
                            ("assumes_domain", "assuming an input domain")):
             count, sites = ops(lambda r: r["flags"][flag])
@@ -290,9 +290,9 @@ class AtlasOptions:
     # values, profile_forbids, profile_defaults, requires and used_with are read from the generated numerics.json.
     numerics_profile: str = "isa"
     matmul_unit: str = "mxu1"
-    # None: the profile's choice (true under isa; torch forbids true); __post_init__ fills it in.
+    # None: the profile's choice (true under isa; reference forbids true); __post_init__ fills it in.
     exp_clamp: Optional[bool] = None
-    # None: the profile's choice ("refuse" under torch, else "bf16"); __post_init__ fills it in.
+    # None: the profile's choice ("refuse" under reference, else "bf16"); __post_init__ fills it in.
     f32_arithmetic: Optional[str] = None
     dot_bf16_operands: str = "refuse"
     # (loc, s_x, s_w) per tt.dot that quantize_fp8 quantizes; stored sorted, as a tuple so the options stay hashable.

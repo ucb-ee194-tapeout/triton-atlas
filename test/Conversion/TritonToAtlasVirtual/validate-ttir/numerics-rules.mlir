@@ -30,8 +30,8 @@ module attributes {ttatlas.exp_clamp = false} {
 
 // -----
 
-// The profile picks the authority: arith.mulf is the VPU mul under isa and torch's rounded mul under torch (the VPU
-// rounds to nearest even too). A BF16 add is the hw add under isa; torch refuses it (reject-f32-source.mlir).
+// The profile picks the authority: arith.mulf is the VPU mul under isa and torch's rounded mul under reference (the VPU
+// rounds to nearest even too). A BF16 add is the hw add under isa; reference refuses it (reject-f32-source.mlir).
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "hw/arith.addf:bf16.result"
 // CHECK-SAME: id = "hw/arith.mulf:bf16.result"
@@ -47,8 +47,8 @@ module {
 
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "torch/arith.mulf:bf16.result"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @mul_torch(%a: tensor<32x32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @mul_reference(%a: tensor<32x32xbf16>) {
     %r = arith.mulf %a, %a : tensor<32x32xbf16>
     tt.return
   }
@@ -56,7 +56,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// Under torch an f32 op on two BF16 values, rounded to BF16 right away, is the BF16 op rounded once: pass 1 records
+// Under reference an f32 op on two BF16 values, rounded to BF16 right away, is the BF16 op rounded once: pass 1 records
 // the f32 rule, both widening casts, the narrowing casts, the f32 constant, and the BF16 op's own rule (the mul's
 // torch rule, the divide's declared approximation). The operands may be a widening arith.extf, a tt.fp_to_fp, or a
 // constant BF16 holds exactly; the narrowing cast may be an arith.truncf or a tt.fp_to_fp.
@@ -69,7 +69,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // CHECK-SAME: id = "torch/tt.fp_to_fp:f32->bf16.result"
 // CHECK-SAME: id = "triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse"
 // CHECK-SAME: id = "triton-atlas/f32.arith.rounded_once"
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @rounded_once(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
     %two = arith.constant dense<2.000000e+00> : tensor<32x32xf32>
     %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
@@ -100,11 +100,11 @@ module {
 
 // -----
 
-// A K loop under torch: pass 1 records the loop, the zero accumulator (an f32 constant BF16 holds exactly) and the
+// A K loop under reference: pass 1 records the loop, the zero accumulator (an f32 constant BF16 holds exactly) and the
 // cast of the loop's sum, one rule each. The tt.dot's own rule (export/tt.dot:f8.result) is recorded by pass 7
 // (pipeline/stage-a.mlir shows it).
 // CHECK-LABEL: module attributes
-// Every torch dot also records the export's accumulate, encoding and unit rules.
+// Every reference dot also records the export's accumulate, encoding and unit rules.
 // CHECK-SAME: count = 1 : i64, id = "export/tt.dot:f8.accumulate"
 // CHECK-SAME: count = 1 : i64, id = "export/tt.dot:f8.encoding"
 // CHECK-SAME: count = 1 : i64, id = "export/tt.dot:f8.unit"
@@ -112,7 +112,7 @@ module {
 // CHECK-SAME: id = "torch/tt.fp_to_fp:f32->bf16.result"
 // CHECK-SAME: id = "triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse"
 // CHECK-SAME: id = "triton-atlas/scf.for.result"
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @k_loop(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %c0 = arith.constant 0 : i32
@@ -200,15 +200,15 @@ module {
 
 // -----
 
-// The same under torch: atlas-mlir's declared approximations. exp2 has no torch rule (reject-math.mlir).
+// The same under reference: atlas-mlir's declared approximations. exp2 is refused under reference (reject-math.mlir).
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "atlas-mlir/arith.divf:bf16.result"
 // CHECK-SAME: id = "atlas-mlir/math.exp:bf16.result"
 // CHECK-SAME: id = "atlas-mlir/math.rsqrt:bf16.result"
 // CHECK-SAME: id = "atlas-mlir/math.sqrt:bf16.result"
 // CHECK-SAME: id = "atlas-mlir/math.tanh:bf16.result"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @tables_torch(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @tables_reference(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
     %e = math.exp %a : tensor<32x32xbf16>
     %s = math.sqrt %a : tensor<32x32xbf16>
     %t = math.tanh %a : tensor<32x32xbf16>
@@ -220,14 +220,14 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// Under torch the max and min are torch's rules. A max with a +0 constant (the ReLU) is inside their domain.
+// Under reference the max and min are torch's rules. A max with a +0 constant (the ReLU) is inside their domain.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "torch/arith.maximumf:bf16.result"
 // CHECK-SAME: id = "torch/arith.maxnumf:bf16.result"
 // CHECK-SAME: id = "torch/arith.minimumf:bf16.result"
 // CHECK-SAME: id = "torch/arith.minnumf:bf16.result"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @minmax_torch(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @minmax_reference(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
     %relu = arith.maximumf %a, %zero : tensor<32x32xbf16>
     %n1 = arith.maxnumf %a, %b : tensor<32x32xbf16>
@@ -253,11 +253,11 @@ module {
 
 // -----
 
-// Negation under torch.
+// Negation under reference.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "torch/arith.negf:bf16.result"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @neg_torch(%a: tensor<32x32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @neg_reference(%a: tensor<32x32xbf16>) {
     %n = arith.negf %a : tensor<32x32xbf16>
     tt.return
   }
@@ -305,15 +305,15 @@ module {
 
 // -----
 
-// The same reductions under torch: atlas-mlir's rules for the sum and the max, torch's own for the min.
+// The same reductions under reference: atlas-mlir's rules for the sum and the max, torch's own for the min.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "atlas-mlir/tt.reduce:addf:bf16.result"
 // CHECK-SAME: id = "atlas-mlir/tt.reduce:maximumf:bf16.result"
 // CHECK-SAME: id = "atlas-mlir/tt.reduce:maxnumf:bf16.result"
 // CHECK-SAME: id = "torch/tt.reduce:minimumf:bf16.result"
 // CHECK-SAME: id = "torch/tt.reduce:minnumf:bf16.result"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @reduce_torch(%a: tensor<32x32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @reduce_reference(%a: tensor<32x32xbf16>) {
     %s = "tt.reduce"(%a) <{axis = 1 : i32}> ({
     ^bb0(%x: bf16, %y: bf16):
       %r = arith.addf %x, %y : bf16
@@ -346,7 +346,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // A NaN or infinite constant records the profile's NaN rule: hardware behaviour under isa, the entries' domains under
-// torch (which refuses a NaN, see reject-dtype.mlir, and keeps an infinity such as a max's -inf start).
+// reference (which refuses a NaN, see reject-dtype.mlir, and keeps an infinity such as a max's -inf start).
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "hw/float.nan", loc = "{{.*}}", site = "arith.constant:bf16"
 module {
@@ -363,8 +363,8 @@ module {
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "torch/arith.maximumf:bf16.result"
 // CHECK-SAME: id = "triton-atlas/float.nan", loc = "{{.*}}", site = "arith.constant:bf16"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @inf_torch(%a: tensor<32x32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @inf_reference(%a: tensor<32x32xbf16>) {
     %inf = arith.constant 0xFF80 : bf16
     %tile = tt.splat %inf : bf16 -> tensor<32x32xbf16>
     %r = arith.maximumf %a, %tile : tensor<32x32xbf16>
@@ -378,8 +378,8 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "torch/arith.maximumf:bf16.result"
 // CHECK-SAME: id = "triton-atlas/float.nan", loc = "{{.*}}", site = "arith.constant:bf16"
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @inf_pad_torch(%p: !tt.ptr<bf16>, %b: tensor<32xbf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @inf_pad_reference(%p: !tt.ptr<bf16>, %b: tensor<32xbf16>) {
     %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
     %c20 = arith.constant dense<20> : tensor<32xi32>
     %mask = arith.cmpi slt, %r, %c20 : tensor<32xi32>
@@ -449,7 +449,7 @@ module {
 // -----
 
 // fold_bias_into_dot = true picks the planned bias rule: isa still compiles (the rule is recorded as planned for the
-// manifest to report), where torch refuses a planned rule (reject-f32-source.mlir shows the BF16 add).
+// manifest to report), where reference refuses a planned rule (reject-f32-source.mlir shows the BF16 add).
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"
 module attributes {ttatlas.fold_bias_into_dot = true} {

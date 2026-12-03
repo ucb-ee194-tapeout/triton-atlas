@@ -24,10 +24,10 @@ tt.func @bf16_acc(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
 
 // -----
 
-// numerics_profile = torch takes a tt.dot only when its accumulator is a +0 constant or a K loop's iter_arg that
+// numerics_profile = reference takes a tt.dot only when its accumulator is a +0 constant or a K loop's iter_arg that
 // starts from +0. A sum of two matmuls (Triton's combine merges x1 @ w1 + x2 @ w2 into one accumulator) is refused
-// at the second dot: torch rounds each matmul and adds them, and that split is not lowered yet.
-module attributes {ttatlas.numerics_profile = "torch"} {
+// at the second dot: reference rounds each matmul and adds them, and that split is not lowered yet.
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @merged_sum(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %d0 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
@@ -41,7 +41,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // A K loop Triton unrolled by 2 has two dots in one iteration: the loop yields the second, not the first, so it is
 // no K loop step; it is a merged sum too (refused at the first dot, the first one the check meets).
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @unrolled_loop(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %c0 = arith.constant 0 : i32
@@ -60,7 +60,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // Two K loops in a row: the second starts from the first one's sum, which is a link between dots as well.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @two_loops(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %c0 = arith.constant 0 : i32
@@ -81,9 +81,9 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// A bias as the accumulator: pass 2 would move it to a truncating VPU add after the rules were picked, so torch
+// A bias as the accumulator: pass 2 would move it to a truncating VPU add after the rules were picked, so reference
 // refuses it until the exact BF16 add exists.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
     // expected-error @below {{atlas: unsupported tt.dot: numerics rule torch/arith.addf:bf16.result: its accumulator is not a +0 constant or a K loop that starts from +0}}
     %d = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
@@ -93,8 +93,8 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// A K loop whose partial sum another op also reads: torch's partial is f32, Atlas's is BF16.
-module attributes {ttatlas.numerics_profile = "torch"} {
+// A K loop whose partial sum another op also reads: the source's partial is f32, Atlas's is BF16.
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @partial_sum_read(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %p: !tt.ptr<f32>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %c0 = arith.constant 0 : i32
@@ -113,7 +113,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // A K loop that starts from a bias is the same case.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @loop_with_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
     %c0 = arith.constant 0 : i32
     %c4 = arith.constant 4 : i32
@@ -129,8 +129,8 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// What torch accepts: a K loop that starts from +0, also nested in another loop that starts from +0.
-module attributes {ttatlas.numerics_profile = "torch"} {
+// What reference accepts: a K loop that starts from +0, also nested in another loop that starts from +0.
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @k_loops(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %c0 = arith.constant 0 : i32

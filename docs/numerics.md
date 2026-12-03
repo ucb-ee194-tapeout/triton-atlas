@@ -13,14 +13,14 @@
 
 Each profile column gives the option's default under that profile and the values it forbids.
 
-| Option | Values | Default | `isa` | `torch` | Meaning |
+| Option | Values | Default | `isa` | `reference` | Meaning |
 |---|---|---|---|---|---|
 | `dot_bf16_operands` | refuse, quantize_fp8 | refuse | refuse | refuse | a BF16 tl.dot operand is refused, or quantized to FP8 with the scales in dot_fp8_scales |
 | `exp_clamp` | false, true | false | true | false; forbids true | insert max(x, -200) before the exp table |
 | `f32_arithmetic` | bf16, refuse | bf16 | bf16 | refuse; forbids bf16 | whether f32 element-wise work runs in BF16 (and is reported) or is refused |
 | `fold_bias_into_dot` | false, true | false | false | false; forbids true | seed the MXU accumulator with the bias |
 | `matmul_unit` | mxu1, mxu0 | mxu1 | mxu1 | mxu1; forbids mxu0 | which MXU runs each K chain |
-| `numerics_profile` | isa, torch | isa | | | the meaning of every op; sets the defaults of the options below |
+| `numerics_profile` | isa, reference | isa | | | the meaning of every op; sets the defaults of the options below |
 
 ## Rules by op
 
@@ -29,7 +29,7 @@ Each profile column gives the option's default under that profile and the values
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.addf:bf16.result`](#hwarithaddfbf16result) | isa | implemented |  |
-| [`torch/arith.addf:bf16.result`](#torcharithaddfbf16result) | torch | planned |  |
+| [`torch/arith.addf:bf16.result`](#torcharithaddfbf16result) | reference | planned |  |
 
 #### `hw/arith.addf:bf16.result`
 
@@ -49,12 +49,12 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw)
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | a + b is rounded once to the nearest BF16, ties to even, as torch's BF16 add does. Every bias add, residual add and other source add follows this. |
 | Lowering | one of two exact routes: (1) a single VPU add where the inputs are proven to make the FP32 sum exactly representable in BF16, so the hardware's truncation changes nothing; (2) the qualified round-to-nearest sequence: the truncating VPU add plus a residual correction. |
 | Domain | route 1: as proven per use. Route 2: signed zero or \|x\| in [2^-32, 2^32], BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80. |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
-| Note | Pass 1 refuses every BF16 add and sub under torch, naming this rule, until the exact add lands: the VPU add truncates (hw/arith.addf:bf16.result), so one VPU add would give other bits. A rounded-once f32 add is refused the same way. |
+| Note | Pass 1 refuses every BF16 add and sub under the reference profile, naming this rule, until the exact add lands: the VPU add truncates (hw/arith.addf:bf16.result), so one VPU add would give other bits. A rounded-once f32 add is refused the same way. |
 
 Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith.addf:bf16.result#atlas-mlir`](#source-torcharithaddfbf16resultatlas-mlir) (atlas-mlir) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
 
@@ -62,14 +62,14 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/arith.cmpf:bf16.support`](#triton-atlasarithcmpfbf16support) | isa, torch | refused |  |
+| [`triton-atlas/arith.cmpf:bf16.support`](#triton-atlasarithcmpfbf16support) | isa, reference | refused |  |
 
 #### `triton-atlas/arith.cmpf:bf16.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | comparisons compute as torch does. |
 | Domain | none; refused with a named error. |
 | Note | The VPU has no compare instruction, and atlas-mlir runs mask predicates on the host. |
@@ -81,7 +81,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16`](#triton-atlasarithconstantf32resultf32_arithmeticbf16) | isa | implemented |  |
-| [`triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse`](#triton-atlasarithconstantf32resultf32_arithmeticrefuse) | isa, torch | implemented |  |
+| [`triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse`](#triton-atlasarithconstantf32resultf32_arithmeticrefuse) | isa, reference | implemented |  |
 
 #### `triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16`
 
@@ -102,7 +102,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | an f32 constant is accepted when it is exactly a BF16 value, else refused |
 | Lowering | the constant used as its BF16 value. |
 | Domain | f32 constants that are exactly BF16 values. |
@@ -113,7 +113,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/arith.divf:bf16.result`](#atlas-mlirarithdivfbf16result) | torch | implemented |  |
+| [`atlas-mlir/arith.divf:bf16.result`](#atlas-mlirarithdivfbf16result) | reference | implemented |  |
 | [`triton-atlas/arith.divf:bf16.result`](#triton-atlasarithdivfbf16result) | isa | implemented | hw/arith.divf:bf16.result |
 
 #### `atlas-mlir/arith.divf:bf16.result`
@@ -121,7 +121,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide. |
 | Lowering | VPU rcp, then VPU mul. |
 | Domain | a numerator and a positive normal denominator in the ranges listed under Inputs. The denominator's declared reciprocal ranges [1, 32] and [1, 65536] lie inside the widest, so the compiler checks constants against the widest only. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
@@ -150,7 +150,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`torch/arith.extf:bf16->f32.result`](#torcharithextfbf16-f32result) | torch | implemented |  |
+| [`torch/arith.extf:bf16->f32.result`](#torcharithextfbf16-f32result) | reference | implemented |  |
 | [`triton-atlas/arith.extf:bf16->f32.result`](#triton-atlasarithextfbf16-f32result) | isa | implemented |  |
 
 #### `torch/arith.extf:bf16->f32.result`
@@ -158,7 +158,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | arith.extf widens BF16 to f32 exactly, for every code. |
 | Lowering | a 16-bit left shift of the raw bits. |
 | Domain | every BF16 code; atlas-mlir's vector route first refuses NaN. |
@@ -182,7 +182,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.maximumf:bf16.result`](#hwarithmaximumfbf16result) | isa | implemented |  |
-| [`torch/arith.maximumf:bf16.result`](#torcharithmaximumfbf16result) | torch | implemented |  |
+| [`torch/arith.maximumf:bf16.result`](#torcharithmaximumfbf16result) | reference | implemented |  |
 
 #### `hw/arith.maximumf:bf16.result`
 
@@ -202,7 +202,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw)
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | torch.maximum compares numerically and returns NaN when either input is NaN. |
 | Lowering | one VPU max. |
 | Domain | every BF16 code except -0 (0x8000) and NaN. There the raw-bit total order of hw/vmaximum.bf16.compare agrees with the numeric order. |
@@ -216,7 +216,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.maxnumf:bf16.result`](#hwarithmaxnumfbf16result) | isa | implemented |  |
-| [`torch/arith.maxnumf:bf16.result`](#torcharithmaxnumfbf16result) | torch | implemented |  |
+| [`torch/arith.maxnumf:bf16.result`](#torcharithmaxnumfbf16result) | reference | implemented |  |
 
 #### `hw/arith.maxnumf:bf16.result`
 
@@ -237,7 +237,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw)
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | as torch/arith.maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree. |
 | Lowering | one VPU max. |
 | Domain | as torch/arith.maximumf:bf16.result: NaN inputs are outside it and refused (triton-atlas/float.nan). |
@@ -251,7 +251,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.minimumf:bf16.result`](#hwarithminimumfbf16result) | isa | implemented |  |
-| [`torch/arith.minimumf:bf16.result`](#torcharithminimumfbf16result) | torch | implemented |  |
+| [`torch/arith.minimumf:bf16.result`](#torcharithminimumfbf16result) | reference | implemented |  |
 
 #### `hw/arith.minimumf:bf16.result`
 
@@ -271,7 +271,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw)
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | torch.minimum compares numerically and returns NaN when either input is NaN. |
 | Lowering | one VPU min. |
 | Domain | every BF16 code except -0 (0x8000) and NaN. There the raw-bit total order of hw/vmaximum.bf16.compare agrees with the numeric order. |
@@ -285,7 +285,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.minnumf:bf16.result`](#hwarithminnumfbf16result) | isa | implemented |  |
-| [`torch/arith.minnumf:bf16.result`](#torcharithminnumfbf16result) | torch | implemented |  |
+| [`torch/arith.minnumf:bf16.result`](#torcharithminnumfbf16result) | reference | implemented |  |
 
 #### `hw/arith.minnumf:bf16.result`
 
@@ -306,7 +306,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw)
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | as torch/arith.minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree. |
 | Lowering | one VPU min. |
 | Domain | as torch/arith.minimumf:bf16.result: NaN inputs are outside it and refused (triton-atlas/float.nan). |
@@ -320,7 +320,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.mulf:bf16.result`](#hwarithmulfbf16result) | isa | implemented |  |
-| [`torch/arith.mulf:bf16.result`](#torcharithmulfbf16result) | torch | implemented |  |
+| [`torch/arith.mulf:bf16.result`](#torcharithmulfbf16result) | reference | implemented |  |
 
 #### `hw/arith.mulf:bf16.result`
 
@@ -340,7 +340,7 @@ Sources: [`hw/vmul.bf16.result`](#source-hwvmulbf16result) (hw)
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | a * b is rounded once to the nearest BF16, ties to even. |
 | Lowering | one VPU mul. |
 | Domain | finite normal inputs and signed zero. |
@@ -352,7 +352,7 @@ Sources: [`hw/vmul.bf16.result`](#source-hwvmulbf16result) (hw) · [`torch/arith
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`torch/arith.negf:bf16.result`](#torcharithnegfbf16result) | torch | implemented |  |
+| [`torch/arith.negf:bf16.result`](#torcharithnegfbf16result) | reference | implemented |  |
 | [`triton-atlas/arith.negf:bf16.result`](#triton-atlasarithnegfbf16result) | isa | implemented | hw/arith.negf:bf16.result |
 
 #### `torch/arith.negf:bf16.result`
@@ -360,7 +360,7 @@ Sources: [`hw/vmul.bf16.result`](#source-hwvmulbf16result) (hw) · [`torch/arith
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | -x flips the sign bit only, as torch does, including signed zero and infinities. |
 | Lowering | one VPU mul by -1 (0xBF80). The product is exact, so rounding changes nothing. |
 | Domain | every BF16 code except NaN; NaN is refused per triton-atlas/float.nan. |
@@ -388,15 +388,15 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/arith.select:dynamic.support`](#triton-atlasarithselectdynamicsupport) | isa, torch | refused |  |
-| [`triton-atlas/arith.select:static.result`](#triton-atlasarithselectstaticresult) | isa, torch | planned |  |
+| [`triton-atlas/arith.select:dynamic.support`](#triton-atlasarithselectdynamicsupport) | isa, reference | refused |  |
+| [`triton-atlas/arith.select:static.result`](#triton-atlasarithselectstaticresult) | isa, reference | planned |  |
 
 #### `triton-atlas/arith.select:dynamic.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | data-dependent where/select computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | The VPU has no select instruction, and atlas-mlir runs select predicates on the host. Under isa, where with a compile-time mask is triton-atlas/arith.select:static.result. |
@@ -408,7 +408,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | `tl.where` with a mask known at compile time (from index ranges and shapes) selects lanes during lowering; no arithmetic is added. |
 | Lowering | lane selection fixed at compile time. |
 | Domain | compile-time masks only; a data-dependent mask is refused per triton-atlas/arith.select:dynamic.support. |
@@ -420,7 +420,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/arith.subf:bf16.result`](#hwarithsubfbf16result) | isa | implemented |  |
-| [`torch/arith.subf:bf16.result`](#torcharithsubfbf16result) | torch | planned |  |
+| [`torch/arith.subf:bf16.result`](#torcharithsubfbf16result) | reference | planned |  |
 
 #### `hw/arith.subf:bf16.result`
 
@@ -440,12 +440,12 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw)
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | a - b is rounded once to the nearest BF16, ties to even, as torch's BF16 sub does. |
 | Lowering | one of two exact routes: (1) a single VPU add or sub where the inputs are proven to make the FP32 result exactly representable in BF16, so the hardware's truncation changes nothing; (2) the qualified round-to-nearest sequence: the truncating VPU op plus a residual correction. |
 | Domain | route 1: as proven per use. Route 2: signed zero or \|x\| in [2^-32, 2^32], BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80. |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
-| Note | qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Pass 1 refuses every BF16 sub under torch, naming this rule, until the exact add lands: the VPU sub truncates (hw/arith.subf:bf16.result), so one VPU sub would give other bits. A rounded-once f32 sub is refused the same way. |
+| Note | qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Pass 1 refuses every BF16 sub under the reference profile, naming this rule, until the exact add lands: the VPU sub truncates (hw/arith.subf:bf16.result), so one VPU sub would give other bits. A rounded-once f32 sub is refused the same way. |
 
 Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith.subf:bf16.result#atlas-mlir`](#source-torcharithsubfbf16resultatlas-mlir) (atlas-mlir) · [`torch/sub.bf16`](#source-torchsubbf16) (torch) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
 
@@ -453,7 +453,7 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`torch/arith.truncf:f32->bf16.result`](#torcharithtruncff32-bf16result) | torch | implemented |  |
+| [`torch/arith.truncf:f32->bf16.result`](#torcharithtruncff32-bf16result) | reference | implemented |  |
 | [`triton-atlas/arith.truncf:f32->bf16.result`](#triton-atlasarithtruncff32-bf16result) | isa | implemented |  |
 
 #### `torch/arith.truncf:f32->bf16.result`
@@ -461,7 +461,7 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | arith.truncf rounds an f32 value once to the nearest BF16, ties to even. |
 | Lowering | no instruction. On a `tl.dot` result or its zero-started K32 accumulator chain the MXU already reads out BF16, so the cast is exact. On a rounded-once f32 op (triton-atlas/f32.arith.rounded_once) the cast is the BF16 op's own rounding: pass 2 drops it with the op. |
 | Domain | `tl.dot` results, zero-started K32 chains, and the one f32 add, sub, mul or div of BF16 values that this cast alone reads. Every other f32 to BF16 cast is refused with a named error. |
@@ -485,14 +485,14 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/math.absf:bf16.support`](#triton-atlasmathabsfbf16support) | isa, torch | refused |  |
+| [`triton-atlas/math.absf:bf16.support`](#triton-atlasmathabsfbf16support) | isa, reference | refused |  |
 
 #### `triton-atlas/math.absf:bf16.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | abs(x) clears the sign bit, as torch does, for every code. |
 | Domain | none; refused with a named error. |
 | Note | Clearing the sign bit needs a bitwise AND, which the VPU lacks. A max(x, -x) form would differ at signed zero and NaN. atlas-mlir compiles no abs. |
@@ -503,14 +503,14 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/math.cos:bf16.support`](#triton-atlasmathcosbf16support) | isa, torch | refused |  |
+| [`triton-atlas/math.cos:bf16.support`](#triton-atlasmathcosbf16support) | isa, reference | refused |  |
 
 #### `triton-atlas/math.cos:bf16.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | cos computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | atlas-mlir compiles no cos on the device. VCOS is untested. |
@@ -522,7 +522,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/math.exp2:bf16.result`](#hwmathexp2bf16result) | isa | implemented |  |
-| [`triton-atlas/math.exp2:bf16.support`](#triton-atlasmathexp2bf16support) | torch | refused |  |
+| [`triton-atlas/math.exp2:bf16.support`](#triton-atlasmathexp2bf16support) | reference | refused |  |
 
 #### `hw/math.exp2:bf16.result`
 
@@ -544,7 +544,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | exp2 computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | atlas-mlir compiles no exp2 on the device. VEXP2 is checked only on integer inputs. The isa rule for exp2 on integer inputs is hw/math.exp2:bf16.result. |
@@ -555,7 +555,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.exp:bf16.result`](#atlas-mlirmathexpbf16result) | torch | implemented |  |
+| [`atlas-mlir/math.exp:bf16.result`](#atlas-mlirmathexpbf16result) | reference | implemented |  |
 | [`hw/math.exp:bf16.result@exp_clamp=false`](#hwmathexpbf16resultexp_clampfalse) | isa | implemented |  |
 | [`triton-atlas/math.exp:bf16.result@exp_clamp=true`](#triton-atlasmathexpbf16resultexp_clamptrue) | isa | implemented |  |
 
@@ -564,7 +564,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped. |
 | Lowering | one VPU exp; a constant outside the domain is refused at compile time. |
 | Domain | atlas-mlir's general exp lane, the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
@@ -606,14 +606,14 @@ Sources: [`triton-atlas/math.exp:bf16.result@exp_clamp=true#hw`](#source-triton-
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/math.log2:bf16.support`](#triton-atlasmathlog2bf16support) | isa, torch | refused |  |
+| [`triton-atlas/math.log2:bf16.support`](#triton-atlasmathlog2bf16support) | isa, reference | refused |  |
 
 #### `triton-atlas/math.log2:bf16.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | log2 computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | atlas-mlir compiles no log2 on the device. VLOG2 is untested. |
@@ -624,14 +624,14 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/math.log:bf16.support`](#triton-atlasmathlogbf16support) | isa, torch | refused |  |
+| [`triton-atlas/math.log:bf16.support`](#triton-atlasmathlogbf16support) | isa, reference | refused |  |
 
 #### `triton-atlas/math.log:bf16.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | log computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | atlas-mlir compiles no log on the device. The VPU's tables (hw/vpu.tables.result) have VLOG2, which is untested, and no natural log. |
@@ -642,7 +642,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.rsqrt:bf16.result`](#atlas-mlirmathrsqrtbf16result) | torch | implemented |  |
+| [`atlas-mlir/math.rsqrt:bf16.result`](#atlas-mlirmathrsqrtbf16result) | reference | implemented |  |
 | [`triton-atlas/math.rsqrt:bf16.result`](#triton-atlasmathrsqrtbf16result) | isa | implemented | hw/math.rsqrt:bf16.result |
 
 #### `atlas-mlir/math.rsqrt:bf16.result`
@@ -650,7 +650,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt. |
 | Lowering | VPU sqrt, then VPU rcp. |
 | Domain | the domain of atlas-mlir/math.sqrt:bf16.result, listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
@@ -679,14 +679,14 @@ Sources: [`triton-atlas/math.rsqrt:bf16.result#hw`](#source-triton-atlasmathrsqr
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/math.sin:bf16.support`](#triton-atlasmathsinbf16support) | isa, torch | refused |  |
+| [`triton-atlas/math.sin:bf16.support`](#triton-atlasmathsinbf16support) | isa, reference | refused |  |
 
 #### `triton-atlas/math.sin:bf16.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | sin computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | atlas-mlir compiles no sin on the device. VSIN is untested. |
@@ -697,7 +697,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.sqrt:bf16.result`](#atlas-mlirmathsqrtbf16result) | torch | implemented |  |
+| [`atlas-mlir/math.sqrt:bf16.result`](#atlas-mlirmathsqrtbf16result) | reference | implemented |  |
 | [`hw/math.sqrt:bf16.result`](#hwmathsqrtbf16result) | isa | implemented |  |
 
 #### `atlas-mlir/math.sqrt:bf16.result`
@@ -705,7 +705,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | sqrt is the hardware table, a declared approximation of torch's correctly rounded square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also admits a standalone sqrt on the same domain. |
 | Lowering | VPU sqrt. |
 | Domain | positive normal BF16 in the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
@@ -732,7 +732,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/math.tanh:bf16.result`](#atlas-mlirmathtanhbf16result) | torch | implemented |  |
+| [`atlas-mlir/math.tanh:bf16.result`](#atlas-mlirmathtanhbf16result) | reference | implemented |  |
 | [`hw/math.tanh:bf16.result`](#hwmathtanhbf16result) | isa | implemented |  |
 
 #### `atlas-mlir/math.tanh:bf16.result`
@@ -740,7 +740,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | tanh is the hardware tanh table (Q16 truncation, 32-entry interpolation, exactly 1 at \|x\| >= 4, BF16 rounding to nearest even), not torch's tanh rounded once. Only a BF16 tanh is admitted; a source f32 tanh is not admitted automatically. |
 | Lowering | VPU tanh. |
 | Domain | every finite BF16 code. An infinity or NaN constant is refused at compile time (triton-atlas/float.nan); a value that arrives as data is not checked. |
@@ -766,14 +766,14 @@ Sources: [`hw/math.tanh:bf16.result#hw`](#source-hwmathtanhbf16resulthw) (hw) ·
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/scf.for.result`](#triton-atlasscfforresult) | isa, torch | implemented |  |
+| [`triton-atlas/scf.for.result`](#triton-atlasscfforresult) | isa, reference | implemented |  |
 
 #### `triton-atlas/scf.for.result`
 
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | iterations run in program order; loop-carried float values are never reassociated across iterations |
 | Lowering | the loop body unrolled or iterated in program order. |
 | Domain | loops with compile-time trip counts; runtime control flow is refused by pass 1. |
@@ -785,7 +785,7 @@ Sources: [`triton-atlas/scf.for.result#triton`](#source-triton-atlasscfforresult
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`triton-atlas/tt.clampf:bf16.result`](#triton-atlasttclampfbf16result) | isa | implemented | hw/tt.clampf:bf16.result |
-| [`triton-atlas/tt.clampf:bf16.support`](#triton-atlasttclampfbf16support) | torch | refused |  |
+| [`triton-atlas/tt.clampf:bf16.support`](#triton-atlasttclampfbf16support) | reference | refused |  |
 
 #### `triton-atlas/tt.clampf:bf16.result`
 
@@ -806,7 +806,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | clamp computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | atlas-mlir refuses the BF16 sign clamp at -0 and NaN. Under isa, clamp as max then min is triton-atlas/tt.clampf:bf16.result. |
@@ -817,17 +817,17 @@ Sources: [`triton-atlas/tt.clampf:bf16.support#atlas-mlir`](#source-triton-atlas
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`export/tt.dot_scaled:e4m3:e4m3.result`](#exportttdot_scalede4m3e4m3result) | torch | planned |  |
+| [`export/tt.dot_scaled:e4m3:e4m3.result`](#exportttdot_scalede4m3e4m3result) | reference | planned |  |
 | [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1`](#triton-atlasttdot_scalede4m3e4m3resultmatmul_unitmxu1) | isa | planned | hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1 |
 | [`triton-atlas/tt.dot_scaled:e4m3:e4m3.support@matmul_unit=mxu0`](#triton-atlasttdot_scalede4m3e4m3supportmatmul_unitmxu0) | isa | refused |  |
-| [`triton-atlas/tt.dot_scaled:other.support`](#triton-atlasttdot_scaledothersupport) | isa, torch | refused |  |
+| [`triton-atlas/tt.dot_scaled:other.support`](#triton-atlasttdot_scaledothersupport) | isa, reference | refused |  |
 
 #### `export/tt.dot_scaled:e4m3:e4m3.result`
 
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | tl.dot_scaled on e4m3 codes is the export's qlinear contraction: the MXU1 chain on the codes, BF16 readout once per K32 instruction, then the output rescale y * 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact. A bias add after it follows the add rules. |
 | Lowering | as triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1. |
 | Domain | both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused. |
@@ -868,7 +868,7 @@ Sources: [`hw/vmatmul.mxu0.result`](#source-hwvmatmulmxu0result) (hw) · [`hw/vm
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | tl.dot_scaled with any format other than e4m3 for both operands is refused. |
 | Domain | none; refused with a named error. |
 
@@ -878,27 +878,27 @@ Sources: [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#triton`]
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`export/tt.dot:f8.accumulate`](#exportttdotf8accumulate) | torch | implemented |  |
-| [`export/tt.dot:f8.encoding`](#exportttdotf8encoding) | torch | implemented |  |
-| [`export/tt.dot:f8.fusion`](#exportttdotf8fusion) | torch | planned |  |
-| [`export/tt.dot:f8.result`](#exportttdotf8result) | torch | implemented |  |
-| [`export/tt.dot:f8.unit`](#exportttdotf8unit) | torch | implemented |  |
+| [`export/tt.dot:f8.accumulate`](#exportttdotf8accumulate) | reference | implemented |  |
+| [`export/tt.dot:f8.encoding`](#exportttdotf8encoding) | reference | implemented |  |
+| [`export/tt.dot:f8.fusion`](#exportttdotf8fusion) | reference | planned |  |
+| [`export/tt.dot:f8.result`](#exportttdotf8result) | reference | implemented |  |
+| [`export/tt.dot:f8.unit`](#exportttdotf8unit) | reference | implemented |  |
 | [`hw/tt.dot:f8.result@matmul_unit=mxu0`](#hwttdotf8resultmatmul_unitmxu0) | isa | implemented |  |
 | [`hw/tt.dot:f8.result@matmul_unit=mxu1`](#hwttdotf8resultmatmul_unitmxu1) | isa | implemented |  |
-| [`triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8`](#triton-atlasttdotbf16resultdot_bf16_operandsquantize_fp8) | isa, torch | planned |  |
-| [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse`](#triton-atlasttdotbf16supportdot_bf16_operandsrefuse) | isa, torch | refused |  |
-| [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false`](#triton-atlasttdotf8biasfold_bias_into_dotfalse) | isa, torch | implemented |  |
+| [`triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8`](#triton-atlasttdotbf16resultdot_bf16_operandsquantize_fp8) | isa, reference | planned |  |
+| [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse`](#triton-atlasttdotbf16supportdot_bf16_operandsrefuse) | isa, reference | refused |  |
+| [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false`](#triton-atlasttdotf8biasfold_bias_into_dotfalse) | isa, reference | implemented |  |
 | [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true`](#triton-atlasttdotf8biasfold_bias_into_dottrue) | isa | planned | hw/tt.dot:f8.bias@fold_bias_into_dot=true |
 | [`triton-atlas/tt.dot:f8.fusion`](#triton-atlasttdotf8fusion) | isa | implemented | hw/tt.dot:f8.fusion |
 | [`triton-atlas/tt.dot:f8.seed`](#triton-atlasttdotf8seed) | isa | implemented | hw/tt.dot:f8.seed |
-| [`triton-atlas/tt.dot:f32.support`](#triton-atlasttdotf32support) | isa, torch | refused |  |
+| [`triton-atlas/tt.dot:f32.support`](#triton-atlasttdotf32support) | isa, reference | refused |  |
 
 #### `export/tt.dot:f8.accumulate`
 
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | K is consumed in ascending index of the stored operand layout, 32 per instruction. The first instruction starts from +0, and each later one continues from the previous BF16 partial. A short final instruction is zero-padded. For conv2d, K is the im2col column order; for attention, the head dimension (q.k^T) or the key position (p.v). |
 | Lowering | ascending K32 chain, reset then BF16-seeded continuation, +0 tail padding. |
 | Domain | all admitted FP8 codes. |
@@ -911,7 +911,7 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vm
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | Weights are E4M3 codes with exponent field 15 finite (max 448). 0x7F and 0xFF are never produced, and exponent-field-0 codes decode as signed zero. Each weight carries a power-of-two exponent at the site's granularity; a plain tt.dot has none, so its exponent is 0. |
 | Lowering | weight codes and exponents are used unchanged; no re-encoding. |
 | Domain | codes the encoder can emit. FP8 codes that arrive as data are not checked: they are a promise by the producer. |
@@ -925,7 +925,7 @@ Sources: [`export/tt.dot:f8.encoding#export`](#source-exportttdotf8encodingexpor
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | A sum of two matmul results is two separately rounded results joined by one add. The model graph has one node per contraction and a separate add node; contractions are never merged into one chain. |
 | Lowering | two K chains, two readouts, one torch/arith.addf:bf16.result. |
 | Domain | as the qlinear entries and torch/arith.addf:bf16.result. |
@@ -938,7 +938,7 @@ Sources: [`export/tt.dot:f8.fusion#export`](#source-exportttdotf8fusionexport) (
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | an FP8 x FP8 tt.dot with an f32 result is the export's contraction: its unit, K order and encoding (the refines entries on tt.dot:f8); the f32 result is the BF16 chain readout widened exactly. |
 | Lowering | the export's K chain: every K32 step on MXU1, BF16 readout once per instruction, widened to f32. |
 | Domain | codes the encoder emits, with every partial and the result inside derived/kchain.bound. |
@@ -951,7 +951,7 @@ Sources: [`derived/kchain.bound#atlas-mlir`](#source-derivedkchainboundatlas-mli
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | FP8 x FP8 contractions run on MXU1 (the inner-product tree, "ipt") with a BF16 readout. policy.json records this as the assumed on-chip unit, and without an allowed-unit list the export assumes MXU1 only. |
 | Lowering | every K chain on MXU1. |
 | Domain | all admitted FP8 codes. |
@@ -991,7 +991,7 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vm
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent the author declares for that dot, then contracted as a quantized matmul. The exponents come from the `dot_fp8_scales` option: one (loc, s_x, s_w) entry per `tt.dot`, keyed by the dot's source location as the manifest writes it. The manifest records each entry next to its dot. |
 | Lowering | hw/vpack.bf16.fp8.result with the declared exponent per operand, then the active profile's dot entries, then the output rescale. |
 | Domain | as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc. |
@@ -1005,7 +1005,7 @@ Sources: [`hw/vpack.bf16.fp8.result`](#source-hwvpackbf16fp8result) (hw) · [`hw
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | a BF16 matmul without FP8 operands computes as torch does. |
 | Domain | none; a `tl.dot` with BF16 operands is refused with a named error. |
 | Note | The MXU takes only FP8 operands, and triton-atlas has no host fallback. atlas-mlir runs this matmul on the host. |
@@ -1017,9 +1017,9 @@ Sources: [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse#atlas-mlir`
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | a bias added to a dot result stays a separate add after the K chain, lowered per the active profile's add entry. |
-| Lowering | the K chain, then hw/arith.addf:bf16.result under isa or torch/arith.addf:bf16.result under torch. |
+| Lowering | the K chain, then hw/arith.addf:bf16.result under isa or torch/arith.addf:bf16.result under the reference profile. |
 | Domain | as that add entry. |
 
 Sources: [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false#export`](#source-triton-atlasttdotf8biasfold_bias_into_dotfalseexport) (export) · [`triton-atlas/bias-add-and-fold-option`](#source-triton-atlasbias-add-and-fold-option) (triton-atlas)
@@ -1075,7 +1075,7 @@ Sources: [`triton-atlas/tt.dot:f8.seed#hw`](#source-triton-atlasttdotf8seedhw) (
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | an f32 matmul computes as torch does. |
 | Domain | none; refused with a named error. |
 | Note | The MXU takes only FP8 operands, so a `tl.dot` with f32 operands has no lowering. |
@@ -1086,17 +1086,17 @@ Sources: [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse#hw`](#sourc
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atlasttextern_elementwise__nv_expff32result) | isa, torch | planned |  |
-| [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result`](#triton-atlasttextern_elementwise__nv_rsqrtff32result) | isa, torch | planned |  |
-| [`triton-atlas/tt.extern_elementwise:other.support`](#triton-atlasttextern_elementwiseothersupport) | isa, torch | refused |  |
+| [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atlasttextern_elementwise__nv_expff32result) | isa, reference | planned |  |
+| [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result`](#triton-atlasttextern_elementwise__nv_rsqrtff32result) | isa, reference | planned |  |
+| [`triton-atlas/tt.extern_elementwise:other.support`](#triton-atlasttextern_elementwiseothersupport) | isa, reference | refused |  |
 
 #### `triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`
 
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | isa, torch |
-| Meaning | Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse, and always under torch, it is refused. |
+| Profiles | isa, reference |
+| Meaning | Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse, and always under the reference profile, it is refused. |
 | Lowering | the f32 policy's retype, then the exp rule of the active options. |
 | Domain | as the exp rule it runs as. |
 
@@ -1107,8 +1107,8 @@ Sources: [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result#triton`](#sou
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | isa, torch |
-| Meaning | Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result under isa, atlas-mlir/math.rsqrt:bf16.result under torch. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 rsqrt; with f32_arithmetic=refuse, and always under torch, it is refused. |
+| Profiles | isa, reference |
+| Meaning | Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result under isa, atlas-mlir/math.rsqrt:bf16.result under the reference profile. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 rsqrt; with f32_arithmetic=refuse, and always under the reference profile, it is refused. |
 | Lowering | the f32 policy's retype, then the rsqrt rule of the active profile. |
 | Domain | as the rsqrt rule it runs as. |
 
@@ -1119,7 +1119,7 @@ Sources: [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result#triton`](#s
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | every other extern call is refused with an error naming its symbol. |
 | Domain | none. |
 | Note | Every libdevice function takes and returns f32 or f64; a BF16 argument fails in Triton's frontend before pass 1. |
@@ -1130,8 +1130,8 @@ Sources: [`triton-atlas/tt.extern_elementwise:other.support#triton`](#source-tri
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`torch/tt.fp_to_fp:bf16->f32.result`](#torchttfp_to_fpbf16-f32result) | torch | implemented |  |
-| [`torch/tt.fp_to_fp:f32->bf16.result`](#torchttfp_to_fpf32-bf16result) | torch | implemented |  |
+| [`torch/tt.fp_to_fp:bf16->f32.result`](#torchttfp_to_fpbf16-f32result) | reference | implemented |  |
+| [`torch/tt.fp_to_fp:f32->bf16.result`](#torchttfp_to_fpf32-bf16result) | reference | implemented |  |
 | [`triton-atlas/tt.fp_to_fp:bf16->f32.result`](#triton-atlasttfp_to_fpbf16-f32result) | isa | implemented |  |
 | [`triton-atlas/tt.fp_to_fp:f32->bf16.result`](#triton-atlasttfp_to_fpf32-bf16result) | isa | implemented |  |
 
@@ -1140,7 +1140,7 @@ Sources: [`triton-atlas/tt.extern_elementwise:other.support#triton`](#source-tri
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | tt.fp_to_fp widens BF16 to f32 exactly, for every code. |
 | Lowering | a 16-bit left shift of the raw bits. |
 | Domain | every BF16 code; atlas-mlir's vector route first refuses NaN. |
@@ -1152,7 +1152,7 @@ Sources: [`torch/arith.extf:bf16->f32.result#atlas-mlir`](#source-torcharithextf
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | tt.fp_to_fp rounds an f32 value once to the nearest BF16, ties to even. |
 | Lowering | no instruction. On a `tl.dot` result or its zero-started K32 accumulator chain the MXU already reads out BF16, so the cast is exact. On a rounded-once f32 op (triton-atlas/f32.arith.rounded_once) the cast is the BF16 op's own rounding: pass 2 drops it with the op. |
 | Domain | `tl.dot` results, zero-started K32 chains, and the one f32 add, sub, mul or div of BF16 values that this cast alone reads. Every other f32 to BF16 cast is refused with a named error. |
@@ -1188,15 +1188,15 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/tt.load:masked.result`](#triton-atlasttloadmaskedresult) | isa, torch | implemented |  |
-| [`triton-atlas/tt.load:u8.result`](#triton-atlasttloadu8result) | isa, torch | planned |  |
+| [`triton-atlas/tt.load:masked.result`](#triton-atlasttloadmaskedresult) | isa, reference | implemented |  |
+| [`triton-atlas/tt.load:u8.result`](#triton-atlasttloadu8result) | isa, reference | planned |  |
 
 #### `triton-atlas/tt.load:masked.result`
 
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | masked-off lanes hold exactly the kernel's `other` value |
 | Lowering | the load fills masked-off lanes with `other` before any arithmetic reads them. |
 | Domain | masks pass 4 can resolve at compile time; `other` a constant. Any other mask is refused. |
@@ -1209,7 +1209,7 @@ Sources: [`triton-atlas/tt.load:masked.result#triton`](#source-triton-atlasttloa
 | Field | Value |
 |---|---|
 | Status | planned |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | a uint8 load is admitted only as a tl.dot_scaled scale operand, and moves the E8M0 codes unchanged. |
 | Lowering | the codes loaded as integers and passed to PACK. |
 | Domain | loads whose only users are tl.dot_scaled scale operands; any other uint8 load is refused. |
@@ -1220,11 +1220,11 @@ Sources: [`export/e8m0.encoding`](#source-exporte8m0encoding) (export) · [`expo
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`atlas-mlir/tt.reduce:addf:bf16.result`](#atlas-mlirttreduceaddfbf16result) | torch | implemented |  |
-| [`atlas-mlir/tt.reduce:maximumf:bf16.result`](#atlas-mlirttreducemaximumfbf16result) | torch | implemented |  |
-| [`atlas-mlir/tt.reduce:maxnumf:bf16.result`](#atlas-mlirttreducemaxnumfbf16result) | torch | implemented |  |
-| [`torch/tt.reduce:minimumf:bf16.result`](#torchttreduceminimumfbf16result) | torch | implemented |  |
-| [`torch/tt.reduce:minnumf:bf16.result`](#torchttreduceminnumfbf16result) | torch | implemented |  |
+| [`atlas-mlir/tt.reduce:addf:bf16.result`](#atlas-mlirttreduceaddfbf16result) | reference | implemented |  |
+| [`atlas-mlir/tt.reduce:maximumf:bf16.result`](#atlas-mlirttreducemaximumfbf16result) | reference | implemented |  |
+| [`atlas-mlir/tt.reduce:maxnumf:bf16.result`](#atlas-mlirttreducemaxnumfbf16result) | reference | implemented |  |
+| [`torch/tt.reduce:minimumf:bf16.result`](#torchttreduceminimumfbf16result) | reference | implemented |  |
+| [`torch/tt.reduce:minnumf:bf16.result`](#torchttreduceminnumfbf16result) | reference | implemented |  |
 | [`triton-atlas/tt.reduce:addf:bf16.result`](#triton-atlasttreduceaddfbf16result) | isa | implemented | hw/tt.reduce:addf:bf16.result |
 | [`triton-atlas/tt.reduce:maximumf:bf16.result`](#triton-atlasttreducemaximumfbf16result) | isa | implemented | hw/tt.reduce:maximumf:bf16.result |
 | [`triton-atlas/tt.reduce:maxnumf:bf16.result`](#triton-atlasttreducemaxnumfbf16result) | isa | implemented | hw/tt.reduce:maxnumf:bf16.result |
@@ -1236,7 +1236,7 @@ Sources: [`export/e8m0.encoding`](#source-exporte8m0encoding) (export) · [`expo
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | A row sum over several tiles takes one per-tile row_sum at a time, left to right, and combines them with the truncating VPU add, not torch/arith.addf:bf16.result. Every row sum, a softmax denominator included, starts from a +0 seed, as atlas-mlir's reduce_sum does. |
 | Lowering | a +0 seed tile, then each per-tile row_sum added to the running sum with the truncating VPU add, left to right. |
 | Domain | finite inputs. |
@@ -1251,7 +1251,7 @@ Sources: [`hw/vredsum.row.bf16.result`](#source-hwvredsumrowbf16result) (hw) · 
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | A row maximum runs on the device with the hardware's total bit ordering, from a -inf initializer. Inside softmax, per-tile maxima combine with the element-wise device max. |
 | Lowering | VPU row max; element-wise VPU max for combining tiles. |
 | Domain | all BF16 values except -0, ordered per hw/vmaximum.bf16.compare. A -0 constant is refused at compile time; a -0 that arrives as data is not checked. |
@@ -1265,7 +1265,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`a
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | as atlas-mlir/tt.reduce:maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree. |
 | Lowering | VPU row max; element-wise VPU max for combining tiles. |
 | Domain | as atlas-mlir/tt.reduce:maximumf:bf16.result (no -0), and rows free of NaN; a NaN input is refused (triton-atlas/float.nan). |
@@ -1280,7 +1280,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`a
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | a row min returns torch's amin, which propagates NaN and treats -0 and +0 as equal. |
 | Lowering | VPU row min. |
 | Domain | rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with torch's amin. A -0 constant is refused at compile time; a -0 that arrives as data is not checked. |
@@ -1294,7 +1294,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | as torch/tt.reduce:minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree. |
 | Lowering | VPU row min. |
 | Domain | as torch/tt.reduce:minimumf:bf16.result (no -0 constant), and rows free of NaN; a NaN input is refused (triton-atlas/float.nan). |
@@ -1381,14 +1381,14 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/tt.store:f32.result`](#triton-atlasttstoref32result) | isa, torch | implemented |  |
+| [`triton-atlas/tt.store:f32.result`](#triton-atlasttstoref32result) | isa, reference | implemented |  |
 
 #### `triton-atlas/tt.store:f32.result`
 
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | an f32 store writes the value exactly; under the f32 policy the value is BF16-representable, so the store is an exact widening |
 | Lowering | the BF16 value widened exactly into the f32 output buffer. |
 | Domain | values the f32 policy produced; every BF16 value widens exactly. |
@@ -1401,14 +1401,14 @@ Sites: `tt.fp_to_fp:other`, `arith.extf:other`, `arith.truncf:other`.
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/cast.other.support`](#triton-atlascastothersupport) | isa, torch | refused |  |
+| [`triton-atlas/cast.other.support`](#triton-atlascastothersupport) | isa, reference | refused |  |
 
 #### `triton-atlas/cast.other.support`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
+| Profiles | isa, reference |
 | Meaning | casts other than BF16 and f32 (f16, integers, bool) compute as torch does. |
 | Domain | none; each such cast is refused with a named error. |
 | Note | atlas-mlir declares no f16 and runs integer casts only on the host. |
@@ -1421,14 +1421,14 @@ Sites: `arith.addf:f32`, `arith.subf:f32`, `arith.mulf:f32`, `arith.divf:f32`.
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/f32.arith.rounded_once`](#triton-atlasf32arithrounded_once) | torch | implemented |  |
+| [`triton-atlas/f32.arith.rounded_once`](#triton-atlasf32arithrounded_once) | reference | implemented |  |
 
 #### `triton-atlas/f32.arith.rounded_once`
 
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | One f32 add, sub, mul or div whose two operands each come straight from a widening cast of a BF16 value (arith.extf or tt.fp_to_fp) or are a constant BF16 holds exactly, and whose only user is the arith.truncf or tt.fp_to_fp that rounds it to BF16 (to nearest even), equals the BF16 op rounded to nearest even on the same operands, bit for bit. Deliberately narrower than the equality: no other op may sit between the op and the cast, not even an exact one such as a max. |
 | Lowering | pass 2 rewrites the f32 op and its cast to the BF16 op on the BF16 values; that op is lowered by its own rule (torch/arith.mulf:bf16.result, atlas-mlir/arith.divf:bf16.result; add and sub are refused, see their rules), and pass 1 records both rules. |
 | Domain | the domain of the BF16 op's rule, checked on constants the same way. |
@@ -1441,16 +1441,16 @@ Sites: `arith.addf:f32`, `arith.subf:f32`, `arith.mulf:f32`, `arith.divf:f32`, `
 
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/f32.chain`](#triton-atlasf32chain) | torch | refused |  |
+| [`triton-atlas/f32.chain`](#triton-atlasf32chain) | reference | refused |  |
 | [`triton-atlas/f32.result@f32_arithmetic=bf16`](#triton-atlasf32resultf32_arithmeticbf16) | isa | implemented |  |
-| [`triton-atlas/f32.support@f32_arithmetic=refuse`](#triton-atlasf32supportf32_arithmeticrefuse) | isa, torch | refused |  |
+| [`triton-atlas/f32.support@f32_arithmetic=refuse`](#triton-atlasf32supportf32_arithmeticrefuse) | isa, reference | refused |  |
 
 #### `triton-atlas/f32.chain`
 
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | An f32 add, sub, mul or div that is not the single rounded-once op (triton-atlas/f32.arith.rounded_once): a*b+c kept in f32, an operand that is not a widened BF16 value or an exact constant, a result with more than one user or one that no BF16 cast rounds right away. It is refused with an error naming the op: torch rounds each step in f32, which BF16 arithmetic cannot reproduce. |
 | Domain | none; refused with a named error. |
 
@@ -1476,8 +1476,8 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Field | Value |
 |---|---|
 | Status | refused |
-| Profiles | isa, torch |
-| Meaning | f32 element-wise arithmetic is refused with a named error, except casts at load and store and a `tl.dot` result with its zero-started K32 accumulator chain. Under torch this rule applies to every f32 op except an add, sub, mul or div: torch defines only a single f32 op rounded once to BF16 (triton-atlas/f32.arith.rounded_once), and any other f32 add, sub, mul or div is triton-atlas/f32.chain. |
+| Profiles | isa, reference |
+| Meaning | f32 element-wise arithmetic is refused with a named error, except casts at load and store and a `tl.dot` result with its zero-started K32 accumulator chain. Under the reference profile this rule applies to every f32 op except an add, sub, mul or div: the profile defines only a single f32 op rounded once to BF16 (triton-atlas/f32.arith.rounded_once), and any other f32 add, sub, mul or div is triton-atlas/f32.chain. |
 | Domain | none for the refused ops. |
 
 Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsfbf16supporthw) (hw) · [`triton-atlas/f32-arithmetic-policy`](#source-triton-atlasf32-arithmetic-policy) (triton-atlas) · [`triton-atlas/refuse-no-exact-route`](#source-triton-atlasrefuse-no-exact-route) (triton-atlas)
@@ -1489,7 +1489,7 @@ Sites: every site.
 | Rule | Profiles | Status | Replaces |
 |---|---|---|---|
 | [`hw/float.nan`](#hwfloatnan) | isa | implemented |  |
-| [`triton-atlas/float.nan`](#triton-atlasfloatnan) | torch | implemented |  |
+| [`triton-atlas/float.nan`](#triton-atlasfloatnan) | reference | implemented |  |
 
 #### `hw/float.nan`
 
@@ -1509,7 +1509,7 @@ Sources: [`hw/vpack.bf16.fp8.result`](#source-hwvpackbf16fp8result) (hw) · [`hw
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Profiles | torch |
+| Profiles | reference |
 | Meaning | NaN and infinity follow the source op, never the quantizer's behaviour. A NaN or infinite input outside an entry's stated domain is refused. |
 | Lowering | each entry's domain states which special values it admits. |
 | Domain | as each entry states. |
@@ -2108,9 +2108,9 @@ Cited by [`triton-atlas/arith.divf:bf16.result`](#triton-atlasarithdivfbf16resul
 
 ### Source `triton-atlas/bias-add-and-fold-option`
 
-Authority: `triton-atlas`. A bias is a separate add after the K chain (rounded to nearest under torch, the VPU add under isa); seeding the accumulator with the bias is the isa-only option fold_bias_into_dot, off by default.
+Authority: `triton-atlas`. A bias is a separate add after the K chain (rounded to nearest under the reference profile, the VPU add under isa); seeding the accumulator with the bias is the isa-only option fold_bias_into_dot, off by default.
 
-- Decision: Numerics profiles: `torch` follows the PyTorch reference, `isa` follows the Atlas instructions. Folding the bias into the accumulator changes rounding, so it is an isa-only option and the default keeps the separate add.
+- Decision: Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions. Folding the bias into the accumulator changes rounding, so it is an isa-only option and the default keeps the separate add.
 
 Cited by [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false`](#triton-atlasttdotf8biasfold_bias_into_dotfalse).
 
@@ -2118,7 +2118,7 @@ Cited by [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false`](#triton-atlast
 
 Authority: `triton-atlas`. In both profiles there is no host fallback: an op with no device route is a compile error naming the op; never-checked tables (log, log2, sin, cos), casts with no datapath, and data-dependent compare/select are refused, while tl.where with a compile-time mask stays legal.
 
-- Decision: Numerics profiles: `torch` follows the PyTorch reference, `isa` follows the Atlas instructions. The kernel runs on bare-metal Atlas with no host to fall back to, so an op with no device route must fail at compile time.
+- Decision: Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions. The kernel runs on bare-metal Atlas with no host to fall back to, so an op with no device route must fail at compile time.
 
 Cited by [`triton-atlas/arith.cmpf:bf16.support`](#triton-atlasarithcmpfbf16support), [`triton-atlas/arith.select:dynamic.support`](#triton-atlasarithselectdynamicsupport), [`triton-atlas/arith.select:static.result`](#triton-atlasarithselectstaticresult), [`triton-atlas/cast.other.support`](#triton-atlascastothersupport), [`triton-atlas/math.cos:bf16.support`](#triton-atlasmathcosbf16support), [`triton-atlas/math.log2:bf16.support`](#triton-atlasmathlog2bf16support), [`triton-atlas/math.log:bf16.support`](#triton-atlasmathlogbf16support), [`triton-atlas/math.sin:bf16.support`](#triton-atlasmathsinbf16support), [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse`](#triton-atlasttdotbf16supportdot_bf16_operandsrefuse).
 
@@ -2148,7 +2148,7 @@ Cited by [`triton-atlas/arith.truncf:f32->bf16.result`](#triton-atlasarithtruncf
 
 ### Source `triton-atlas/exp-clamp-default-on`
 
-Authority: `triton-atlas`. exp_clamp defaults to true under isa: atlas-mlir never clamps (it admits only [-80, 80]), and the clamp costs one VPU max and never makes a result worse. torch keeps exp_clamp=false and forbids true.
+Authority: `triton-atlas`. exp_clamp defaults to true under isa: atlas-mlir never clamps (it admits only [-80, 80]), and the clamp costs one VPU max and never makes a result worse. The reference profile keeps exp_clamp=false and forbids true.
 
 - Decision: Numerics: adopt atlas-mlir's declared table approximations. The clamp costs one VPU max and only removes the table's wrong results below -336, so isa turns it on unless the author opts out.
 
@@ -2158,7 +2158,7 @@ Cited by [`triton-atlas/math.exp:bf16.result@exp_clamp=true`](#triton-atlasmathe
 
 Authority: `triton-atlas`. The -200 exp clamp is a named compile option (exp_clamp), for isa only, reported in the kernel metadata.
 
-- Decision: Numerics profiles: `torch` follows the PyTorch reference, `isa` follows the Atlas instructions. The clamp changes results below -200, so it is a named option the manifest reports, and torch, which must match PyTorch, cannot use it.
+- Decision: Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions. The clamp changes results below -200, so it is a named option the manifest reports, and the reference profile, which uses atlas-mlir's unclamped table on a declared domain, forbids it.
 
 Cited by [`triton-atlas/math.exp:bf16.result@exp_clamp=true`](#triton-atlasmathexpbf16resultexp_clamptrue).
 
@@ -2180,17 +2180,17 @@ Cited by [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atl
 
 ### Source `triton-atlas/extern-rsqrt-torch-maps-atlas-mlir`
 
-Authority: `triton-atlas`. Under torch, __nv_rsqrtf maps to atlas-mlir's rsqrt, as __nv_expf maps to the profile's exp.
+Authority: `triton-atlas`. Under the reference profile, __nv_rsqrtf maps to atlas-mlir's rsqrt, as __nv_expf maps to the profile's exp.
 
-- Decision: Numerics spec entry IDs and TTIR op coverage. An extern stands for its math op, so under torch it takes the same declared approximation as that op.
+- Decision: Numerics spec entry IDs and TTIR op coverage. An extern stands for its math op, so under the reference profile it takes the same declared approximation as that op.
 
 Cited by [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result`](#triton-atlasttextern_elementwise__nv_rsqrtff32result).
 
 ### Source `triton-atlas/f32-arithmetic-policy`
 
-Authority: `triton-atlas`. Under isa, f32 element-wise arithmetic runs as BF16 by default with every retyped op listed in the metadata, and the option f32_arithmetic=refuse makes it an error; under torch f32 arithmetic is refused, except casts at load/store and the tl.dot result with its zero-started K32 chain, which are always legal.
+Authority: `triton-atlas`. Under isa, f32 element-wise arithmetic runs as BF16 by default with every retyped op listed in the metadata, and the option f32_arithmetic=refuse makes it an error; under the reference profile f32 arithmetic is refused, except casts at load/store and the tl.dot result with its zero-started K32 chain, which are always legal.
 
-- Decision: Numerics profiles: `torch` follows the PyTorch reference, `isa` follows the Atlas instructions. Atlas has no f32 datapath: isa keeps today's BF16 lowering but reports it, and torch cannot match f32 results, so it refuses.
+- Decision: Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions. Atlas has no f32 datapath: isa keeps today's BF16 lowering but reports it, and the reference profile cannot match f32 results, so it refuses.
 
 Cited by [`triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16`](#triton-atlasarithconstantf32resultf32_arithmeticbf16), [`triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse`](#triton-atlasarithconstantf32resultf32_arithmeticrefuse), [`triton-atlas/arith.extf:bf16->f32.result`](#triton-atlasarithextfbf16-f32result), [`triton-atlas/arith.truncf:f32->bf16.result`](#triton-atlasarithtruncff32-bf16result), [`triton-atlas/f32.chain`](#triton-atlasf32chain), [`triton-atlas/f32.result@f32_arithmetic=bf16`](#triton-atlasf32resultf32_arithmeticbf16), [`triton-atlas/f32.support@f32_arithmetic=refuse`](#triton-atlasf32supportf32_arithmeticrefuse), [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atlasttextern_elementwise__nv_expff32result), [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result`](#triton-atlasttextern_elementwise__nv_rsqrtff32result), [`triton-atlas/tt.fp_to_fp:bf16->f32.result`](#triton-atlasttfp_to_fpbf16-f32result), [`triton-atlas/tt.fp_to_fp:f32->bf16.result`](#triton-atlasttfp_to_fpf32-bf16result), [`triton-atlas/tt.store:f32.result`](#triton-atlasttstoref32result).
 
@@ -2204,9 +2204,9 @@ Cited by [`triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16`](#triton-
 
 ### Source `triton-atlas/f32-rounded-once`
 
-Authority: `triton-atlas`. Under torch, one f32 add, sub, mul or div on BF16-derived operands, rounded to BF16 before any other rounding op, is defined as the BF16 op rounded to nearest even; an f32 chain with more than one rounding op before the truncf, or f32 values not derived from BF16, is refused.
+Authority: `triton-atlas`. Under the reference profile, one f32 add, sub, mul or div on BF16-derived operands, rounded to BF16 before any other rounding op, is defined as the BF16 op rounded to nearest even; an f32 chain with more than one rounding op before the truncf, or f32 values not derived from BF16, is refused.
 
-- Decision: torch profile: a single f32 op rounded once to bf16 is defined. f32 then round-to-nearest-even to bf16 equals the correctly rounded bf16 result for add, mul and div on all 2^32 bf16 input pairs, subnormals and overflow included (0 mismatches in an exhaustive check), sub is add with a negated operand, and theory agrees: double rounding is innocuous when p' >= 2p+2, here 24 >= 18.
+- Decision: reference profile: a single f32 op rounded once to bf16 is defined. f32 then round-to-nearest-even to bf16 equals the correctly rounded bf16 result for add, mul and div on all 2^32 bf16 input pairs, subnormals and overflow included (0 mismatches in an exhaustive check), sub is add with a negated operand, and theory agrees: double rounding is innocuous when p' >= 2p+2, here 24 >= 18.
 
 Cited by [`triton-atlas/f32.arith.rounded_once`](#triton-atlasf32arithrounded_once), [`triton-atlas/f32.chain`](#triton-atlasf32chain).
 
@@ -2228,9 +2228,9 @@ Cited by [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atl
 
 ### Source `triton-atlas/masked-load-other-values`
 
-Authority: `triton-atlas`. Under isa a masked-off lane holds exactly the kernel's other value; under torch the pad values are the source's, with -inf refused on the export route (atlas-mlir's declared pads).
+Authority: `triton-atlas`. Under isa a masked-off lane holds exactly the kernel's other value; under the reference profile the pad values are the source's, with -inf refused on the export route (atlas-mlir's declared pads).
 
-- Decision: Numerics profiles: `torch` follows the PyTorch reference, `isa` follows the Atlas instructions. A masked lane's value feeds reductions, so each profile must say exactly what it holds.
+- Decision: Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions. A masked lane's value feeds reductions, so each profile must say exactly what it holds.
 
 Cited by [`triton-atlas/tt.load:masked.result`](#triton-atlasttloadmaskedresult).
 
@@ -2268,9 +2268,9 @@ Cited by [`triton-atlas/math.cos:bf16.support`](#triton-atlasmathcosbf16support)
 
 ### Source `triton-atlas/nan-inf-policy`
 
-Authority: `triton-atlas`. Under torch a NaN or infinity outside an entry's stated domain is refused; under isa the hardware's behaviour per instruction is stated.
+Authority: `triton-atlas`. Under the reference profile a NaN or infinity outside an entry's stated domain is refused; under isa the hardware's behaviour per instruction is stated.
 
-- Decision: Numerics: NaN and infinity policy. torch promises PyTorch's special values, which the tables do not always give, while isa only describes what the hardware does.
+- Decision: Numerics: NaN and infinity policy. The reference profile admits a NaN or infinity only where an entry's domain states it, because the tables do not always give PyTorch's special values, while isa only describes what the hardware does.
 
 Cited by [`triton-atlas/float.nan`](#triton-atlasfloatnan).
 
@@ -2278,7 +2278,7 @@ Cited by [`triton-atlas/float.nan`](#triton-atlasfloatnan).
 
 Authority: `triton-atlas`. The compiler adds no arithmetic the author did not write (no reordering, no clamp unless an option asks for it); every result-changing lowering choice is an option, a stated spec entry or the author's code, reported in the metadata.
 
-- Decision: Numerics profiles: `torch` follows the PyTorch reference, `isa` follows the Atlas instructions. A reader of the manifest must be able to tell every result-changing choice the compiler made.
+- Decision: Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions. A reader of the manifest must be able to tell every result-changing choice the compiler made.
 
 Cited by [`triton-atlas/scf.for.result`](#triton-atlasscfforresult).
 

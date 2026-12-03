@@ -110,7 +110,7 @@ func.func @res() -> (i32 {ttatlas.fold_bias_into_dot = 7 : i32}) {
 
 // -----
 
-// expected-error @below {{ttatlas.numerics_profile must be one of isa, torch}}
+// expected-error @below {{ttatlas.numerics_profile must be one of isa, reference}}
 module attributes {ttatlas.numerics_profile = "fast"} {}
 
 // -----
@@ -157,23 +157,23 @@ module attributes {ttatlas.numerics_explicit = "[\22layout\22]"} {}
 
 // Between tags: profile_forbids, requires and used_with. An absent tag takes its default.
 
-// expected-error @below {{ttatlas.matmul_unit = mxu0 is not allowed with numerics_profile = torch}}
-module attributes {ttatlas.numerics_profile = "torch", ttatlas.matmul_unit = "mxu0"} {}
+// expected-error @below {{ttatlas.matmul_unit = mxu0 is not allowed with numerics_profile = reference}}
+module attributes {ttatlas.numerics_profile = "reference", ttatlas.matmul_unit = "mxu0"} {}
 
 // -----
 
-// expected-error @below {{ttatlas.exp_clamp = true is not allowed with numerics_profile = torch}}
-module attributes {ttatlas.numerics_profile = "torch", ttatlas.exp_clamp = true} {}
+// expected-error @below {{ttatlas.exp_clamp = true is not allowed with numerics_profile = reference}}
+module attributes {ttatlas.numerics_profile = "reference", ttatlas.exp_clamp = true} {}
 
 // -----
 
-// expected-error @below {{ttatlas.fold_bias_into_dot = true is not allowed with numerics_profile = torch}}
-module attributes {ttatlas.numerics_profile = "torch", ttatlas.fold_bias_into_dot = true} {}
+// expected-error @below {{ttatlas.fold_bias_into_dot = true is not allowed with numerics_profile = reference}}
+module attributes {ttatlas.numerics_profile = "reference", ttatlas.fold_bias_into_dot = true} {}
 
 // -----
 
-// expected-error @below {{ttatlas.f32_arithmetic = bf16 is not allowed with numerics_profile = torch}}
-module attributes {ttatlas.numerics_profile = "torch", ttatlas.f32_arithmetic = "bf16"} {}
+// expected-error @below {{ttatlas.f32_arithmetic = bf16 is not allowed with numerics_profile = reference}}
+module attributes {ttatlas.numerics_profile = "reference", ttatlas.f32_arithmetic = "bf16"} {}
 
 // -----
 
@@ -187,8 +187,8 @@ module attributes {ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:1:1\22, \22s_x
 
 // -----
 
-// Under torch, f32_arithmetic left unset is refuse, so nothing conflicts.
-module attributes {ttatlas.numerics_profile = "torch"} {}
+// Under reference, f32_arithmetic left unset is refuse, so nothing conflicts.
+module attributes {ttatlas.numerics_profile = "reference"} {}
 
 // -----
 

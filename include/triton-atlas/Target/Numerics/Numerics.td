@@ -10,12 +10,14 @@
 // header lists every check). Never edit the generated files.
 //
 // Profiles: each kernel is compiled under one profile, the compile option numerics_profile.
-//   isa    (default) an op means what its Atlas instruction sequence computes. Each op maps to one sequence stated
-//          here; the compiler adds nothing else; an op with no stated sequence is refused. Hardware facts come from
-//          the taped-out RTL first, then penguin-perfmodel built with the rtl-numerics feature.
-//   torch  an op means what the PyTorch reference computes: torch eager at the version in the sources file, or the
-//          atlas-torchao export for quantized contractions. Where the hardware can't give torch's bits, a declared
-//          approximation taken from atlas-mlir's device code applies on its domain and the op is refused outside it.
+//   isa        (default) an op means what its Atlas instruction sequence computes. Each op maps to one sequence stated
+//              here; the compiler adds nothing else; an op with no stated sequence is refused. Hardware facts come from
+//              the taped-out RTL first, then penguin-perfmodel built with the rtl-numerics feature.
+//   reference  the exported model computed by atlas-mlir's declared semantics (reference_eval). Matmuls are K32 chains
+//              with BF16 partials; quantized contractions follow the atlas-torchao export. Host-style ops take
+//              PyTorch's rounding (torch eager at the version in the sources file), exact or refused. Table functions
+//              are atlas-mlir's declared approximations (flagged): where the hardware can't give torch's bits, one
+//              applies on its domain and the op is refused outside it.
 // Both profiles are exact or refuse: never a silent approximation, never a host fallback.
 //
 // Rule ids: <authority>/<subject>.<aspect>[@<option>=<value>,...], for example hw/math.exp:bf16.result@exp_clamp=false.
@@ -24,8 +26,9 @@
 //              triton-atlas's: the compiler refuses, whatever meaning it can't meet.
 //   subject    one TTIR op site (arith.addf:bf16, tt.dot:f8) or a group of sites (f32, float).
 //   aspect     what the rule states: result (the value, rounding included), support (refused as a whole), unit,
-//              accumulate (summation order), encoding, seed, bias, fusion, nan; and, for an f32 pattern under torch,
-//              rounded_once (one op rounded once to BF16) and chain (more than one rounding before BF16).
+//              accumulate (summation order), encoding, seed, bias, fusion, nan; and, for an f32 pattern under the
+//              reference profile, rounded_once (one op rounded once to BF16) and chain (more than one rounding
+//              before BF16).
 //   @...       the option values the rule is for (its When), sorted by name; numerics_profile is never written,
 //              since the authority already implies the profile.
 // A site is a TTIR op with the qualifiers that change its meaning: element type (arith.addf:bf16), cast pair
@@ -127,7 +130,7 @@ class NeutralOp<string op, string reason> {
 def : SpecVersion<"0.4.0">;
 
 // ---- Options ----
-def numerics_profile : Option<"numerics_profile", ["isa", "torch"], "isa",
+def numerics_profile : Option<"numerics_profile", ["isa", "reference"], "isa",
     "the meaning of every op; sets the defaults of the options below">;
 def matmul_unit : Option<"matmul_unit", ["mxu1", "mxu0"], "mxu1",
     "which MXU runs each K chain">;
@@ -148,14 +151,14 @@ def : Requires<dot_bf16_operands, "quantize_fp8", dot_fp8_scales>;
 def Profile_isa : Profile<"isa",
     [Setting<exp_clamp, "true">],
     []>;
-def Profile_torch : Profile<"torch",
+def Profile_reference : Profile<"reference",
     [Setting<f32_arithmetic, "refuse">],
     [Setting<matmul_unit, "mxu0">, Setting<exp_clamp, "true">, Setting<fold_bias_into_dot, "true">, Setting<f32_arithmetic, "bf16">]>;
-def Auth_export : Authority<"export", [Profile_torch]>;
-def Auth_torch : Authority<"torch", [Profile_torch]>;
+def Auth_export : Authority<"export", [Profile_reference]>;
+def Auth_torch : Authority<"torch", [Profile_reference]>;
 def Auth_hw : Authority<"hw", [Profile_isa]>;
-def Auth_atlas_mlir : Authority<"atlas-mlir", [Profile_torch]>;
-def Auth_triton_atlas : Authority<"triton-atlas", [Profile_isa, Profile_torch]>;
+def Auth_atlas_mlir : Authority<"atlas-mlir", [Profile_reference]>;
+def Auth_triton_atlas : Authority<"triton-atlas", [Profile_isa, Profile_reference]>;
 def Auth_derived : Authority<"derived", []>;
 // TTIR op definitions (Triton itself): a source authority only, it binds no profile.
 def Auth_triton : Authority<"triton", []>;
@@ -292,7 +295,7 @@ def Site_arith_truncf_other : Site<"arith.truncf:other", "arith.truncf", 0>;
 
 // ---- Groups ----
 def Group_f32 : Group<"f32", [Site_arith_addf_f32, Site_arith_subf_f32, Site_arith_mulf_f32, Site_arith_divf_f32, Site_arith_maximumf_f32, Site_arith_minimumf_f32, Site_arith_maxnumf_f32, Site_arith_minnumf_f32, Site_math_exp_f32, Site_math_exp2_f32, Site_tt_reduce_addf_f32, Site_tt_reduce_maximumf_f32, Site_tt_reduce_minimumf_f32, Site_tt_reduce_maxnumf_f32, Site_tt_reduce_minnumf_f32, Site_math_sqrt_f32, Site_math_rsqrt_f32, Site_math_tanh_f32, Site_arith_negf_f32, Site_tt_clampf_f32, Site_tt_extern_elementwise_nv_expf_f32, Site_tt_extern_elementwise_nv_rsqrtf_f32]>;
-// The f32 ops that round once: under torch, one of them rounded to BF16 right away is defined.
+// The f32 ops that round once: under the reference profile, one of them rounded to BF16 right away is defined.
 def Group_f32_arith : Group<"f32.arith", [Site_arith_addf_f32, Site_arith_subf_f32, Site_arith_mulf_f32, Site_arith_divf_f32]>;
 def Group_float : Group<"float", [], 1>;
 def Group_cast_other : Group<"cast.other", [Site_tt_fp_to_fp_other, Site_arith_extf_other, Site_arith_truncf_other]>;
@@ -327,7 +330,7 @@ def R_export_tt_dot_f8_encoding : Rule {  // export/tt.dot:f8.encoding
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "encoding";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_export;
   let Status = "implemented";
   let Meaning = [{Weights are E4M3 codes with exponent field 15 finite (max 448). 0x7F and 0xFF are never produced, and exponent-field-0 codes decode as signed zero. Each weight carries a power-of-two exponent at the site's granularity; a plain tt.dot has none, so its exponent is 0.}];
@@ -342,7 +345,7 @@ def R_export_tt_dot_f8_unit : Rule {  // export/tt.dot:f8.unit
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "unit";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_export;
   let Status = "implemented";
   let Meaning = [{FP8 x FP8 contractions run on MXU1 (the inner-product tree, "ipt") with a BF16 readout. policy.json records this as the assumed on-chip unit, and without an allowed-unit list the export assumes MXU1 only.}];
@@ -355,7 +358,7 @@ def R_export_tt_dot_f8_accumulate : Rule {  // export/tt.dot:f8.accumulate
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "accumulate";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_export;
   let Status = "implemented";
   let Meaning = [{K is consumed in ascending index of the stored operand layout, 32 per instruction. The first instruction starts from +0, and each later one continues from the previous BF16 partial. A short final instruction is zero-padded. For conv2d, K is the im2col column order; for attention, the head dimension (q.k^T) or the key position (p.v).}];
@@ -369,7 +372,7 @@ def R_export_tt_dot_f8_fusion : Rule {  // export/tt.dot:f8.fusion
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "fusion";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_export;
   let Meaning = [{A sum of two matmul results is two separately rounded results joined by one add. The model graph has one node per contraction and a separate add node; contractions are never merged into one chain.}];
   let Lowering = [{two K chains, two readouts, one torch/arith.addf:bf16.result.}];
@@ -383,7 +386,7 @@ def R_triton_atlas_tt_dot_bf16_support_dot_bf16_operands_refuse : Rule {  // tri
   let Subject = Site_tt_dot_bf16;
   let Aspect = "support";
   let When = [Setting<dot_bf16_operands, "refuse">];
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{a BF16 matmul without FP8 operands computes as torch does.}];
@@ -395,7 +398,7 @@ def R_triton_atlas_tt_dot_bf16_support_dot_bf16_operands_refuse : Rule {  // tri
 
 def R_torch_arith_truncf_f32_bf16_result : Rule {  // torch/arith.truncf:f32->bf16.result
   let Subject = Site_arith_truncf_f32_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{arith.truncf rounds an f32 value once to the nearest BF16, ties to even.}];
@@ -408,7 +411,7 @@ def R_torch_arith_truncf_f32_bf16_result : Rule {  // torch/arith.truncf:f32->bf
 
 def R_torch_tt_fp_to_fp_f32_bf16_result : Rule {  // torch/tt.fp_to_fp:f32->bf16.result
   let Subject = Site_tt_fp_to_fp_f32_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{tt.fp_to_fp rounds an f32 value once to the nearest BF16, ties to even.}];
@@ -421,7 +424,7 @@ def R_torch_tt_fp_to_fp_f32_bf16_result : Rule {  // torch/tt.fp_to_fp:f32->bf16
 
 def R_torch_arith_extf_bf16_f32_result : Rule {  // torch/arith.extf:bf16->f32.result
   let Subject = Site_arith_extf_bf16_f32;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{arith.extf widens BF16 to f32 exactly, for every code.}];
@@ -432,7 +435,7 @@ def R_torch_arith_extf_bf16_f32_result : Rule {  // torch/arith.extf:bf16->f32.r
 
 def R_torch_tt_fp_to_fp_bf16_f32_result : Rule {  // torch/tt.fp_to_fp:bf16->f32.result
   let Subject = Site_tt_fp_to_fp_bf16_f32;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{tt.fp_to_fp widens BF16 to f32 exactly, for every code.}];
@@ -444,7 +447,7 @@ def R_torch_tt_fp_to_fp_bf16_f32_result : Rule {  // torch/tt.fp_to_fp:bf16->f32
 def R_triton_atlas_cast_other_support : Rule {  // triton-atlas/cast.other.support
   let Subject = Group_cast_other;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{casts other than BF16 and f32 (f16, integers, bool) compute as torch does.}];
@@ -455,31 +458,31 @@ def R_triton_atlas_cast_other_support : Rule {  // triton-atlas/cast.other.suppo
 
 def R_torch_arith_addf_bf16_result : Rule {  // torch/arith.addf:bf16.result
   let Subject = Site_arith_addf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Meaning = [{a + b is rounded once to the nearest BF16, ties to even, as torch's BF16 add does. Every bias add, residual add and other source add follows this.}];
   let Lowering = [{one of two exact routes: (1) a single VPU add where the inputs are proven to make the FP32 sum exactly representable in BF16, so the hardware's truncation changes nothing; (2) the qualified round-to-nearest sequence: the truncating VPU add plus a residual correction.}];
   let Domain = [{route 1: as proven per use. Route 2: signed zero or |x| in [2^-32, 2^32], BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80.}];
   let AssumesDomain = 1;
-  let Note = [{Pass 1 refuses every BF16 add and sub under torch, naming this rule, until the exact add lands: the VPU add truncates (hw/arith.addf:bf16.result), so one VPU add would give other bits. A rounded-once f32 add is refused the same way.}];
+  let Note = [{Pass 1 refuses every BF16 add and sub under the reference profile, naming this rule, until the exact add lands: the VPU add truncates (hw/arith.addf:bf16.result), so one VPU add would give other bits. A rounded-once f32 add is refused the same way.}];
   let Because = [S_hw_vadd_bf16_result, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
 def R_torch_arith_subf_bf16_result : Rule {  // torch/arith.subf:bf16.result
   let Subject = Site_arith_subf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Meaning = [{a - b is rounded once to the nearest BF16, ties to even, as torch's BF16 sub does.}];
   let Lowering = [{one of two exact routes: (1) a single VPU add or sub where the inputs are proven to make the FP32 result exactly representable in BF16, so the hardware's truncation changes nothing; (2) the qualified round-to-nearest sequence: the truncating VPU op plus a residual correction.}];
   let Domain = [{route 1: as proven per use. Route 2: signed zero or |x| in [2^-32, 2^32], BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80.}];
   let AssumesDomain = 1;
-  let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Pass 1 refuses every BF16 sub under torch, naming this rule, until the exact add lands: the VPU sub truncates (hw/arith.subf:bf16.result), so one VPU sub would give other bits. A rounded-once f32 sub is refused the same way.}];
+  let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Pass 1 refuses every BF16 sub under the reference profile, naming this rule, until the exact add lands: the VPU sub truncates (hw/arith.subf:bf16.result), so one VPU sub would give other bits. A rounded-once f32 sub is refused the same way.}];
   let Because = [S_hw_vadd_bf16_result, S_torch_arith_subf_bf16_result_by_atlas_mlir, S_torch_sub_bf16, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
 def R_torch_arith_mulf_bf16_result : Rule {  // torch/arith.mulf:bf16.result
   let Subject = Site_arith_mulf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{a * b is rounded once to the nearest BF16, ties to even.}];
@@ -491,7 +494,7 @@ def R_torch_arith_mulf_bf16_result : Rule {  // torch/arith.mulf:bf16.result
 
 def R_atlas_mlir_arith_divf_bf16_result : Rule {  // atlas-mlir/arith.divf:bf16.result
   let Subject = Site_arith_divf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide.}];
@@ -506,7 +509,7 @@ def R_atlas_mlir_arith_divf_bf16_result : Rule {  // atlas-mlir/arith.divf:bf16.
 
 def R_atlas_mlir_math_rsqrt_bf16_result : Rule {  // atlas-mlir/math.rsqrt:bf16.result
   let Subject = Site_math_rsqrt_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt.}];
@@ -521,7 +524,7 @@ def R_atlas_mlir_math_rsqrt_bf16_result : Rule {  // atlas-mlir/math.rsqrt:bf16.
 
 def R_atlas_mlir_math_exp_bf16_result : Rule {  // atlas-mlir/math.exp:bf16.result
   let Subject = Site_math_exp_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped.}];
@@ -536,7 +539,7 @@ def R_atlas_mlir_math_exp_bf16_result : Rule {  // atlas-mlir/math.exp:bf16.resu
 
 def R_atlas_mlir_math_tanh_bf16_result : Rule {  // atlas-mlir/math.tanh:bf16.result
   let Subject = Site_math_tanh_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{tanh is the hardware tanh table (Q16 truncation, 32-entry interpolation, exactly 1 at |x| >= 4, BF16 rounding to nearest even), not torch's tanh rounded once. Only a BF16 tanh is admitted; a source f32 tanh is not admitted automatically.}];
@@ -549,7 +552,7 @@ def R_atlas_mlir_math_tanh_bf16_result : Rule {  // atlas-mlir/math.tanh:bf16.re
 
 def R_torch_arith_negf_bf16_result : Rule {  // torch/arith.negf:bf16.result
   let Subject = Site_arith_negf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{-x flips the sign bit only, as torch does, including signed zero and infinities.}];
@@ -564,7 +567,7 @@ def R_torch_arith_negf_bf16_result : Rule {  // torch/arith.negf:bf16.result
 def R_triton_atlas_math_absf_bf16_support : Rule {  // triton-atlas/math.absf:bf16.support
   let Subject = Site_math_absf_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{abs(x) clears the sign bit, as torch does, for every code.}];
@@ -575,7 +578,7 @@ def R_triton_atlas_math_absf_bf16_support : Rule {  // triton-atlas/math.absf:bf
 
 def R_torch_arith_maximumf_bf16_result : Rule {  // torch/arith.maximumf:bf16.result
   let Subject = Site_arith_maximumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{torch.maximum compares numerically and returns NaN when either input is NaN.}];
@@ -588,7 +591,7 @@ def R_torch_arith_maximumf_bf16_result : Rule {  // torch/arith.maximumf:bf16.re
 
 def R_torch_arith_maxnumf_bf16_result : Rule {  // torch/arith.maxnumf:bf16.result
   let Subject = Site_arith_maxnumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{as torch/arith.maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree.}];
@@ -602,7 +605,7 @@ def R_torch_arith_maxnumf_bf16_result : Rule {  // torch/arith.maxnumf:bf16.resu
 
 def R_torch_arith_minimumf_bf16_result : Rule {  // torch/arith.minimumf:bf16.result
   let Subject = Site_arith_minimumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{torch.minimum compares numerically and returns NaN when either input is NaN.}];
@@ -615,7 +618,7 @@ def R_torch_arith_minimumf_bf16_result : Rule {  // torch/arith.minimumf:bf16.re
 
 def R_torch_arith_minnumf_bf16_result : Rule {  // torch/arith.minnumf:bf16.result
   let Subject = Site_arith_minnumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{as torch/arith.minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree.}];
@@ -629,7 +632,7 @@ def R_torch_arith_minnumf_bf16_result : Rule {  // torch/arith.minnumf:bf16.resu
 
 def R_atlas_mlir_math_sqrt_bf16_result : Rule {  // atlas-mlir/math.sqrt:bf16.result
   let Subject = Site_math_sqrt_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{sqrt is the hardware table, a declared approximation of torch's correctly rounded square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also admits a standalone sqrt on the same domain.}];
@@ -645,7 +648,7 @@ def R_atlas_mlir_math_sqrt_bf16_result : Rule {  // atlas-mlir/math.sqrt:bf16.re
 def R_triton_atlas_math_exp2_bf16_support : Rule {  // triton-atlas/math.exp2:bf16.support
   let Subject = Site_math_exp2_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{exp2 computes as torch does.}];
@@ -657,7 +660,7 @@ def R_triton_atlas_math_exp2_bf16_support : Rule {  // triton-atlas/math.exp2:bf
 def R_triton_atlas_math_log_bf16_support : Rule {  // triton-atlas/math.log:bf16.support
   let Subject = Site_math_log_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{log computes as torch does.}];
@@ -669,7 +672,7 @@ def R_triton_atlas_math_log_bf16_support : Rule {  // triton-atlas/math.log:bf16
 def R_triton_atlas_math_log2_bf16_support : Rule {  // triton-atlas/math.log2:bf16.support
   let Subject = Site_math_log2_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{log2 computes as torch does.}];
@@ -681,7 +684,7 @@ def R_triton_atlas_math_log2_bf16_support : Rule {  // triton-atlas/math.log2:bf
 def R_triton_atlas_math_sin_bf16_support : Rule {  // triton-atlas/math.sin:bf16.support
   let Subject = Site_math_sin_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{sin computes as torch does.}];
@@ -693,7 +696,7 @@ def R_triton_atlas_math_sin_bf16_support : Rule {  // triton-atlas/math.sin:bf16
 def R_triton_atlas_math_cos_bf16_support : Rule {  // triton-atlas/math.cos:bf16.support
   let Subject = Site_math_cos_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{cos computes as torch does.}];
@@ -705,7 +708,7 @@ def R_triton_atlas_math_cos_bf16_support : Rule {  // triton-atlas/math.cos:bf16
 def R_triton_atlas_arith_select_dynamic_support : Rule {  // triton-atlas/arith.select:dynamic.support
   let Subject = Site_arith_select_dynamic;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{data-dependent where/select computes as torch does.}];
@@ -718,7 +721,7 @@ def R_triton_atlas_arith_select_dynamic_support : Rule {  // triton-atlas/arith.
 def R_triton_atlas_arith_cmpf_bf16_support : Rule {  // triton-atlas/arith.cmpf:bf16.support
   let Subject = Site_arith_cmpf_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{comparisons compute as torch does.}];
@@ -731,7 +734,7 @@ def R_triton_atlas_arith_cmpf_bf16_support : Rule {  // triton-atlas/arith.cmpf:
 def R_triton_atlas_tt_clampf_bf16_support : Rule {  // triton-atlas/tt.clampf:bf16.support
   let Subject = Site_tt_clampf_bf16;
   let Aspect = "support";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{clamp computes as torch does.}];
@@ -743,7 +746,7 @@ def R_triton_atlas_tt_clampf_bf16_support : Rule {  // triton-atlas/tt.clampf:bf
 
 def R_atlas_mlir_tt_reduce_addf_bf16_result : Rule {  // atlas-mlir/tt.reduce:addf:bf16.result
   let Subject = Site_tt_reduce_addf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{A row sum over several tiles takes one per-tile row_sum at a time, left to right, and combines them with the truncating VPU add, not torch/arith.addf:bf16.result. Every row sum, a softmax denominator included, starts from a +0 seed, as atlas-mlir's reduce_sum does.}];
@@ -757,7 +760,7 @@ def R_atlas_mlir_tt_reduce_addf_bf16_result : Rule {  // atlas-mlir/tt.reduce:ad
 
 def R_atlas_mlir_tt_reduce_maximumf_bf16_result : Rule {  // atlas-mlir/tt.reduce:maximumf:bf16.result
   let Subject = Site_tt_reduce_maximumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{A row maximum runs on the device with the hardware's total bit ordering, from a -inf initializer. Inside softmax, per-tile maxima combine with the element-wise device max.}];
@@ -770,7 +773,7 @@ def R_atlas_mlir_tt_reduce_maximumf_bf16_result : Rule {  // atlas-mlir/tt.reduc
 
 def R_atlas_mlir_tt_reduce_maxnumf_bf16_result : Rule {  // atlas-mlir/tt.reduce:maxnumf:bf16.result
   let Subject = Site_tt_reduce_maxnumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_atlas_mlir;
   let Status = "implemented";
   let Meaning = [{as atlas-mlir/tt.reduce:maximumf:bf16.result on its domain, where no input is NaN and maxnum and maximum agree.}];
@@ -785,7 +788,7 @@ def R_atlas_mlir_tt_reduce_maxnumf_bf16_result : Rule {  // atlas-mlir/tt.reduce
 
 def R_torch_tt_reduce_minimumf_bf16_result : Rule {  // torch/tt.reduce:minimumf:bf16.result
   let Subject = Site_tt_reduce_minimumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{a row min returns torch's amin, which propagates NaN and treats -0 and +0 as equal.}];
@@ -799,7 +802,7 @@ def R_torch_tt_reduce_minimumf_bf16_result : Rule {  // torch/tt.reduce:minimumf
 
 def R_torch_tt_reduce_minnumf_bf16_result : Rule {  // torch/tt.reduce:minnumf:bf16.result
   let Subject = Site_tt_reduce_minnumf_bf16;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_torch;
   let Status = "implemented";
   let Meaning = [{as torch/tt.reduce:minimumf:bf16.result on its domain, where no input is NaN and minnum and minimum agree.}];
@@ -930,11 +933,11 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false : Rule {  // triton-a
   let Role = "refines";
   let Aspect = "bias";
   let When = [Setting<fold_bias_into_dot, "false">];
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{a bias added to a dot result stays a separate add after the K chain, lowered per the active profile's add entry.}];
-  let Lowering = [{the K chain, then hw/arith.addf:bf16.result under isa or torch/arith.addf:bf16.result under torch.}];
+  let Lowering = [{the K chain, then hw/arith.addf:bf16.result under isa or torch/arith.addf:bf16.result under the reference profile.}];
   let Domain = [{as that add entry.}];
   let See = ["hw/arith.addf:bf16.result", "hw/arith.subf:bf16.result", "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"];
   let Because = [S_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false_by_export, S_triton_atlas_bias_add_and_fold_option];
@@ -960,7 +963,7 @@ def R_triton_atlas_tt_dot_f8_fusion : Rule {  // triton-atlas/tt.dot:f8.fusion
 def R_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8 : Rule {  // triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8
   let Subject = Site_tt_dot_bf16;
   let When = [Setting<dot_bf16_operands, "quantize_fp8">];
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Meaning = [{each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent the author declares for that dot, then contracted as a quantized matmul. The exponents come from the `dot_fp8_scales` option: one (loc, s_x, s_w) entry per `tt.dot`, keyed by the dot's source location as the manifest writes it. The manifest records each entry next to its dot.}];
   let Lowering = [{hw/vpack.bf16.fp8.result with the declared exponent per operand, then the active profile's dot entries, then the output rescale.}];
@@ -991,10 +994,10 @@ def R_triton_atlas_f32_support_f32_arithmetic_refuse : Rule {  // triton-atlas/f
   let Subject = Group_f32;
   let Aspect = "support";
   let When = [Setting<f32_arithmetic, "refuse">];
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
-  let Meaning = [{f32 element-wise arithmetic is refused with a named error, except casts at load and store and a `tl.dot` result with its zero-started K32 accumulator chain. Under torch this rule applies to every f32 op except an add, sub, mul or div: torch defines only a single f32 op rounded once to BF16 (triton-atlas/f32.arith.rounded_once), and any other f32 add, sub, mul or div is triton-atlas/f32.chain.}];
+  let Meaning = [{f32 element-wise arithmetic is refused with a named error, except casts at load and store and a `tl.dot` result with its zero-started K32 accumulator chain. Under the reference profile this rule applies to every f32 op except an add, sub, mul or div: the profile defines only a single f32 op rounded once to BF16 (triton-atlas/f32.arith.rounded_once), and any other f32 add, sub, mul or div is triton-atlas/f32.chain.}];
   let Domain = [{none for the refused ops.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.arith.rounded_once", "triton-atlas/f32.chain"];
   let Because = [S_triton_atlas_math_absf_bf16_support_by_hw, S_triton_atlas_f32_arithmetic_policy, S_triton_atlas_refuse_no_exact_route];
@@ -1004,7 +1007,7 @@ def R_triton_atlas_f32_arith_rounded_once : Rule {  // triton-atlas/f32.arith.ro
   let Subject = Group_f32_arith;
   let Role = "refines";
   let Aspect = "rounded_once";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{One f32 add, sub, mul or div whose two operands each come straight from a widening cast of a BF16 value (arith.extf or tt.fp_to_fp) or are a constant BF16 holds exactly, and whose only user is the arith.truncf or tt.fp_to_fp that rounds it to BF16 (to nearest even), equals the BF16 op rounded to nearest even on the same operands, bit for bit. Deliberately narrower than the equality: no other op may sit between the op and the cast, not even an exact one such as a max.}];
@@ -1018,7 +1021,7 @@ def R_triton_atlas_f32_chain : Rule {  // triton-atlas/f32.chain
   let Subject = Group_f32;
   let Role = "refines";
   let Aspect = "chain";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{An f32 add, sub, mul or div that is not the single rounded-once op (triton-atlas/f32.arith.rounded_once): a*b+c kept in f32, an operand that is not a widened BF16 value or an exact constant, a result with more than one user or one that no BF16 cast rounds right away. It is refused with an error naming the op: torch rounds each step in f32, which BF16 arithmetic cannot reproduce.}];
@@ -1169,7 +1172,7 @@ def R_triton_atlas_tt_clampf_bf16_result : Rule {  // triton-atlas/tt.clampf:bf1
 
 def R_triton_atlas_arith_select_static_result : Rule {  // triton-atlas/arith.select:static.result
   let Subject = Site_arith_select_static;
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Meaning = [{`tl.where` with a mask known at compile time (from index ranges and shapes) selects lanes during lowering; no arithmetic is added.}];
   let Lowering = [{lane selection fixed at compile time.}];
@@ -1295,9 +1298,9 @@ def R_hw_float_nan : Rule {  // hw/float.nan
 def R_triton_atlas_tt_extern_elementwise_nv_expf_f32_result : Rule {  // triton-atlas/tt.extern_elementwise:__nv_expf:f32.result
   let Subject = Site_tt_extern_elementwise_nv_expf_f32;
   let Role = "refines";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
-  let Meaning = [{Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse, and always under torch, it is refused.}];
+  let Meaning = [{Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse, and always under the reference profile, it is refused.}];
   let Lowering = [{the f32 policy's retype, then the exp rule of the active options.}];
   let Domain = [{as the exp rule it runs as.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "hw/math.exp:bf16.result@exp_clamp=false", "triton-atlas/math.exp:bf16.result@exp_clamp=true", "atlas-mlir/math.exp:bf16.result"];
@@ -1307,9 +1310,9 @@ def R_triton_atlas_tt_extern_elementwise_nv_expf_f32_result : Rule {  // triton-
 def R_triton_atlas_tt_extern_elementwise_nv_rsqrtf_f32_result : Rule {  // triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result
   let Subject = Site_tt_extern_elementwise_nv_rsqrtf_f32;
   let Role = "refines";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
-  let Meaning = [{Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result under isa, atlas-mlir/math.rsqrt:bf16.result under torch. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 rsqrt; with f32_arithmetic=refuse, and always under torch, it is refused.}];
+  let Meaning = [{Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result under isa, atlas-mlir/math.rsqrt:bf16.result under the reference profile. The f32 policy applies first: with f32_arithmetic=bf16 under isa it runs as the BF16 rsqrt; with f32_arithmetic=refuse, and always under the reference profile, it is refused.}];
   let Lowering = [{the f32 policy's retype, then the rsqrt rule of the active profile.}];
   let Domain = [{as the rsqrt rule it runs as.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "triton-atlas/math.rsqrt:bf16.result", "atlas-mlir/math.rsqrt:bf16.result"];
@@ -1319,7 +1322,7 @@ def R_triton_atlas_tt_extern_elementwise_nv_rsqrtf_f32_result : Rule {  // trito
 def R_triton_atlas_tt_extern_elementwise_other_support : Rule {  // triton-atlas/tt.extern_elementwise:other.support
   let Subject = Site_tt_extern_elementwise_other;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{every other extern call is refused with an error naming its symbol.}];
@@ -1332,7 +1335,7 @@ def R_triton_atlas_float_nan : Rule {  // triton-atlas/float.nan
   let Subject = Group_float;
   let Role = "modifies";
   let Aspect = "nan";
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{NaN and infinity follow the source op, never the quantizer's behaviour. A NaN or infinite input outside an entry's stated domain is refused.}];
@@ -1343,7 +1346,7 @@ def R_triton_atlas_float_nan : Rule {  // triton-atlas/float.nan
 
 def R_export_tt_dot_f8_result : Rule {  // export/tt.dot:f8.result
   let Subject = Site_tt_dot_f8;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_export;
   let Status = "implemented";
   let Meaning = [{an FP8 x FP8 tt.dot with an f32 result is the export's contraction: its unit, K order and encoding (the refines entries on tt.dot:f8); the f32 result is the BF16 chain readout widened exactly.}];
@@ -1356,7 +1359,7 @@ def R_export_tt_dot_f8_result : Rule {  // export/tt.dot:f8.result
 
 def R_triton_atlas_tt_load_masked_result : Rule {  // triton-atlas/tt.load:masked.result
   let Subject = Site_tt_load_masked;
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{masked-off lanes hold exactly the kernel's `other` value}];
@@ -1368,7 +1371,7 @@ def R_triton_atlas_tt_load_masked_result : Rule {  // triton-atlas/tt.load:maske
 
 def R_triton_atlas_tt_store_f32_result : Rule {  // triton-atlas/tt.store:f32.result
   let Subject = Site_tt_store_f32;
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{an f32 store writes the value exactly; under the f32 policy the value is BF16-representable, so the store is an exact widening}];
@@ -1380,7 +1383,7 @@ def R_triton_atlas_tt_store_f32_result : Rule {  // triton-atlas/tt.store:f32.re
 
 def R_triton_atlas_scf_for_result : Rule {  // triton-atlas/scf.for.result
   let Subject = Site_scf_for;
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{iterations run in program order; loop-carried float values are never reassociated across iterations}];
@@ -1407,7 +1410,7 @@ def R_triton_atlas_arith_constant_f32_result_f32_arithmetic_bf16 : Rule {  // tr
 def R_triton_atlas_arith_constant_f32_result_f32_arithmetic_refuse : Rule {  // triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse
   let Subject = Site_arith_constant_f32;
   let When = [Setting<f32_arithmetic, "refuse">];
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{an f32 constant is accepted when it is exactly a BF16 value, else refused}];
@@ -1468,7 +1471,7 @@ def R_triton_atlas_tt_fp_to_fp_f32_bf16_result : Rule {  // triton-atlas/tt.fp_t
 def R_triton_atlas_tt_dot_f32_support : Rule {  // triton-atlas/tt.dot:f32.support
   let Subject = Site_tt_dot_f32;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{an f32 matmul computes as torch does.}];
@@ -1507,7 +1510,7 @@ def R_triton_atlas_tt_dot_scaled_e4m3_e4m3_support_matmul_unit_mxu0 : Rule {  //
 
 def R_export_tt_dot_scaled_e4m3_e4m3_result : Rule {  // export/tt.dot_scaled:e4m3:e4m3.result
   let Subject = Site_tt_dot_scaled_e4m3_e4m3;
-  let Profiles = [Profile_torch];
+  let Profiles = [Profile_reference];
   let Authority = Auth_export;
   let Meaning = [{tl.dot_scaled on e4m3 codes is the export's qlinear contraction: the MXU1 chain on the codes, BF16 readout once per K32 instruction, then the output rescale y * 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact. A bias add after it follows the add rules.}];
   let Lowering = [{as triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1.}];
@@ -1521,7 +1524,7 @@ def R_export_tt_dot_scaled_e4m3_e4m3_result : Rule {  // export/tt.dot_scaled:e4
 def R_triton_atlas_tt_dot_scaled_other_support : Rule {  // triton-atlas/tt.dot_scaled:other.support
   let Subject = Site_tt_dot_scaled_other;
   let Aspect = "support";
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Status = "refused";
   let Meaning = [{tl.dot_scaled with any format other than e4m3 for both operands is refused.}];
@@ -1532,7 +1535,7 @@ def R_triton_atlas_tt_dot_scaled_other_support : Rule {  // triton-atlas/tt.dot_
 
 def R_triton_atlas_tt_load_u8_result : Rule {  // triton-atlas/tt.load:u8.result
   let Subject = Site_tt_load_u8;
-  let Profiles = [Profile_isa, Profile_torch];
+  let Profiles = [Profile_isa, Profile_reference];
   let Authority = Auth_triton_atlas;
   let Meaning = [{a uint8 load is admitted only as a tl.dot_scaled scale operand, and moves the E8M0 codes unchanged.}];
   let Lowering = [{the codes loaded as integers and passed to PACK.}];

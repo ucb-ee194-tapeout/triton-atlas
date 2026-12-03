@@ -2,9 +2,9 @@
 // a dot's bias out to a separate add, so every dot starts from zero or from
 // the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
 // rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
-// multiply by -1), and under torch an f32 mul or div that is rounded to BF16
-// right away into the BF16 op (add and sub are refused under torch until the
-// exact add lands, so pass 1 never lets them through).
+// multiply by -1), and under the reference profile an f32 mul or div that is
+// rounded to BF16 right away into the BF16 op (add and sub are refused under
+// that profile until the exact add lands, so pass 1 never lets them through).
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
@@ -249,12 +249,12 @@ void eraseWithOperands(Operation *op) {
       eraseWithOperands(def);
 }
 
-// Under torch, an f32 mul or div of BF16 values (add and sub are refused until
-// the exact add lands) with the BF16 narrowing cast as its only user (pass 1
-// checked: numerics rule triton-atlas/f32.arith.rounded_once) becomes the same
-// op on the BF16 values, and the cast goes: torch rounds the f32 result once to
-// the nearest BF16, which is what the BF16 op does. The BF16 op's own rule was
-// recorded with it.
+// Under the reference profile, an f32 mul or div of BF16 values (add and sub
+// are refused until the exact add lands) with the BF16 narrowing cast as its
+// only user (pass 1 checked: numerics rule
+// triton-atlas/f32.arith.rounded_once) becomes the same op on the BF16 values,
+// and the cast goes: torch rounds the f32 result once to the nearest BF16,
+// which is what the BF16 op does. The BF16 op's own rule was recorded with it.
 LogicalResult rewriteRoundedOnce(Operation *op) {
   // Pass 1's own matcher, checked before anything is built.
   if (!validate::isRoundedOnce(op))
@@ -309,7 +309,8 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     warnIfProgramTooLarge(getOperation());
     getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
-    if (tta::numericsOption(getOperation(), "numerics_profile") == "torch") {
+    if (tta::numericsOption(getOperation(), "numerics_profile") ==
+        "reference") {
       SmallVector<Operation *> roundedOnce;
       getOperation().walk([&](Operation *op) {
         if (isa<arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp>(

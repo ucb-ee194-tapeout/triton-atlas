@@ -1,13 +1,13 @@
 // RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}' --implicit-check-not=ttatlas.slot
 // RUN: sed 's/^module {/module attributes {ttatlas.matmul_unit = "mxu0"} {/' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=MXU0
-// RUN: sed 's/^module {/module attributes {ttatlas.numerics_profile = "torch"} {/' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=TORCH
+// RUN: sed 's/^module {/module attributes {ttatlas.numerics_profile = "reference"} {/' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=REFERENCE
 
 // A one-tile FP8 matmul with a ReLU epilogue, in the form pass 4 leaves it: a pack per load, a matmul on the [n, k]
 // weight tile the host writes transposed, a ReLU (max with a zero tile), an unpack to an f32 host tensor. The inputs
 // are read where first used, the matmul is one K chain on MXU1 (the default of both profiles), the ReLU is a vector
 // max with a splat.
 // With ttatlas.matmul_unit = "mxu0" the chain runs on MXU0 and the manifest lists the MXU0 rule (MXU0). Under
-// numerics_profile = "torch" the chain runs on MXU1 and the manifest lists the export's rule once (TORCH).
+// numerics_profile = "reference" the chain runs on MXU1 and the manifest lists the export's rule once (REFERENCE).
 
 // CHECK-LABEL: func.func @matmul_relu() -> !atlas.virtual_state
 // CHECK-SAME: atlas.input_dram_base = 2415919104 : i64
@@ -16,8 +16,8 @@
 // CHECK-SAME: \22rules\22:[{\22authority\22:\22hw\22,\22bound\22:\22torch accumulates in f32{{.*}}\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:true},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
 // MXU0-LABEL: func.func @matmul_relu()
 // MXU0-SAME: \22rules\22:[{\22authority\22:\22hw\22,\22bound\22:\22one BF16 rounding per multiply-add{{.*}}\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:true},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu0\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
-// TORCH-LABEL: func.func @matmul_relu()
-// TORCH-SAME: \22rules\22:[{\22authority\22:\22export\22,\22bound\22:\22\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:false},\22id\22:\22export/tt.dot:f8.result\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
+// REFERENCE-LABEL: func.func @matmul_relu()
+// REFERENCE-SAME: \22rules\22:[{\22authority\22:\22export\22,\22bound\22:\22\22,\22count\22:1,\22flags\22:{\22approx\22:false,\22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:false},\22id\22:\22export/tt.dot:f8.result\22,\22loc\22:\22{{.*}}\22,\22site\22:\22tt.dot:f8\22,\22status\22:\22implemented\22}]
 // CHECK: %[[S0:.*]] = "atlas.virtual_start"
 // CHECK: %[[S1:.*]], %[[A:.*]] = "atlas.virtual_input_fp8"(%[[S0]]) <{index = 0 : i32}>
 // CHECK: %[[S2:.*]], %[[B:.*]] = "atlas.virtual_input_fp8"(%[[S1]]) <{index = 1 : i32}>
@@ -26,7 +26,7 @@
 // CHECK: %[[S4:.*]], %[[ACC:.*]] = "atlas.virtual_mxu_reset"(%[[S3]], %[[A]], %[[W]])
 // CHECK: %[[S5:.*]], %[[R:.*]] = "atlas.virtual_mxu_readout_bf16"(%[[S4]], %[[ACC]])
 // MXU0: "atlas.virtual_mxu_load_weight"({{.*}}) <{unit = 0 : i32}>
-// TORCH: "atlas.virtual_mxu_load_weight"({{.*}}) <{unit = 1 : i32}>
+// REFERENCE: "atlas.virtual_mxu_load_weight"({{.*}}) <{unit = 1 : i32}>
 // CHECK: %[[ZERO:.*]] = "atlas.virtual_vpu_splat"() <{bits = 0 : i32}>
 // CHECK: %[[RELU:.*]] = "atlas.virtual_vpu_binary"(%[[R]], %[[ZERO]]) <{kind = "max"}>
 // CHECK: %[[S6:.*]] = "atlas.virtual_output_bf16"(%[[S5]], %[[RELU]]) <{index = 0 : i32}>

@@ -24,10 +24,10 @@ tt.func @fp8_store(%p: !tt.ptr<f8E4M3FN>, %v: tensor<32x32xf8E4M3FN>) {
 // -----
 
 // An f32 constant is accepted only when BF16 holds it exactly (zero, one), since Atlas has no f32 datapath and
-// pass 5 would round it. Under torch, f32_arithmetic is refuse by default; under isa it takes
+// pass 5 would round it. Under reference, f32_arithmetic is refuse by default; under isa it takes
 // f32_arithmetic = "refuse" to get the same check (the default there retypes the constant and reports it).
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @constants_torch(%p: !tt.ptr<bf16>) {
+module attributes {ttatlas.numerics_profile = "reference"} {
+  tt.func @constants_reference(%p: !tt.ptr<bf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %one = arith.constant 1.000000e+00 : f32
     // expected-error @below {{atlas: unsupported arith.constant: numerics rule triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse: an f32 constant that BF16 can't hold exactly}}
@@ -58,9 +58,9 @@ module {
 
 // -----
 
-// numerics_profile = torch refuses a NaN constant, naming triton-atlas/float.nan: torch's entries state NaN-free
+// numerics_profile = reference refuses a NaN constant, naming triton-atlas/float.nan: its entries state NaN-free
 // domains. Under isa a NaN follows the hardware (hw/float.nan, numerics-rules.mlir).
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @nan(%a: tensor<32x32xbf16>) {
     // expected-error @below {{atlas: unsupported arith.constant: numerics rule triton-atlas/float.nan: a NaN constant}}
     %nan = arith.constant dense<0x7FC0> : tensor<32x32xbf16>
@@ -71,7 +71,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // torch's max and min treat -0 and +0 as equal, the VPU orders -0 below +0, so a -0 operand is outside the domain.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @max_minus_zero(%a: tensor<32x32xbf16>) {
     %minus_zero = arith.constant dense<-0.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported arith.maximumf: numerics rule torch/arith.maximumf:bf16.result: a -0 constant operand}}
@@ -83,7 +83,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // A -0 reaching a max through tt.splat is outside the domain too.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @max_minus_zero_splat(%a: tensor<32x32xbf16>) {
     %minus_zero = arith.constant -0.000000e+00 : bf16
     %tile = tt.splat %minus_zero : bf16 -> tensor<32x32xbf16>
@@ -96,7 +96,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // A -0 pad of a masked load that reaches a max is outside the domain too.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @max_minus_zero_pad(%p: !tt.ptr<bf16>, %a: tensor<32xbf16>) {
     %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
     %c20 = arith.constant dense<20> : tensor<32xi32>
@@ -114,7 +114,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // A -0 that feeds a max reduction (a -0 seed or pad) is outside the domain.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @reduce_max_minus_zero() {
     %minus_zero = arith.constant dense<-0.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported tt.reduce: numerics rule atlas-mlir/tt.reduce:maximumf:bf16.result: a -0 constant operand}}
@@ -129,8 +129,8 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// The same for a min reduction, whose torch rule has the torch authority.
-module attributes {ttatlas.numerics_profile = "torch"} {
+// The same for a min reduction, whose reference rule has the torch authority.
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @reduce_min_minus_zero() {
     %minus_zero = arith.constant dense<-0.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported tt.reduce: numerics rule torch/tt.reduce:minimumf:bf16.result: a -0 constant operand}}
@@ -145,8 +145,8 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-// An infinity is refused under torch when a user other than a max or min reads it: exp's rule excludes it.
-module attributes {ttatlas.numerics_profile = "torch"} {
+// An infinity is refused under reference when a user other than a max or min reads it: exp's rule excludes it.
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @inf_into_exp() {
     // expected-error @below {{atlas: unsupported arith.constant: numerics rule triton-atlas/float.nan: an infinite constant with a user that is not a max or min}}
     %inf = arith.constant dense<0xFF80> : tensor<32x32xbf16>
@@ -158,7 +158,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // The same through a masked load: the pad reaches exp (a masked softmax), so it is refused.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @inf_pad_into_exp(%p: !tt.ptr<bf16>) {
     %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
     %c20 = arith.constant dense<20> : tensor<32xi32>
@@ -177,7 +177,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // The atlas-mlir table rules state input domains; a constant outside one is refused (data arriving at run time is not
 // checked). A denominator of 0, a negative square root, an exp input beyond 80.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @divide_by_zero(%a: tensor<32x32xbf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a denominator constant other than a positive normal value in [2^-63, 2^63]}}
@@ -188,7 +188,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @sqrt_negative() {
     %minus = arith.constant dense<-4.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported math.sqrt: numerics rule atlas-mlir/math.sqrt:bf16.result: a constant other than a positive normal value in [2^-63, 2^63]}}
@@ -199,7 +199,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @exp_too_large() {
     %big = arith.constant dense<1.000000e+02> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported math.exp: numerics rule atlas-mlir/math.exp:bf16.result: a constant other than a signed zero or a normal value with magnitude at most 80}}
@@ -223,7 +223,7 @@ module {
 // -----
 
 // atlas-mlir restricts a divide's numerator too: zero or a normal magnitude in [2^-63, 2^63]. 2^100 is outside.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @divide_big_numerator(%b: tensor<32x32xbf16>) {
     %big = arith.constant dense<1.267650e+30> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a numerator constant other than a signed zero or a normal value with magnitude in [2^-63, 2^63]}}
@@ -235,7 +235,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // -----
 
 // A zero denominator that reaches the divide through tt.splat.
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @divide_by_splat_zero(%a: tensor<32x32xbf16>) {
     %zero = arith.constant 0.000000e+00 : bf16
     %tile = tt.splat %zero : bf16 -> tensor<32x32xbf16>
@@ -247,7 +247,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @rsqrt_negative() {
     %minus = arith.constant dense<-1.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported math.rsqrt: numerics rule atlas-mlir/math.rsqrt:bf16.result: a constant other than a positive normal value in [2^-63, 2^63]}}
@@ -258,7 +258,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 
 // -----
 
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @rsqrt_zero() {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xbf16>
     // expected-error @below {{atlas: unsupported math.rsqrt: numerics rule atlas-mlir/math.rsqrt:bf16.result: a constant other than a positive normal value in [2^-63, 2^63]}}

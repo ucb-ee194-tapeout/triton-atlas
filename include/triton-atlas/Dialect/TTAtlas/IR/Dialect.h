@@ -118,10 +118,11 @@ void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
                 Location loc);
 
 // Why `rule` cannot be followed under the module's profile, or "" when it can:
-// its status is refused, or it is planned and the profile is torch (torch is
-// exact or refused, so an op whose rule has no lowering yet is refused by name;
-// isa compiles it, and the manifest and the Python warning report the rule as
-// planned). Pass 1 and pass 7 both ask this before they record a rule.
+// its status is refused, or it is planned and the profile is reference (that
+// profile is exact or refused, so an op whose rule has no lowering yet is
+// refused by name; isa compiles it, and the manifest and the Python warning
+// report the rule as planned). Pass 1 and pass 7 both ask this before they
+// record a rule.
 std::string ruleRefusal(ModuleOp module, numerics::Rule rule);
 
 } // namespace mlir::ttatlas

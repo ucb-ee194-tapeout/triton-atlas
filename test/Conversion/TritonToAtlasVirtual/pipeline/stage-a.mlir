@@ -1,5 +1,5 @@
 // RUN: triton-atlas-opt %S/../../../inputs/matmul_relu.ttir.mlir --ttatlas-pipeline | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}'
-// RUN: sed 's/^module {/module attributes {ttatlas.numerics_profile = "torch"} {/' %S/../../../inputs/mm32.ttir.mlir | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=KLOOP
+// RUN: sed 's/^module {/module attributes {ttatlas.numerics_profile = "reference"} {/' %S/../../../inputs/mm32.ttir.mlir | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=KLOOP
 // RUN: triton-atlas-opt %s --ttatlas-pipeline | FileCheck %s --check-prefix=ELEMENTWISE
 
 // The full pipeline (the order in lib/Conversion/TritonToAtlasVirtual/Pipeline.cpp) turns the matmul + ReLU kernel into
@@ -20,8 +20,8 @@
 // CHECK: atlas.virtual_output_bf16
 // CHECK-SAME: index = 0
 
-// Under numerics_profile = "torch", mm32's K loop (zero start, one dot per iteration) goes through every pass, and its
-// manifest lists the loop, the zero constant, the cast and the export's dot rule, sorted by id.
+// Under numerics_profile = "reference", mm32's K loop (zero start, one dot per iteration) goes through every pass, and
+// its manifest lists the loop, the zero constant, the cast and the export's dot rule, sorted by id.
 // KLOOP: func.func @mm32
 // KLOOP-SAME: \22id\22:\22export/tt.dot:f8.result\22
 // KLOOP-SAME: \22id\22:\22torch/arith.truncf:f32->bf16.result\22

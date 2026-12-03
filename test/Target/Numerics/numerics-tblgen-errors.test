@@ -10,7 +10,7 @@
 # A missing rule: torch's arith.addf:bf16 rule removed.
 # RUN: sed '/^def R_torch_arith_addf_bf16_result /,/^}/d' %t/ok/triton-atlas/Target/Numerics/Numerics.td > %t/missing.td
 # RUN: not numerics-tblgen %t/missing.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=MISSING
-# MISSING: error: missing rule: arith.addf:bf16 (value) has no rule under torch
+# MISSING: error: missing rule: arith.addf:bf16 (value) has no rule under reference
 #
 # A duplicate rule: a second record with the id hw/arith.addf:bf16.result.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/dup.td

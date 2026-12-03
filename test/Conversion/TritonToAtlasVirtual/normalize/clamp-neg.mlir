@@ -53,16 +53,16 @@ tt.func @neg_scalar(%x: bf16) -> bf16 {
 
 // -----
 
-// Under torch, an f32 add, sub, mul or div of widened BF16 values (or constants BF16 holds exactly) that a narrowing
-// cast rounds right away becomes the BF16 op, and the casts go (rule triton-atlas/f32.arith.rounded_once; pass 1
-// checked the pattern).
+// Under the reference profile, an f32 add, sub, mul or div of widened BF16 values (or constants BF16 holds exactly)
+// that a narrowing cast rounds right away becomes the BF16 op, and the casts go (rule
+// triton-atlas/f32.arith.rounded_once; pass 1 checked the pattern).
 // CHECK-LABEL: tt.func @rounded_once_mul
 // CHECK-NOT: arith.extf
 // CHECK-NOT: tt.fp_to_fp
 // CHECK-NOT: arith.truncf
 // CHECK: %[[PRODUCT:.*]] = arith.mulf %arg0, %arg1 : tensor<32x32xbf16>
 // CHECK-NEXT: tt.return %[[PRODUCT]]
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @rounded_once_mul(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) -> tensor<32x32xbf16> {
     %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
     %bf = tt.fp_to_fp %b : tensor<32x32xbf16> -> tensor<32x32xf32>
@@ -82,7 +82,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // CHECK-NEXT: %[[QUOTIENT:.*]] = arith.divf %arg0, %[[SPLAT]] : tensor<32x32xbf16>
 // CHECK: %[[HALF:.*]] = arith.constant dense<5.000000e-01> : tensor<32x32xbf16>
 // CHECK-NEXT: arith.mulf %[[QUOTIENT]], %[[HALF]] : tensor<32x32xbf16>
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @rounded_once_div(%a: tensor<32x32xbf16>) -> tensor<32x32xbf16> {
     %two = arith.constant 2.000000e+00 : f32
     %half = arith.constant dense<5.000000e-01> : tensor<32x32xf32>
@@ -106,7 +106,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 // CHECK: %[[SQUARE:.*]] = arith.mulf %arg0, %arg0 : tensor<32x32xbf16>
 // CHECK-NEXT: %[[QUOTIENT:.*]] = arith.divf %arg0, %arg1 : tensor<32x32xbf16>
 // CHECK-NEXT: tt.return %[[SQUARE]], %[[QUOTIENT]]
-module attributes {ttatlas.numerics_profile = "torch"} {
+module attributes {ttatlas.numerics_profile = "reference"} {
   tt.func @shared_widen(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) -> (tensor<32x32xbf16>, tensor<32x32xbf16>) {
     %af = arith.extf %a : tensor<32x32xbf16> to tensor<32x32xf32>
     %bf = arith.extf %b : tensor<32x32xbf16> to tensor<32x32xf32>

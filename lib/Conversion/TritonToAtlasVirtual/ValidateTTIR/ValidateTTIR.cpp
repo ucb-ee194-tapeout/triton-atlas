@@ -97,9 +97,9 @@ std::string siteKey(Operation *op) {
 
 // A constant holding a NaN or an infinity follows the NaN rule of the profile
 // (hw/float.nan or triton-atlas/float.nan), which applies to every float site.
-// Under torch a NaN is refused (the torch entries state NaN-free domains), and
-// so is an infinity with a user that is not a max or min: only those rules
-// admit one.
+// Under the reference profile a NaN is refused (its entries state NaN-free
+// domains), and so is an infinity with a user that is not a max or min: only
+// those rules admit one.
 LogicalResult
 recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
                num::Rule rule,
@@ -108,14 +108,14 @@ recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
   if (id == TTATLAS_RULE(triton_atlas_float_nan)) {
     Attribute value = constant.getValue();
     if (anyFloat(value, [](const APFloat &x) { return x.isNaN(); })) {
-      emit("a NaN constant; numerics_profile = torch refuses a NaN outside an "
-           "entry's stated domain, and none of them admits a NaN input",
+      emit("a NaN constant; numerics_profile = reference refuses a NaN outside "
+           "an entry's stated domain, and none of them admits a NaN input",
            id);
       return failure();
     }
     if (!onlyMaxMinUsers(constant.getResult())) {
       emit("an infinite constant with a user that is not a max or min; that "
-           "user's torch rule excludes an infinity",
+           "user's reference rule excludes an infinity",
            id);
       return failure();
     }
@@ -131,16 +131,16 @@ recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
 // The rules that refine a tt.dot, each recorded where it applies (the dot's own
 // rule is pass 7's):
 //   seed      every dot (isa): its K chain starts from +0;
-//   unit, accumulate, encoding   every dot (torch): the export's chain;
+//   unit, accumulate, encoding   every dot (reference): the export's chain;
 //   fusion    a dot that pass 2 chains onto the previous one (nextInChain in
 //             Normalize.cpp: the previous dot's only user, in the same block);
 //   bias      any other dot whose accumulator is not zero, or a K loop that
 //             does not start from zero: pass 2 moves it to an add after the
 //             chain, so with fold_bias_into_dot=false that add's rule is
 //             recorded too.
-// Under torch a bias and a merged sum are refused before this runs, unless the
-// rule they need is implemented (checkTorchDot). Every rule goes through the
-// gate.
+// Under the reference profile a bias and a merged sum are refused before this
+// runs, unless the rule they need is implemented (checkReferenceDot). Every
+// rule goes through the gate.
 LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
                              const num::Options &options) {
   Value acc = dot.getC();
@@ -217,10 +217,11 @@ LogicalResult recordRules(ModuleOp module) {
     // The combiner of a tt.reduce belongs to the tt.reduce site.
     if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
       return WalkResult::advance();
-    // Before the unit check below skips every tt.dot: torch takes only the
-    // accumulators its rules cover.
+    // Before the unit check below skips every tt.dot: the reference profile
+    // takes only the accumulators its rules cover.
     if (auto dot = dyn_cast<DotOp>(op);
-        dot && profile == "torch" && failed(checkTorchDot(dot, emitRule)))
+        dot && profile == "reference" &&
+        failed(checkReferenceDot(dot, emitRule)))
       return WalkResult::interrupt();
     StringRef name = op->getName().getStringRef();
     std::string key = siteKey(op);
@@ -243,10 +244,11 @@ LogicalResult recordRules(ModuleOp module) {
         return WalkResult::interrupt();
       return WalkResult::advance();
     }
-    // Under torch an f32 add, sub, mul or div is the one rounded-once op, or
-    // a chain that is refused: f32.chain, from the same refusal path below.
+    // Under the reference profile an f32 add, sub, mul or div is the one
+    // rounded-once op, or a chain that is refused: f32.chain, from the same
+    // refusal path below.
     num::Slot slot = num::Slot::value;
-    if (profile == "torch" && key.ends_with(":f32") &&
+    if (profile == "reference" && key.ends_with(":f32") &&
         isa<arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp>(op))
       slot = isRoundedOnce(op) ? num::Slot::rounded_once : num::Slot::chain;
     num::Selection chosen = num::selectRule(*site, slot, options);
@@ -263,15 +265,15 @@ LogicalResult recordRules(ModuleOp module) {
       return WalkResult::interrupt();
     }
     // A rule whose status is refused says the op has no meaning we can meet;
-    // under torch, so does a planned one (ruleRefusal).
+    // under the reference profile, so does a planned one (ruleRefusal).
     if (std::string why = tta::ruleRefusal(module, *chosen.rule);
         !why.empty()) {
       tta::emitUnsupported(op, why, num::ruleInfo(*chosen.rule).id);
       return WalkResult::interrupt();
     }
-    // An f32 op retyped to BF16, or rounded once under torch, has the domain
-    // of the rule its BF16 site selects: the f32 rule says "as each op's isa
-    // entry" or "as the BF16 op".
+    // An f32 op retyped to BF16, or rounded once under the reference profile,
+    // has the domain of the rule its BF16 site selects: the f32 rule says "as
+    // each op's isa entry" or "as the BF16 op".
     StringRef domainRule = num::ruleInfo(*chosen.rule).id;
     bool roundedOnce =
         domainRule == TTATLAS_RULE(triton_atlas_f32_arith_rounded_once);

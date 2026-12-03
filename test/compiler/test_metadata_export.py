@@ -134,14 +134,14 @@ class MetadataExportTest(unittest.TestCase):
             if option["type"] != "dot_scales":
                 self.assertEqual(written[name]["properties"]["value"]["enum"], option["values"], name)
         # An option left unset takes the profile's default; set, a forbidden value is an error.
-        self.assertEqual(compiler.AtlasOptions(numerics_profile="torch").f32_arithmetic, "refuse")
-        self.assertIs(compiler.AtlasOptions(numerics_profile="torch").exp_clamp, False)
+        self.assertEqual(compiler.AtlasOptions(numerics_profile="reference").f32_arithmetic, "refuse")
+        self.assertIs(compiler.AtlasOptions(numerics_profile="reference").exp_clamp, False)
         self.assertIs(defaults.exp_clamp, True)
-        for assignment in spec["profile_forbids"]["torch"]:
+        for assignment in spec["profile_forbids"]["reference"]:
             name, _, text = assignment.partition("=")
             value = {"true": True, "false": False}.get(text, text)
-            with self.assertRaisesRegex(ValueError, "not available with numerics_profile='torch'"):
-                compiler.AtlasOptions(numerics_profile="torch", **{name: value})
+            with self.assertRaisesRegex(ValueError, "not available with numerics_profile='reference'"):
+                compiler.AtlasOptions(numerics_profile="reference", **{name: value})
         for kwargs in ({"matmul_unit": "mxu2"}, {"exp_clamp": 1}, {"dot_bf16_operands": "quantize_fp8"},
                        {"dot_fp8_scales": (("k.py:1:1", 0, 0), )}, {"numerics_explicit": ("layout", )}):
             with self.assertRaises(ValueError):
@@ -175,12 +175,12 @@ class MetadataExportTest(unittest.TestCase):
         self.assertIsNone(caught.exception.rule)
         copied = pickle.loads(pickle.dumps(caught.exception))
         self.assertEqual((copied.op, copied.refusals), (caught.exception.op, caught.exception.refusals))
-        # A numerics rule that refuses the op is named: torch refuses exp2.
+        # A numerics rule that refuses the op is named: the reference profile refuses exp2.
         context, module = self.parse(
             COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.exp2 %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
         module.context = context
         with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
-            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions(numerics_profile="torch"))
+            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions(numerics_profile="reference"))
         self.assertEqual(caught.exception.rule, "triton-atlas/math.exp2:bf16.support")
 
     def test_one_numerics_warning_per_kernel(self):
@@ -206,11 +206,11 @@ class MetadataExportTest(unittest.TestCase):
         self.assertIn("2 planned: tt.dot:f8", isa)
         self.assertIn("5 ops retyped f32->bf16", isa)
         self.assertNotIn("differing from torch", isa)
-        # Under torch the dot's differs_torch and assumes_domain flags count as well.
-        (torch, ) = report("torch", manifest["numerics"]["rules"] + [planned])
-        self.assertIn("1 op differing from torch: tt.dot:f8", torch)
-        self.assertIn("1 op assuming an input domain", torch)
-        self.assertEqual(report("torch", []), [])
+        # Under reference the dot's differs_torch and assumes_domain flags count as well.
+        (reference, ) = report("reference", manifest["numerics"]["rules"] + [planned])
+        self.assertIn("1 op differing from torch: tt.dot:f8", reference)
+        self.assertIn("1 op assuming an input domain", reference)
+        self.assertEqual(report("reference", []), [])
         # A caller can turn the warning into an error.
         with warnings.catch_warnings():
             warnings.simplefilter("error", compiler.AtlasNumericsWarning)
