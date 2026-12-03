@@ -24,9 +24,9 @@
 #   id                  stable name `<op>.<aspect>`; never reused
 #   profiles            the profiles this rule binds: [isa], [torch] or [isa, torch].
 #                       Absent on status `cited` (facts bind no profile)
-#   option              the compile option value that turns this rule on, as
-#                       `<name>=<value>`, e.g. `exp_clamp=true`; absent means the rule
-#                       is always on in its profiles
+#   option              the compile option value under which this rule applies, as
+#                       `<name>=<value>`, e.g. `exp_clamp=true`. Default values have
+#                       entries too. Absent means the rule applies under every option value
 #   source              where the meaning comes from:
 #                         export          written in the export (policy.json or model.pt2)
 #                         export-default  not written; implied by the export's stated default
@@ -41,7 +41,7 @@
 #   lowering            the Atlas virtual sequence that produces it (status planned/implemented)
 #   candidate_lowering  status open only: what adopting the choice would mean; not enforced
 #   domain              inputs on which the lowering gives exactly `meaning`; all others are refused
-#   differs_from_torch  isa rules only: where the result differs from torch's
+#   differs_from_torch  entries that bind isa only: where the result differs from torch's
 #   placement           where the deployed flow runs the op: {by, where, ref}; `by` names
 #                       who places it (export, atlas-mlir, merlin), `where` is device or
 #                       host. Kept apart from `meaning`
@@ -59,9 +59,10 @@
 # Rules:
 #   - export and export-default entries, and choices made by atlas-mlir, bind `torch`
 #     only.
-#   - An `option` rule is off unless the kernel sets that option; it never applies to
-#     a source: export or export-default entry.
-#   - Only planned and implemented entries are enforced.
+#   - An `option` rule applies when the kernel's option has that value, set or left at
+#     its default. Export and export-default entries carry no option.
+#   - Only planned and implemented entries are enforced. Each needs meaning, lowering
+#     and domain; a refused entry needs meaning and domain.
 #   - A compiled kernel's metadata lists its profile, its options and the id of every
 #     rule it used whose result is not exactly torch's (all isa rules that state a
 #     difference, every torch declared approximation).
@@ -319,9 +320,18 @@ entries:
   source: torch
   profiles: [torch]
   meaning: an f32 value is rounded once to the nearest BF16, ties to even.
-  lowering: on the host, before upload (no device route).
-  domain: finite f32 values.
+  lowering: >-
+    no instruction: the cast is admitted only on a `tl.dot` result or its zero-started
+    K32 accumulator chain, which the MXU already reads out as BF16, so it is exact.
+  domain: >-
+    `tl.dot` results and zero-started K32 chains only. Every other f32 to BF16 cast is
+    refused with a named error.
   status: planned
+  note: >-
+    Triton 3.9.0 makes a dot's output f32, so kernels cast it. The VPU has no f32
+    arithmetic, and the compiler rejects f32 input buffers, so a kernel's inputs arrive
+    as BF16 that the caller rounded. Under isa, f32.bf16 covers f32 values instead.
+  see: [qlinear.k_order, f32.bf16]
   refs:
     - {repo: atlas-mlir, path: docs/fp8-numerical-contract.md, lines: "53", claim: "f32 activations first round to BF16 with RNE"}
 
@@ -893,6 +903,19 @@ entries:
   refs:
     - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "879-900", claim: "BF16 accumulator push to MXU0 and MXU1"}
 
+- id: dot.bias_separate
+  source: choice
+  profiles: [isa, torch]
+  option: fold_bias_into_dot=false
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: a bias added to a dot result stays a separate add after the K chain, lowered per the active profile's add entry.
+  lowering: the K chain, then add.isa under isa or qlinear.bias_add under torch.
+  domain: as that add entry.
+  status: planned
+  see: [add.isa, qlinear.bias_add, dot.fold_bias]
+  refs:
+    - {repo: atlas-torchao, path: src/exporter/quant_export.py, lines: "563-566", claim: "bias added after the output rescale, in the layer dtype"}
+
 - id: dot.fusion
   source: hardware
   profiles: [isa]
@@ -1041,6 +1064,7 @@ entries:
 - id: exp.isa
   source: hardware
   profiles: [isa]
+  option: exp_clamp=false
   meaning: exp(x) is one VPU exp table lookup over the full input range.
   lowering: one VPU exp; no clamp is inserted.
   domain: every BF16 code.
