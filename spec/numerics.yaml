@@ -2,35 +2,54 @@
 #
 # The single source of truth for what each operation means numerically when
 # triton-atlas lowers it to Atlas virtual ops. Lowering code cites entries with
-# `// numerics: <id>`. The verification harness reads `source` and `status` to decide
-# what must match the reference bit for bit. A readable table is generated from
-# this file. Never edit that table by hand.
+# `// numerics: <id>`. The verification harness reads `profiles`, `source` and
+# `status` to decide what must match the reference bit for bit. A readable table is
+# generated from this file. Never edit that table by hand.
 #
-# Goal: for the same model, triton-atlas and atlas-mlir produce the same bits.
-# Meaning comes first from the atlas-torchao export, then from torch's BF16 rounding
-# where the export only names a torch op, then from recorded choices.
+# Profiles: each kernel is compiled under one profile, chosen with the compile
+# option `numerics_profile` and recorded in the kernel's metadata.
+#   isa    (default) an op means what its Atlas instruction sequence computes. Each
+#          op maps to one sequence stated here, with its differences from torch; the
+#          compiler adds nothing else; an op with no stated sequence is refused.
+#          Hardware facts come from the taped-out RTL first, npu_model second.
+#   torch  an op means what the PyTorch reference computes: the atlas-torchao
+#          export for quantized contractions, torch eager at the `torch` version
+#          below for other ops. Where the hardware cannot give torch's bits, a
+#          declared approximation taken from atlas-mlir's device code applies on its
+#          domain and the op is refused outside it.
+# Both profiles are exact or refuse: a result is exact against its stated meaning on
+# its domain, never a silent approximation. Neither profile falls back to the host.
 #
 # Entry fields:
 #   id                  stable name `<op>.<aspect>`; never reused
+#   profiles            the profiles this rule binds: [isa], [torch] or [isa, torch].
+#                       Absent on status `cited` (facts bind no profile)
+#   option              the compile option value that turns this rule on, as
+#                       `<name>=<value>`, e.g. `exp_clamp=true`; absent means the rule
+#                       is always on in its profiles
 #   source              where the meaning comes from:
 #                         export          written in the export (policy.json or model.pt2)
 #                         export-default  not written; implied by the export's stated default
-#                         torch           the export names a torch op in BF16 or f32, so torch's rounding
-#                                         at the `torch` version below
+#                         torch           torch eager's result at the `torch` version below
 #                         choice          fixed by neither; see chosen_by
 #                         derived         a proven property of other entries (a domain proof)
-#                         hardware        what an instruction computes; cited for its effect, never chosen
-#   chosen_by           source: choice only. {project, branch}
+#                         hardware        what an instruction computes
+#   chosen_by           source: choice only. {project, branch, route}; route is `deploy`
+#                       (on atlascc's deploy route) or `device-code` (atlas-mlir device code
+#                       off that route); route is given for project atlas-mlir only
 #   meaning             the result the operation must produce
 #   lowering            the Atlas virtual sequence that produces it (status planned/implemented)
 #   candidate_lowering  status open only: what adopting the choice would mean; not enforced
 #   domain              inputs on which the lowering gives exactly `meaning`; all others are refused
+#   differs_from_torch  isa rules only: where the result differs from torch's
+#   placement           where the deployed flow runs the op: {by, where, ref}; `by` names
+#                       who places it (export, atlas-mlir, merlin), `where` is device or
+#                       host. Kept apart from `meaning`
 #   status              implemented  the lowering cites this entry (checked automatically)
 #                       planned      adopted, not yet implemented
 #                       open         not decided; `question` states what is undecided
 #                       refused      the operation is rejected with a named error
-#                       relaxation:<mode>  an opt-in mode that deviates on purpose
-#                       cited        source: hardware or derived only; a fact, not a choice
+#                       cited        source: hardware or derived only; a fact, not a rule
 #   question            status open only
 #   see                 ids this entry depends on; every id must exist
 #   refs                list of {repo, path, lines, claim}. `repo` is a key of `repos`, which pins
@@ -38,11 +57,17 @@
 #   note                anything a reader must know that fits nowhere else
 #
 # Rules:
-#   - A relaxation never applies to a source: export or export-default entry.
+#   - export and export-default entries, and choices made by atlas-mlir, bind `torch`
+#     only.
+#   - An `option` rule is off unless the kernel sets that option; it never applies to
+#     a source: export or export-default entry.
 #   - Only planned and implemented entries are enforced.
+#   - A compiled kernel's metadata lists its profile, its options and the id of every
+#     rule it used whose result is not exactly torch's (all isa rules that state a
+#     difference, every torch declared approximation).
 #   - BF16 values are written as raw codes with the decimal value, e.g. 0xC200 (-32).
 
-spec_version: 0.1.0
+spec_version: 0.2.0
 
 repos:
   atlas-torchao:
@@ -63,6 +88,10 @@ repos:
     url: https://github.com/ucb-ee194-tapeout/npu_model
     branch: main
     commit: b97b2f5a97e432141c4ef8504bec396651d77a8f
+  triton:
+    url: https://github.com/triton-lang/triton
+    branch: null
+    commit: b7ddcf86c095de79527ba3098503e73158bb94bd  # tag v3.9.0, the version triton-atlas pins
 
 # The torch build whose results define `source: torch` entries. atlas-torchao's export
 # pins torch 2.11.0 (pyproject.toml) and atlas-mlir's capture pins 2.11.0+cpu. Results
@@ -75,6 +104,7 @@ entries:
 
 - id: qlinear.weights
   source: export
+  profiles: [torch]
   meaning: >-
     Weights are E4M3 codes with exponent field 15 finite (max 448). 0x7F and 0xFF are
     never produced, and exponent-field-0 codes decode as signed zero. Each weight
@@ -91,6 +121,7 @@ entries:
 
 - id: scale.e8m0
   source: export
+  profiles: [torch]
   meaning: >-
     A power-of-two exponent e is carried as the E8M0 code 127 + e. A raw PACK code c
     has effective exponent min(c - 127, 127): code 0 means 2^-127, not zero, and
@@ -106,6 +137,7 @@ entries:
 
 - id: qlinear.matmul_unit
   source: export-default
+  profiles: [torch]
   meaning: >-
     FP8 x FP8 contractions run on MXU1 (the inner-product tree, "ipt") with a BF16
     readout. policy.json records this as the assumed on-chip unit, and without an
@@ -122,6 +154,7 @@ entries:
 
 - id: qlinear.k_order
   source: export-default
+  profiles: [torch]
   meaning: >-
     K is consumed in ascending index of the stored operand layout, 32 per
     instruction. The first instruction starts from +0, and each later one continues
@@ -143,6 +176,7 @@ entries:
 
 - id: qlinear.output_rescale
   source: export
+  profiles: [torch]
   meaning: >-
     y = (BF16 chain result) * 2^(s_x + s_w), computed in float32 and then cast to
     the layer dtype. Per-row and per-column exponents broadcast over the output.
@@ -164,6 +198,7 @@ entries:
 
 - id: qlinear.bias_add
   source: export
+  profiles: [torch]
   meaning: >-
     The bias is added after the output rescale, in the layer dtype, rounded once to
     the nearest value of that dtype (ties to even): a BF16 add for BF16 layers and
@@ -179,19 +214,34 @@ entries:
 
 - id: qconv2d.contraction
   source: export
+  profiles: [torch]
   meaning: >-
     Conv2d is an FP8 x FP8 contraction on im2col'd codes, with the same unit, K order,
     rescale and bias rules as qlinear; the bias is added per output channel.
-  candidate_lowering: as the qlinear entries, with K in im2col column order.
-  domain: as the qlinear entries.
-  status: open
-  question: triton-atlas does not lower conv2d today; decide whether to support or refuse it.
+  domain: none; every conv2d is refused with a named error.
+  status: refused
+  note: triton-atlas has no conv2d lowering. Support through im2col is the open entry qconv2d.im2col.
   see: [qlinear.matmul_unit, qlinear.k_order, qlinear.output_rescale, qlinear.bias_add]
   refs:
     - {repo: atlas-torchao, path: src/exporter/atlas_fx_ops.py, lines: "139-152", claim: "qconv2d on im2col codes; bias added per channel"}
 
+- id: qconv2d.im2col
+  source: export
+  profiles: [torch]
+  meaning: conv2d lowered as an im2col gather followed by the qlinear contraction, giving qconv2d.contraction's result.
+  candidate_lowering: im2col the activation codes, then the qlinear entries with K in im2col column order.
+  domain: as the qlinear entries.
+  status: open
+  question: >-
+    whether to support conv2d through im2col with the qlinear rules. No current kernel
+    or model input needs conv2d, so it stays refused until then.
+  see: [qconv2d.contraction, qlinear.k_order]
+  refs:
+    - {repo: atlas-torchao, path: src/exporter/quant_export.py, lines: "432-441", claim: "K_ORDER text names the im2col column order for conv2d"}
+
 - id: attention.matmuls
   source: export
+  profiles: [torch]
   meaning: >-
     q.k^T and p.v are FP8 x FP8 contractions. Scores are rescaled by 2^(s_q + s_k)
     and the output by 2^(s_p + s_v). The softmax between them runs in BF16.
@@ -204,6 +254,7 @@ entries:
 
 - id: matmul_sum.separate
   source: export
+  profiles: [torch]
   meaning: >-
     A sum of two matmul results is two separately rounded results joined by one
     add. The model graph has one node per contraction and a separate add node;
@@ -219,24 +270,25 @@ entries:
 
 - id: matmul.unquantized
   source: torch
-  meaning: a BF16 or f32 matmul without FP8 weights computes as torch does.
-  candidate_lowering: >-
-    on the host: widen to f32, multiply exactly, add in ascending K from a +0 seed with
-    f32 rounding, then round once to BF16. The MXU takes only FP8 operands.
-  domain: none until decided.
-  status: open
-  question: >-
-    run it on the host as atlas-mlir does, refuse it, or quantize it (a precision
-    change the export did not ask for).
+  profiles: [isa, torch]
+  option: dot_bf16_operands=refuse
+  meaning: a BF16 or f32 matmul without FP8 operands computes as torch does.
+  domain: none; a `tl.dot` with BF16 or f32 operands is refused with a named error.
+  status: refused
+  note: >-
+    The MXU takes only FP8 operands, and triton-atlas has no host fallback. atlas-mlir
+    runs this matmul on the host.
   see: [qlinear.matmul_unit]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/source_bf16_linear.py, lines: "1-13", claim: "host BF16 linear with ascending-K f32 accumulation"}
     - {repo: atlas-mlir, path: python/atlas_mlir_native/application_precision.py, lines: "17", claim: "f32 matmul on MXU0 only after encoding to E4M3, a declared change"}
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "831-984", claim: "MXU instructions take FP8 weights and activations"}
 
 # ============================ Activation quantization ============================
 
 - id: quantize_act.scale_rule
   source: export
+  profiles: [torch]
   meaning: >-
     Each site's activation exponent follows its rule: static (an authored exponent),
     or dynamic `ref`, s = floor(log2(amax_bf16)) - 8, or `nc`, s + 1 where amax > 448 * 2^s.
@@ -265,6 +317,7 @@ entries:
 
 - id: cast.f32_to_bf16
   source: torch
+  profiles: [torch]
   meaning: an f32 value is rounded once to the nearest BF16, ties to even.
   lowering: on the host, before upload (no device route).
   domain: finite f32 values.
@@ -276,6 +329,7 @@ entries:
 
 - id: cast.bf16_to_f32
   source: torch
+  profiles: [torch]
   meaning: widening BF16 to f32 is exact for every code.
   lowering: a 16-bit left shift of the raw bits.
   domain: every BF16 code; atlas-mlir's vector route first refuses NaN.
@@ -286,16 +340,17 @@ entries:
 
 - id: cast.other
   source: torch
+  profiles: [isa, torch]
   meaning: casts other than BF16 and f32 (f16, integers, bool) compute as torch does.
-  candidate_lowering: refuse.
-  domain: none.
-  status: open
-  question: atlas-mlir declares no f16 and runs integer casts only on the host. Refuse, or run on the host.
+  domain: none; each such cast is refused with a named error.
+  status: refused
+  note: atlas-mlir declares no f16 and runs integer casts only on the host.
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/compiler_interface.py, lines: "111-112", claim: "declared dtypes i8, i32, i64, bf16, f32, fp8_e4m3"}
 
 - id: add.bf16
   source: torch
+  profiles: [torch]
   meaning: >-
     a + b and a - b are rounded once to the nearest BF16, ties to even, as torch's
     BF16 add does. Every bias add, residual add and other source add follows this.
@@ -317,6 +372,7 @@ entries:
 
 - id: mul.bf16
   source: torch
+  profiles: [torch]
   meaning: a * b is rounded once to the nearest BF16, ties to even.
   lowering: one VPU mul.
   domain: finite normal inputs and signed zero.
@@ -328,16 +384,16 @@ entries:
 
 - id: div.bf16
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a
     declared approximation of torch's single-rounding divide.
-  candidate_lowering: VPU rcp, then VPU mul.
+  lowering: VPU rcp, then VPU mul.
   domain: >-
     positive normal denominators in one of the declared reciprocal ranges: [1, 32],
     [1, 65536] or [2^-63, 2^63].
-  status: open
-  question: adopt this declared approximation and its ranges, or refuse divide.
+  status: planned
   see: [vpu.unary_tables, mul.bf16]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/graph_precision.py, lines: "472", claim: "f32 division becomes a BF16 reciprocal LUT and multiply"}
@@ -346,30 +402,31 @@ entries:
 
 - id: rsqrt.bf16
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt.
-  candidate_lowering: VPU sqrt, then VPU rcp.
-  domain: positive normal inputs in the declared ranges.
-  status: open
-  question: adopt or refuse; triton-atlas does not lower sqrt today.
-  see: [vpu.unary_tables]
+  lowering: VPU sqrt, then VPU rcp.
+  domain: positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of sqrt.bf16.
+  status: planned
+  see: [vpu.unary_tables, sqrt.bf16, div.bf16]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/pointwise_math.py, lines: "23-30", claim: "LUT divide and rsqrt policy"}
     - {repo: atlas-mlir, path: python/atlas_mlir_native/pointwise_math.py, lines: "155-158", claim: "rsqrt as sqrt then reciprocal"}
 
 - id: exp.domain
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     exp uses the hardware table, a declared approximation of torch's exp, only on a
     declared input range. Inputs outside it are refused, not clamped.
-  candidate_lowering: VPU exp, with inputs outside the domain refused.
-  domain: >-
-    general lane: normal inputs in [-80, 80] and signed zero. Standalone source exp:
-    |x| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200). Non-positive variant:
-    [-128, 0] or -inf.
-  status: open
-  question: adopt this domain and refusal, or clamp. The table is also wrong far below the admitted range.
+  lowering: VPU exp, with inputs outside the domain refused.
+  domain: normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane).
+  status: planned
+  note: >-
+    atlas-mlir also declares two narrower variants, which triton-atlas does not use:
+    a standalone source exp on |x| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200),
+    and a non-positive lane on [-128, 0] or -inf.
   see: [vpu.unary_tables]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/exp_lane.py, lines: "7-9", claim: "general lane domain"}
@@ -379,22 +436,25 @@ entries:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/bf16_domains.py, lines: "83-96", claim: "non-positive variant"}
 
 - id: relu.signed_zero
-  source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
-  meaning: >-
-    ReLU must match torch at -0 and NaN. The hardware sign clamp differs there:
-    it maps -0 and a negative NaN to +0. atlas-mlir therefore refuses ReLU.
-  candidate_lowering: refuse, or the VPU sign clamp on finite normal inputs and signed zero.
-  domain: none until decided.
-  status: open
-  question: refuse ReLU as atlas-mlir does, or admit the sign clamp on a restricted domain.
+  source: torch
+  profiles: [torch]
+  meaning: ReLU returns torch's relu result.
+  lowering: VPU relu, which equals torch's relu on every code except -0 and NaN.
+  domain: every BF16 code except -0 (0x8000) and NaN.
+  status: planned
+  note: >-
+    The relu table maps -0 and a negative NaN to +0, where torch keeps -0 and NaN.
+    atlas-mlir refuses ReLU for that reason; triton-atlas admits it on the domain
+    above instead. The table matches torch on all other codes (checked exhaustively
+    against the table at the npu_model pin).
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/graph_precision.py, lines: "473-475", claim: "ReLU refused; sign clamp differs at -0 and NaN"}
     - {repo: npu_model, path: npu_model/configs/data/relu.bin.gz, claim: "RTL relu table maps 0x8000 (-0) and 0xFFC0 (negative NaN) to 0x0000 (+0)"}
 
 - id: gelu.tanh_form
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     GELU in its tanh form is eight BF16 VPU steps in a fixed order: cube(x); times the
     cubic coefficient; plus x (rounded add); times the root coefficient; tanh; plus 1
@@ -402,12 +462,11 @@ entries:
     0x3F00 (0.5), 0x3F80 (1), 0x3D37 (about 0.0447) and 0x3F4C (about 0.797). This is a
     declared approximation of torch's GELU, not an equality rewrite. Any other
     coefficient or GELU expression is refused.
-  candidate_lowering: the eight VPU steps above; the two sums use the rounded add of add.bf16.
+  lowering: the eight VPU steps above; the two sums use the rounded add of add.bf16.
   domain: >-
     signed zero and |x| in [2^-32, 2^32] (codes 0x2F80..0x4F80 and 0xAF80..0xCF80).
     Other inputs are refused, not clamped.
-  status: open
-  question: adopt this sequence and domain, or refuse GELU. atlas-mlir labels it a diagnostic precision change whose model quality is unmeasured.
+  status: planned
   see: [add.bf16, mul.bf16, tanh.bf16]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/gelu.py, lines: "114-122", claim: "the eight steps in order"}
@@ -417,18 +476,18 @@ entries:
 
 - id: sigmoid.bf16
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     sigmoid(x) is 0 - x (truncating subtract), exp, 1 plus that (truncating add), then
     the reciprocal table: a declared approximation of torch's sigmoid. SiLU is x times
     that sigmoid, one BF16 product with no reassociation, fused only when nothing else
     uses the sigmoid.
-  candidate_lowering: VPU sub, exp, add, rcp; SiLU adds one VPU mul.
+  lowering: VPU sub, exp, add, rcp; SiLU adds one VPU mul.
   domain: >-
     signed zero and |x| in [2^-63, 32] (codes 0x2000..0x4200 and 0xA000..0xC200), so
     1 + exp(-x) lies in [1, 2^47]. Other inputs are refused.
-  status: open
-  question: adopt or refuse. atlas-mlir labels it a diagnostic precision change whose model quality is unmeasured.
+  status: planned
   see: [add.bf16, exp.domain, div.bf16, mul.bf16]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/sigmoid.py, lines: "204-228", claim: "subtract, exp, add, reciprocal in order"}
@@ -438,15 +497,15 @@ entries:
 
 - id: tanh.bf16
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     tanh is the hardware tanh table (Q16 truncation, 32-entry interpolation, exactly 1
     at |x| >= 4, BF16 rounding to nearest even), not torch's tanh rounded once. Only a
     BF16 tanh is admitted; a source f32 tanh is not admitted automatically.
-  candidate_lowering: VPU tanh.
+  lowering: VPU tanh.
   domain: every finite BF16 code; infinities and NaN are refused.
-  status: open
-  question: adopt or refuse.
+  status: planned
   see: [vpu.unary_tables]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/tanh_lane.py, lines: "5-7", claim: "port of the RTL tanh, not tanh rounded once"}
@@ -457,7 +516,8 @@ entries:
 
 - id: rmsnorm.sequence
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     RMSNorm keeps torch's meaning in the export; the export may fold a power of two
     into gamma exactly. atlas-mlir computes it as: BF16 squares (rounded); a row sum
@@ -465,13 +525,12 @@ entries:
     over the groups; times 1/width (a power of two); plus epsilon 0x3728 (truncating
     add); sqrt; reciprocal; times x; times gamma. The fused form then scales and packs
     FP8 for the next linear. This is a declared approximation of torch's f32 RMSNorm.
-  candidate_lowering: the sequence above, with the reduction order fixed as stated.
+  lowering: the sequence above, with the reduction order fixed as stated.
   domain: >-
     row widths 1024 to 32768 (powers of two); |x| at most 2 (code 0x4000); inputs
     signed zero or with magnitude in [2^-24, 2^8]. Checked before any result is
     written; other inputs are refused.
-  status: open
-  question: adopt or refuse. atlas-mlir's own record marks it a diagnostic precision change with qualification pending.
+  status: planned
   see: [vpu.row_sum, add.bf16, vpu.unary_tables, fp8.pack]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/hierarchical_rmsnorm.py, lines: "86-103", claim: "the four stages and their steps"}
@@ -492,16 +551,17 @@ entries:
 
 - id: layernorm.bf16
   source: torch
+  profiles: [torch]
   meaning: >-
     LayerNorm computes as torch eager does on BF16, including torch's row-moment order
     (chunked Welford, cascade, lane combine). The export may fold a power of two into
     weight and bias exactly.
-  candidate_lowering: >-
-    none on the device. atlas-mlir runs BF16 layer_norm on the host CPU and matches
-    torch's reduction order there.
-  domain: none until decided.
-  status: open
-  question: run it on the host as atlas-mlir does, design a device lowering, or refuse.
+  domain: none; refused with a named error.
+  status: refused
+  note: >-
+    atlas-mlir runs BF16 layer_norm on the host CPU, and triton-atlas has no host
+    fallback. Under isa a kernel's own LayerNorm sequence is its meaning, so no entry
+    is needed there.
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/application.py, lines: "1584-1586", claim: "bf16_layer_norm runs as a host pointwise step"}
     - {repo: atlas-mlir, path: python/atlas_mlir_native/reference_eval/host.py, lines: "1028-1029", claim: "torch row moments, chunked Welford, cascade, lane combine"}
@@ -511,35 +571,45 @@ entries:
 
 - id: neg.bf16
   source: torch
-  meaning: -x flips the sign bit only, as torch does, for every code including signed zero, infinities and NaN.
-  lowering: a sign-bit flip (XOR 0x8000 per BF16 lane); never 0 - x, which gives +0 for x = +0.
-  domain: every BF16 code.
+  profiles: [torch]
+  meaning: -x flips the sign bit only, as torch does, including signed zero and infinities.
+  lowering: one VPU mul by -1 (0xBF80). The product is exact, so rounding changes nothing.
+  domain: every BF16 code except NaN; NaN is refused per nan_inf.policy.
   status: planned
+  note: >-
+    The VPU has no bitwise instruction, so the sign-bit flip atlas-mlir uses is not
+    available. A NaN input would come back as the canonical 0x7FC0, not with its sign
+    flipped. Never 0 - x, which gives +0 for x = +0.
+  see: [mul.bf16, nan_inf.policy]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/exact_float_device.py, lines: "18-21", claim: "bf16_neg is bf16-sign-bit-flip-v1"}
-    - {repo: atlas-mlir, path: python/atlas_mlir_native/float_virtual.py, lines: "80-86", claim: "the flip is an XOR with 0x80008000 on a lane pair"}
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector instructions; none is bitwise"}
+    - {repo: npu_model, path: npu_model/configs/numerics.py, lines: "30-32", claim: "RTL mul is the BF16 product (nearest even) with the canonical NaN"}
 
 - id: abs.bf16
   source: torch
+  profiles: [isa, torch]
   meaning: abs(x) clears the sign bit, as torch does, for every code.
-  candidate_lowering: a sign-bit clear (AND 0x7FFF per BF16 lane).
-  domain: every BF16 code.
-  status: open
-  question: atlas-mlir compiles no abs; adopt the sign-bit clear or refuse.
+  domain: none; refused with a named error.
+  status: refused
+  note: >-
+    Clearing the sign bit needs a bitwise AND, which the VPU lacks. A max(x, -x) form
+    would differ at signed zero and NaN. atlas-mlir compiles no abs.
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector instructions; none is bitwise"}
 
 - id: maxmin.elementwise
   source: torch
+  profiles: [torch]
   meaning: >-
     torch.maximum and torch.minimum compare numerically and return NaN when either
-    input is NaN. The VPU max instead uses a total order on raw bits, so it differs
-    at signed zero and NaN.
-  candidate_lowering: VPU max or min on inputs proven free of NaN and of mixed-sign zeros; refuse otherwise.
-  domain: none until decided.
-  status: open
-  question: >-
-    atlas-mlir uses the device max only inside its own sequences (softmax, the
-    qualified add) and admits no source maximum or minimum. Adopt a restricted
-    domain, or refuse.
+    input is NaN.
+  lowering: one VPU max or min.
+  domain: >-
+    every BF16 code except -0 (0x8000) and NaN. There the raw-bit total order of
+    vpu.minmax_order agrees with the numeric order.
+  status: planned
+  note: atlas-mlir uses the device max only inside its own sequences and admits no source maximum or minimum.
   see: [vpu.minmax_order]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/binding.py, lines: "170-172", claim: "device max admits all codes with the raw-bit total order"}
@@ -547,74 +617,90 @@ entries:
 
 - id: sqrt.bf16
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
-    sqrt is the hardware table, not a correctly rounded square root. atlas-mlir uses it
-    only inside rsqrt and RMSNorm and admits no standalone sqrt.
-  candidate_lowering: VPU sqrt on positive normal inputs; refuse otherwise.
+    sqrt is the hardware table, a declared approximation of torch's correctly rounded
+    square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also
+    admits a standalone sqrt on the same domain.
+  lowering: VPU sqrt.
   domain: positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00).
-  status: open
-  question: adopt a standalone sqrt on this domain, or refuse it as atlas-mlir does.
+  status: planned
   see: [vpu.unary_tables, rsqrt.bf16]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/sqrt_lane.py, lines: "17-25", claim: "admitted codes 0x2000..0x5F00"}
     - {repo: atlas-mlir, path: python/atlas_mlir_native/pointwise_math.py, lines: "155-158", claim: "sqrt used inside rsqrt"}
 
-- id: square_cube.bf16
+- id: square.bf16
   source: torch
-  meaning: x**2 and x**3 are BF16 products rounded as torch's BF16 multiply rounds them.
-  candidate_lowering: >-
-    x**2 as one VPU mul (x * x). The VPU square and cube tables are checked only on
-    powers of two and special values, and atlas-mlir's cube (inside GELU) truncates.
+  profiles: [torch]
+  meaning: x**2 is the BF16 product x * x, rounded as torch's BF16 multiply rounds it.
+  lowering: one VPU mul (x * x), never the VPU square table.
   domain: as mul.bf16.
-  status: open
-  question: lower powers through mul.bf16, or qualify the square and cube tables first.
-  see: [mul.bf16, gelu.tanh_form]
+  status: planned
+  note: The VPU square and cube tables are checked only on powers of two and special values.
+  see: [mul.bf16]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/reference_eval/placed_device.py, lines: "412-414", claim: "pow is admitted only for exponent 2, as square"}
     - {repo: atlas-mlir, path: docs/hardware-status.md, lines: "76-77", claim: "VSQUARE and VCUBE checked only on powers of two and specials"}
 
+- id: cube.bf16
+  source: torch
+  profiles: [torch]
+  meaning: x**3 computes as torch's BF16 pow does.
+  domain: none; refused with a named error.
+  status: refused
+  note: >-
+    Two BF16 products round twice, and the VPU cube table is unqualified; atlas-mlir's
+    cube (inside GELU) truncates. Neither gives torch's result.
+  see: [gelu.tanh_form]
+  refs:
+    - {repo: atlas-mlir, path: docs/hardware-status.md, lines: "76-77", claim: "VSQUARE and VCUBE checked only on powers of two and specials"}
+
 - id: unary.exp2_log_sin_cos
   source: torch
+  profiles: [isa, torch]
   meaning: exp2, log, log2, sin and cos compute as torch does.
-  candidate_lowering: refuse.
-  domain: none.
-  status: open
-  question: >-
+  domain: none; each is refused with a named error.
+  status: refused
+  note: >-
     atlas-mlir compiles none of these on the device. VEXP2 is checked only on integer
-    inputs, and VLOG2, VSIN and VCOS are untested. Refuse, or run on the host.
+    inputs, and VLOG2, VSIN and VCOS are untested. Under isa, exp2 on integer inputs
+    has its own stated rule.
   see: [vpu.unary_tables]
   refs:
     - {repo: atlas-mlir, path: docs/hardware-status.md, lines: "75", claim: "VEXP2 checked on integer inputs only"}
     - {repo: atlas-mlir, path: docs/hardware-status.md, lines: "78", claim: "VSIN, VCOS, VLOG2 untested"}
-    - {repo: atlas-mlir, path: docs/native-merlin-binding.md, lines: "496-509", claim: "host sin and cos for f32/f64 only; framework equivalence not established"}
 
 - id: select.compare_clamp
   source: torch
-  meaning: where/select, comparisons and clamp compute as torch does.
-  candidate_lowering: none on the device; atlas-mlir runs select and mask predicates on the host.
-  domain: none until decided.
-  status: open
-  question: run them on the host as atlas-mlir does, design a device lowering, or refuse.
+  profiles: [isa, torch]
+  meaning: data-dependent where/select, comparisons and clamp compute as torch does.
+  domain: none; each is refused with a named error.
+  status: refused
+  note: >-
+    The VPU has no compare or select instruction, and atlas-mlir runs select and mask
+    predicates on the host. Under isa, clamp as max then min and where with a
+    compile-time mask have their own stated rules.
   see: [maxmin.elementwise, relu.signed_zero]
   refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector instructions; no compare or select"}
     - {repo: atlas-mlir, path: python/atlas_mlir_native/graph_precision.py, lines: "473-475", claim: "the BF16 sign clamp is refused at -0 and NaN"}
 
 # ============================ Reductions and softmax ============================
 
 - id: reduce_sum.order
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     A row sum over several tiles takes one per-tile row_sum at a time, left to right,
     and combines them with the truncating VPU add, not add.bf16. A standalone
     reduction starts from a +0 seed. A softmax denominator starts from the first
     tile's sum.
-  candidate_lowering: per-tile row_sum, then truncating VPU add, left to right; +0 seed when standalone.
+  lowering: per-tile row_sum, then truncating VPU add, left to right; +0 seed when standalone.
   domain: finite inputs.
-  status: open
-  question: >-
-    adopt this order and the truncating combine. Note that it differs from torch's sum.
+  status: planned
   see: [vpu.row_sum, vpu.add]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/reduction.py, lines: "43", claim: "seeded tile sum, left to right, chop"}
@@ -623,18 +709,15 @@ entries:
 
 - id: reduce_max.placement
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     A row maximum runs on the device with the hardware's total bit ordering, from a
     -inf initializer. Inside softmax, per-tile maxima combine with the element-wise
     device max.
-  candidate_lowering: VPU row max; element-wise VPU max for combining tiles.
+  lowering: VPU row max; element-wise VPU max for combining tiles.
   domain: all BF16 values, ordered per vpu.minmax_order.
-  status: open
-  question: >-
-    whether a standalone element-wise maximum or minimum from the source has a device
-    route. No atlas-mlir source lowering for it was found, and its reference
-    evaluates it on the host only.
+  status: planned
   see: [vpu.minmax_order]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/graph_precision.py, lines: "391-411", claim: "source row max becomes row_max_bf16 from a -inf initializer"}
@@ -644,16 +727,16 @@ entries:
 
 - id: softmax.sequence
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     The export only says "softmax in BF16". atlas-mlir computes it per tile: row max
     (combined across tiles), x - max with the truncating VPU subtract, exp table,
     mask multiply, row_sum, sum across tiles per reduce_sum.order, reciprocal table,
     then multiply.
-  candidate_lowering: as stated.
+  lowering: as stated.
   domain: finite normal scores or signed zero, within the exp domain after subtraction.
-  status: open
-  question: adopt this sequence and domain, or refuse softmax inputs outside it.
+  status: planned
   see: [reduce_max.placement, exp.domain, reduce_sum.order, div.bf16, vpu.add]
   refs:
     - {repo: atlas-torchao, path: src/exporter/quant_export.py, lines: "616", claim: "softmax in BF16 / VPU"}
@@ -661,17 +744,16 @@ entries:
 
 - id: softmax.masks
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
     Lanes outside the row are padded with 0xC200 (-32) and zeroed by the mask multiply
     after exp. Source masks are 0 or -inf (f32), or a guarded 0/1 keep mask. On the
     export route, additive masks must be 0 or the minimum finite BF16 0xFF7F
     (-3.39e38), and a -inf mask is refused.
-  candidate_lowering: as stated.
+  lowering: as stated.
   domain: as stated.
-  status: open
-  question: >-
-    adopt these pad and mask values, including the -inf refusal on the export route.
+  status: planned
   see: [softmax.sequence]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/row_softmax.py, lines: "89", claim: "pad element 0xC200"}
@@ -681,27 +763,426 @@ entries:
 
 - id: reduce_min.placement
   source: torch
+  profiles: [torch]
   meaning: a row min returns torch's amin, which propagates NaN and treats -0 and +0 as equal.
-  candidate_lowering: VPU row min with the raw-bit total order on a restricted domain, or refuse.
-  domain: none until decided.
-  status: open
-  question: atlas-mlir compiles no row min. Adopt a domain free of NaN and mixed-sign zeros, or refuse.
+  lowering: VPU row min.
+  domain: >-
+    rows free of NaN and of mixed-sign zeros. There the raw-bit total order agrees with
+    torch's amin.
+  status: planned
+  note: atlas-mlir compiles no row min; this domain is triton-atlas's own.
   see: [vpu.minmax_order, reduce_max.placement]
   refs:
     - {repo: atlas-mlir, path: docs/hardware-status.md, lines: "88", claim: "VREDMIN.ROW works; checked on finite values"}
 
 - id: mean.row
   source: torch
-  meaning: a row mean is torch's mean in the layer dtype.
-  candidate_lowering: the row sum of reduce_sum.order, times 1/width when the width is a power of two.
-  domain: none until decided.
-  status: open
-  question: >-
-    atlas-mlir has no standalone device mean; it uses sum times a power of two only
-    inside RMSNorm. Adopt that for power-of-two widths, or refuse.
+  profiles: [torch]
+  meaning: >-
+    a row mean is the row sum of reduce_sum.order times 1/width, a declared
+    approximation of torch's mean, listed in the kernel's metadata.
+  lowering: the row sum of reduce_sum.order, then one VPU mul by 1/width.
+  domain: power-of-two row widths and the inputs reduce_sum.order admits; other widths are refused.
+  status: planned
+  note: atlas-mlir uses sum times a power of two only inside RMSNorm and has no standalone device mean.
   see: [reduce_sum.order, rmsnorm.sequence]
   refs:
     - {repo: atlas-mlir, path: python/atlas_mlir_native/hierarchical_rmsnorm.py, lines: "91-93", claim: "mean as sum times a power-of-two scale"}
+
+# ============================ isa profile ============================
+# Under isa an op means what its Atlas instruction sequence computes. Each entry
+# states the sequence and where its result differs from torch.
+
+- id: add.isa
+  source: hardware
+  profiles: [isa]
+  meaning: a + b and a - b are one VPU add or subtract.
+  lowering: one VPU add or sub.
+  domain: every BF16 code.
+  differs_from_torch: >-
+    the FP32 result is truncated to BF16 (upper 16 bits kept), where torch rounds to
+    nearest even. NaN results are the canonical 0x7FC0.
+  status: planned
+  see: [vpu.add]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/numerics.py, lines: "22-28", claim: "RTL add and sub use the truncation"}
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "55-60", claim: "upper 16 bits of the FP32 result; NaN becomes 0x7FC0"}
+
+- id: mul.isa
+  source: hardware
+  profiles: [isa]
+  meaning: a * b is one VPU mul, rounded to the nearest BF16, ties to even.
+  lowering: one VPU mul.
+  domain: every BF16 code.
+  differs_from_torch: NaN results are the canonical 0x7FC0; torch's NaN bits depend on its CPU kernel.
+  status: planned
+  see: [vpu.mul]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/numerics.py, lines: "30-32", claim: "RTL mul is the BF16 product (nearest even) with the canonical NaN"}
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "46-53", claim: "canonical NaN 0x7FC0; torch's NaN bits depend on the CPU kernel"}
+
+- id: neg.isa
+  source: hardware
+  profiles: [isa]
+  meaning: -x is x * -1, one VPU mul by 0xBF80.
+  lowering: one VPU mul by -1.
+  domain: every BF16 code.
+  differs_from_torch: a NaN input gives the canonical 0x7FC0 instead of the NaN with its sign bit flipped.
+  status: planned
+  note: The VPU has no bitwise instruction, so a sign-bit flip is not available.
+  see: [mul.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector instructions; none is bitwise"}
+
+- id: dot.unit
+  source: hardware
+  profiles: [isa]
+  option: matmul_unit=mxu1
+  meaning: >-
+    each `tl.dot` K chain runs on MXU1: per K32 instruction, the products and the
+    incoming BF16 partial are summed with 32-bit integer anchor arithmetic and rounded
+    to BF16 once.
+  lowering: every K chain on MXU1.
+  domain: FP8 operand codes the encoder can emit.
+  differs_from_torch: >-
+    torch accumulates in f32 and rounds once at the end; MXU1 rounds to BF16 after
+    every K32 instruction, aligns by truncation and wraps outside kchain.readout_domain.
+  status: planned
+  see: [mxu1.accumulate, kchain.readout_domain]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "170-214", claim: "MXU1 inner-product tree"}
+
+- id: dot.mxu0
+  source: hardware
+  profiles: [isa]
+  option: matmul_unit=mxu0
+  meaning: each `tl.dot` K chain runs on MXU0, which rounds to BF16 after every multiply-add.
+  lowering: every K chain on MXU0.
+  domain: FP8 operand codes the encoder can emit.
+  differs_from_torch: one BF16 rounding per multiply-add instead of f32 accumulation; also differs from MXU1 and the export's chain.
+  status: planned
+  see: [mxu1.accumulate]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "124-167", claim: "MXU0 per-MAC rounding"}
+
+- id: dot.seed
+  source: hardware
+  profiles: [isa]
+  meaning: >-
+    a `tl.dot` accumulator chain over ascending K32 tiles starts from +0, or from the
+    author's accumulator rounded to BF16, and each instruction continues from the
+    previous BF16 partial.
+  lowering: reset or BF16 accumulator push, then one MXU instruction per K32 tile.
+  domain: as dot.unit.
+  differs_from_torch: a nonzero accumulator joins the chain before its roundings, where torch adds it after an f32 matmul.
+  status: planned
+  see: [dot.unit, qlinear.k_order]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "879-900", claim: "BF16 accumulator push to MXU0 and MXU1"}
+
+- id: dot.fold_bias
+  source: hardware
+  profiles: [isa]
+  option: fold_bias_into_dot=true
+  meaning: the bias of a dot followed by a bias add is pushed as the chain's initial BF16 accumulator.
+  lowering: BF16 accumulator push of the bias, then the K chain.
+  domain: as dot.unit.
+  differs_from_torch: the bias is added inside the chain, before the per-instruction roundings, instead of once after the matmul.
+  status: planned
+  see: [dot.seed, qlinear.bias_add]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "879-900", claim: "BF16 accumulator push to MXU0 and MXU1"}
+
+- id: dot.fusion
+  source: hardware
+  profiles: [isa]
+  meaning: >-
+    a sum of two dots that Triton's frontend already merged into one accumulator runs
+    as that one K chain.
+  lowering: one K chain over both contractions, in the order Triton emits them.
+  domain: as dot.unit.
+  differs_from_torch: one chain rounded per K32 instruction, instead of two rounded results joined by an add (matmul_sum.separate).
+  status: planned
+  see: [dot.seed, matmul_sum.separate]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "170-214", claim: "MXU1 inner-product tree"}
+
+- id: dot.bf16_quantize_fp8
+  source: choice
+  profiles: [isa, torch]
+  option: dot_bf16_operands=quantize_fp8
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: >-
+    each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent
+    the author declares for that dot (the `dot_fp8_scales` option), then contracted as
+    a quantized matmul. The kernel's metadata lists each dot's exponent pair.
+  lowering: fp8.pack with the declared exponent per operand, then the active profile's dot entries, then the output rescale.
+  domain: as fp8.pack and the dot entries; a dot without a declared exponent pair is refused.
+  differs_from_torch: a precision change the author asked for; torch would multiply the BF16 operands.
+  status: planned
+  see: [fp8.pack, matmul.unquantized, qlinear.output_rescale]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "577-596", claim: "VPACK_BF16_FP8 and VUNPACK_FP8_BF16"}
+
+- id: f32.bf16
+  source: choice
+  profiles: [isa]
+  option: f32_arithmetic=bf16
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: >-
+    f32 element-wise arithmetic runs as the BF16 isa entry for the same op. The
+    kernel's metadata lists every retyped op.
+  lowering: retype each f32 element-wise op to BF16, then lower it per its isa entry.
+  domain: as each op's isa entry.
+  differs_from_torch: BF16 rounding (truncation for adds) instead of f32 arithmetic.
+  status: planned
+  note: >-
+    A `tl.dot` result and its zero-started K32 accumulator chain are always legal in
+    f32, in both profiles: Triton refuses `out_dtype=bfloat16` for a dot.
+  see: [add.isa, mul.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector arithmetic is BF16 only"}
+    - {repo: triton, path: python/triton/language/semantic.py, lines: "1606-1608", claim: "dot out_dtype=bfloat16 is unsupported; use float32 and cast"}
+
+- id: f32.refuse
+  source: choice
+  profiles: [isa, torch]
+  option: f32_arithmetic=refuse
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: >-
+    f32 element-wise arithmetic is refused with a named error, except casts at load and
+    store and a `tl.dot` result with its zero-started K32 accumulator chain. Under
+    torch this rule always applies.
+  domain: none for the refused ops.
+  status: refused
+  see: [f32.bf16]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector arithmetic is BF16 only"}
+
+- id: row_sum.isa
+  source: hardware
+  profiles: [isa]
+  meaning: >-
+    a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to
+    right with the VPU add, starting from the first tile's sum.
+  lowering: VREDSUM_ROW per tile, then VPU add left to right.
+  domain: every BF16 code.
+  differs_from_torch: >-
+    a pairwise FP32 tree rounded to BF16 per tile and a truncating add across tiles,
+    instead of torch's f32 reduction order rounded once.
+  status: planned
+  see: [vpu.row_sum, add.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/numerics.py, lines: "47-53", claim: "balanced FP32 tree, one rounding to BF16"}
+
+- id: row_maxmin.isa
+  source: hardware
+  profiles: [isa]
+  meaning: a row max or min is one VPU row max or min per tile, then the tile results combined left to right with the element-wise VPU max or min.
+  lowering: VREDMAX_ROW or VREDMIN_ROW per tile, then VPU max or min.
+  domain: every BF16 code.
+  differs_from_torch: >-
+    raw-bit total order: -0 is below +0, and NaN is ordered by its bits (a positive NaN
+    is the largest value, a negative NaN the smallest) instead of propagating.
+  status: planned
+  see: [vpu.minmax_order, maxmin.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "27-44", claim: "ordered-bit comparison and reduction"}
+
+- id: maxmin.isa
+  source: hardware
+  profiles: [isa]
+  meaning: maximum(a, b) and minimum(a, b) are one VPU max or min on the raw-bit total order; on a tie the right operand is kept.
+  lowering: one VPU max or min.
+  domain: every BF16 code.
+  differs_from_torch: as row_maxmin.isa, at signed zero and NaN.
+  status: planned
+  see: [vpu.minmax_order]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "27-35", claim: "ordered-bit comparison; ties take the second operand"}
+
+- id: clamp.isa
+  source: hardware
+  profiles: [isa]
+  meaning: clamp(x, lo, hi) is min(max(x, lo), hi), each per maxmin.isa.
+  lowering: one VPU max, then one VPU min.
+  domain: every BF16 code.
+  differs_from_torch: as maxmin.isa at signed zero and NaN; when lo > hi the result is hi.
+  status: planned
+  see: [maxmin.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "27-35", claim: "ordered-bit comparison"}
+
+- id: relu.isa
+  source: hardware
+  profiles: [isa]
+  meaning: relu(x) is one VPU relu table lookup.
+  lowering: one VPU relu.
+  domain: every BF16 code.
+  differs_from_torch: -0 and a negative NaN give +0; every other code matches torch.
+  status: planned
+  see: [relu.signed_zero]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/relu.bin.gz, claim: "RTL relu table maps 0x8000 (-0) and 0xFFC0 (negative NaN) to 0x0000 (+0)"}
+
+- id: where.isa
+  source: hardware
+  profiles: [isa]
+  meaning: >-
+    `tl.where` with a mask known at compile time (from index ranges and shapes) selects
+    lanes during lowering; no arithmetic is added.
+  lowering: lane selection fixed at compile time.
+  domain: compile-time masks only; a data-dependent mask is refused per select.compare_clamp.
+  status: planned
+  see: [select.compare_clamp]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "451-660", claim: "vector instructions; no compare or select"}
+
+- id: exp.isa
+  source: hardware
+  profiles: [isa]
+  meaning: exp(x) is one VPU exp table lookup over the full input range.
+  lowering: one VPU exp; no clamp is inserted.
+  domain: every BF16 code.
+  differs_from_torch: >-
+    a table approximation of exp. For finite x <= -336 the result is not exp(x): +inf
+    at -336 and 2.6e10 at -1000 (read from the RTL table at the npu_model pin); -inf
+    gives +0.
+  status: planned
+  see: [vpu.unary_tables, exp.clamp]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/exp.bin.gz, claim: "RTL exp table: 0xC3A8 (-336) maps to 0x7F80 (+inf), 0xC47A (-1000) to 0x50C5, 0xFF80 (-inf) to 0x0000"}
+
+- id: exp.clamp
+  source: choice
+  profiles: [isa]
+  option: exp_clamp=true
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: exp(x) is computed as exp(max(x, -200)), avoiding the table's defect below -336.
+  lowering: one VPU max with -200 (0xC348), then one VPU exp.
+  domain: every BF16 code.
+  differs_from_torch: as exp.isa on [-200, +inf); below -200 the result is the table's value at -200, which is +0.
+  status: planned
+  see: [exp.isa, maxmin.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/exp.bin.gz, claim: "RTL exp table maps 0xC348 (-200) to 0x0000 (+0)"}
+
+- id: exp2.isa
+  source: hardware
+  profiles: [isa]
+  meaning: exp2(x) is one VPU exp2 table lookup.
+  lowering: one VPU exp2.
+  domain: integer-valued inputs in [-133, 88], where the table gives exactly 2^x.
+  differs_from_torch: >-
+    integer inputs from 89 to 127 give +inf, although 2^x is finite in BF16
+    (read from the RTL table at the npu_model pin). Non-integer inputs are outside the
+    domain.
+  status: planned
+  see: [vpu.unary_tables, unary.exp2_log_sin_cos]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/exp2.bin.gz, claim: "RTL exp2 table: exact 2^n for integers n in [-133, 88]; +inf for 89"}
+    - {repo: atlas-mlir, path: docs/hardware-status.md, lines: "75", claim: "VEXP2 checked on integer inputs only"}
+
+- id: div.isa
+  source: hardware
+  profiles: [isa]
+  meaning: a / b is a * rcp(b), the VPU reciprocal table followed by one VPU mul.
+  lowering: one VPU rcp, then one VPU mul.
+  domain: every BF16 code.
+  differs_from_torch: two roundings and the table's error, where torch rounds the quotient once.
+  status: planned
+  see: [vpu.unary_tables, mul.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/rcp.bin.gz, claim: "exhaustive RTL reciprocal table"}
+
+- id: sqrt.isa
+  source: hardware
+  profiles: [isa]
+  meaning: sqrt(x) is one VPU sqrt table lookup over the full input range.
+  lowering: one VPU sqrt.
+  domain: every BF16 code.
+  differs_from_torch: a table approximation; the sign is ignored, so sqrt(-4) = 2 where torch gives NaN.
+  status: planned
+  see: [vpu.unary_tables]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/sqrt.bin.gz, claim: "RTL sqrt table maps 0xC080 (-4) to 0x4000 (2)"}
+
+- id: rsqrt.isa
+  source: hardware
+  profiles: [isa]
+  meaning: rsqrt(x) is rcp(sqrt(x)), the VPU sqrt table followed by the reciprocal table.
+  lowering: one VPU sqrt, then one VPU rcp.
+  domain: every BF16 code.
+  differs_from_torch: two table approximations compound; negative inputs give rcp(sqrt(|x|)) where torch gives NaN.
+  status: planned
+  note: The VPU has no reciprocal square root instruction.
+  see: [sqrt.isa, div.isa]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/isa_definition.py, lines: "553-660", claim: "unary instructions: no reciprocal square root"}
+
+- id: tanh.isa
+  source: hardware
+  profiles: [isa]
+  meaning: tanh(x) is one VPU tanh table lookup.
+  lowering: one VPU tanh.
+  domain: every BF16 code.
+  differs_from_torch: Q16 truncation, 32-entry interpolation and exactly 1 at |x| >= 4, not torch's tanh rounded once.
+  status: planned
+  see: [tanh.bf16]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/data/tanh.bin.gz, claim: "exhaustive RTL tanh table"}
+    - {repo: atlas-mlir, path: python/atlas_mlir_native/tanh_lane.py, lines: "5-7", claim: "port of the RTL tanh, not tanh rounded once"}
+
+- id: nan_inf.isa
+  source: hardware
+  profiles: [isa]
+  meaning: >-
+    NaN and infinity follow each instruction's hardware behaviour, as its isa entry
+    states: arithmetic NaN results are the canonical 0x7FC0, the unary tables return
+    their stored outputs, and PACK flushes NaN to +0 and saturates infinities to +-448.
+  lowering: none of its own; each op's entry applies.
+  domain: every BF16 code.
+  differs_from_torch: NaN payloads and signs are not kept; PACK never produces NaN or infinity.
+  status: planned
+  see: [add.isa, mul.isa, fp8.pack]
+  refs:
+    - {repo: npu_model, path: npu_model/configs/rtl_math.py, lines: "46-53", claim: "canonical NaN 0x7FC0"}
+
+# ============================ Triton extern calls ============================
+
+- id: extern.__nv_expf
+  source: choice
+  profiles: [isa, torch]
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: Triton's `libdevice.exp` (the extern symbol `__nv_expf`) means the active profile's exp entry.
+  lowering: exp.isa under isa, exp.domain under torch.
+  domain: as that entry.
+  status: planned
+  see: [exp.isa, exp.domain]
+  refs:
+    - {repo: triton, path: third_party/nvidia/language/cuda/libdevice.py, lines: "1156-1159", claim: "libdevice.exp on fp32 is the extern __nv_expf"}
+
+- id: extern.__nv_rsqrtf
+  source: choice
+  profiles: [isa]
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`) means rsqrt.isa.
+  lowering: rsqrt.isa.
+  domain: as rsqrt.isa.
+  status: planned
+  see: [rsqrt.isa]
+  refs:
+    - {repo: triton, path: third_party/nvidia/language/cuda/libdevice.py, lines: "95-98", claim: "libdevice.rsqrt on fp32 is the extern __nv_rsqrtf"}
+
+- id: extern.other
+  source: choice
+  profiles: [isa, torch]
+  chosen_by: {project: triton-atlas, branch: main}
+  meaning: every other extern call is refused with an error naming its symbol.
+  domain: none.
+  status: refused
+  refs:
+    - {repo: triton, path: third_party/nvidia/language/cuda/libdevice.py, lines: "95-98", claim: "libdevice functions lower to named __nv_* externs"}
 
 # ============================ Domains ============================
 
@@ -718,14 +1199,14 @@ entries:
 
 - id: nan_inf.policy
   source: choice
-  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration}
+  profiles: [torch]
+  chosen_by: {project: atlas-mlir, branch: refactor/incremental-migration, route: device-code}
   meaning: >-
-    NaN and infinity follow the source op, never the quantizer's behaviour. Hardware
-    NaN results are the canonical +qNaN 0x7FC0.
-  candidate_lowering: refuse NaN/inf inputs except where an entry admits them.
-  domain: none until decided.
-  status: open
-  question: state a NaN/inf rule for add, mul, matmul and reductions.
+    NaN and infinity follow the source op, never the quantizer's behaviour. A NaN or
+    infinite input outside an entry's stated domain is refused.
+  lowering: each entry's domain states which special values it admits.
+  domain: as each entry states.
+  status: planned
   see: [vpu.add]
   refs:
     - {repo: atlas-mlir, path: docs/fp8-numerical-contract.md, lines: "131-133", claim: "NaN and infinity keep source-specific handling"}
