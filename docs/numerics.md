@@ -124,7 +124,8 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Profiles | torch |
 | Meaning | a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide. |
 | Lowering | VPU rcp, then VPU mul. |
-| Domain | a numerator that is a signed zero or a normal magnitude in [2^-63, 2^63], and a positive normal denominator in one of the declared reciprocal ranges: [1, 32], [1, 65536] or [2^-63, 2^63]. The compiler checks constants against the widest range only, not the narrower two. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Domain | a numerator and a positive normal denominator in the ranges listed under Inputs. The denominator's declared reciprocal ranges [1, 32] and [1, 65536] lie inside the widest, so the compiler checks constants against the widest only. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Inputs | operand 0 (numerator): a signed zero, or a normal value with magnitude in [2^-63, 2^63]; operand 1 (denominator): a positive normal value in [2^-63, 2^63] |
 | Differs from torch | two roundings (the reciprocal table, then the multiply) and the table's error, where torch rounds the quotient once (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:139-154). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 
@@ -531,7 +532,8 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Profiles | isa |
 | Meaning | exp2(x) is one VPU exp2 table lookup. |
 | Lowering | one VPU exp2. |
-| Domain | integer-valued inputs in [-133, 88], where the table gives exactly 2^x. |
+| Domain | integer-valued inputs in the range listed under Inputs, where the table gives exactly 2^x. A constant outside it is refused at compile time; a value that arrives as data is not checked. |
+| Inputs | operand 0: an integer in [-133, 88] |
 | Differs from torch | integer inputs from 89 to 127 give +inf, although 2^x is finite in BF16 (read from the RTL table at the penguin-perfmodel pin). Non-integer inputs are outside the domain. |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 
@@ -565,7 +567,8 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Profiles | torch |
 | Meaning | exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped. |
 | Lowering | one VPU exp; a constant outside the domain is refused at compile time. |
-| Domain | normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Domain | atlas-mlir's general exp lane, the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Inputs | operand 0: a signed zero, or a normal value with magnitude at most 80 |
 | Differs from torch | on the domain, 274 of the 33,860 codes differ from torch's BF16 exp by 1 ulp, none by more (derived/math.exp:bf16.result#torch). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 | Note | atlas-mlir also declares two narrower variants, which triton-atlas does not use: a standalone source exp on \|x\| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200), and a non-positive lane on [-128, 0] or -inf. |
@@ -650,7 +653,8 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Profiles | torch |
 | Meaning | rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt. |
 | Lowering | VPU sqrt, then VPU rcp. |
-| Domain | positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of atlas-mlir/math.sqrt:bf16.result. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Domain | the domain of atlas-mlir/math.sqrt:bf16.result, listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Inputs | operand 0: a positive normal value in [2^-63, 2^63] |
 | Differs from torch | two table approximations compound (sqrt, then reciprocal), where torch rounds rsqrt once (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:155-170). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 
@@ -704,7 +708,8 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Profiles | torch |
 | Meaning | sqrt is the hardware table, a declared approximation of torch's correctly rounded square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also admits a standalone sqrt on the same domain. |
 | Lowering | VPU sqrt. |
-| Domain | positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Domain | positive normal BF16 in the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel. |
+| Inputs | operand 0: a positive normal value in [2^-63, 2^63] |
 | Differs from torch | a table approximation of sqrt, where torch's square root is correctly rounded (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 

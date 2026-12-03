@@ -186,7 +186,7 @@ module attributes {ttatlas.numerics_profile = "torch"} {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @exp_too_large() {
     %big = arith.constant dense<1.000000e+02> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported math.exp: numerics rule atlas-mlir/math.exp:bf16.result: a constant outside [-80, 80] (or a subnormal)}}
+    // expected-error @below {{atlas: unsupported math.exp: numerics rule atlas-mlir/math.exp:bf16.result: a constant that is not a signed zero, or a normal value with magnitude at most 80}}
     %r = math.exp %big : tensor<32x32xbf16>
     tt.return
   }
@@ -210,7 +210,7 @@ module {
 module attributes {ttatlas.numerics_profile = "torch"} {
   tt.func @divide_big_numerator(%b: tensor<32x32xbf16>) {
     %big = arith.constant dense<1.267650e+30> : tensor<32x32xbf16>
-    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a numerator constant that is not a zero or a normal value with magnitude in [2^-63, 2^63]}}
+    // expected-error @below {{atlas: unsupported arith.divf: numerics rule atlas-mlir/arith.divf:bf16.result: a numerator constant that is not a signed zero, or a normal value with magnitude in [2^-63, 2^63]}}
     %r = arith.divf %big, %b : tensor<32x32xbf16>
     tt.return
   }

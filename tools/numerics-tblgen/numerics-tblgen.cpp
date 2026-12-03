@@ -148,6 +148,22 @@ struct Spec {
 std::string subjectKey(const Record *rule) {
   return rule->getValueAsDef("Subject")->getValueAsString("Key").str();
 }
+// An Input's range as prose, for the generated rules page and pass 1's message.
+std::string inputText(const Record *in) {
+  StringRef kind = in->getValueAsString("Kind");
+  int64_t lo = in->getValueAsInt("Lo"), hi = in->getValueAsInt("Hi");
+  if (kind == "pos_pow2")
+    return formatv("a positive normal value in [2^{0}, 2^{1}]", lo, hi);
+  if (kind == "mag_pow2")
+    return formatv("a signed zero, or a normal value with magnitude in "
+                   "[2^{0}, 2^{1}]",
+                   lo, hi);
+  if (kind == "max_abs")
+    return formatv(
+        "a signed zero, or a normal value with magnitude at most {0}", hi);
+  return formatv("an integer in [{0}, {1}]", lo, hi);
+}
+
 std::string slotOf(const Record *rule) {
   return rule->getValueAsString("Role") == "defines"
              ? "value"
@@ -508,7 +524,28 @@ void emitCpp(raw_ostream &os, const Spec &spec,
         quoted(r->getValueAsString("DiffersFromAtlasMlir")),
         quoted(r->getValueAsString("Retype")),
         r->getValueAsBit("AssumesDomain") ? "true" : "false");
-  os << "};\ninline const RuleInfo &ruleInfo(Rule r) { return "
+  os << "};\n";
+
+  // The numeric bounds of the rules' domains, which pass 1 checks constants
+  // against (Input in Numerics.td).
+  os << "enum class InputKind : uint8_t { pos_pow2, mag_pow2, max_abs, "
+        "integer };\n"
+        "struct InputRange { Rule rule; unsigned operand; InputKind kind; int "
+        "lo, hi; llvm::StringRef message; };\n"
+        "inline constexpr InputRange kInputRanges[] = {\n";
+  for (const Record *r : spec.rules)
+    for (const Record *in : r->getValueAsListOfDefs("Inputs"))
+      os << formatv("    {{Rule::{0}, {1}, InputKind::{2}, {3}, {4}, "
+                    "\"a {5}constant that is not {6}\"},\n",
+                    r->getName(), in->getValueAsInt("Operand"),
+                    in->getValueAsString("Kind"), in->getValueAsInt("Lo"),
+                    in->getValueAsInt("Hi"),
+                    in->getValueAsString("Name").empty()
+                        ? ""
+                        : in->getValueAsString("Name").str() + " ",
+                    inputText(in));
+  os << "};\n";
+  os << "inline const RuleInfo &ruleInfo(Rule r) { return "
         "kRules[static_cast<size_t>(r)]; }\n"
         "// The rule with this id (a module records ids only), as findSite "
         "does "
@@ -953,6 +990,16 @@ std::string rulesTable(const Spec &spec) {
       row("Meaning", r->getValueAsString("Meaning"));
       row("Lowering", r->getValueAsString("Lowering"));
       row("Domain", r->getValueAsString("Domain"));
+      std::string inputs;
+      for (const Record *in : r->getValueAsListOfDefs("Inputs"))
+        inputs += (inputs.empty() ? "" : "; ") +
+                  formatv("operand {0}{1}: {2}", in->getValueAsInt("Operand"),
+                          in->getValueAsString("Name").empty()
+                              ? ""
+                              : " (" + in->getValueAsString("Name").str() + ")",
+                          inputText(in))
+                      .str();
+      row("Inputs", inputs);
       row("Replaces", join(r->getValueAsListOfStrings("Replaces"), ", "));
       row("Differs from torch", r->getValueAsString("DiffersFromTorch"));
       row("Differs from atlas-mlir",

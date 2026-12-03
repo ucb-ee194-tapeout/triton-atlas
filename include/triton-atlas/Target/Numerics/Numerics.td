@@ -164,6 +164,20 @@ include "triton-atlas/Target/Numerics/NumericsSources.td"
 
 // ---- The Rule class ----
 
+// A bound a rule's Domain puts on one operand. Pass 1 refuses a constant outside it (data is not checked), and the
+// generated rules page states it, so the Domain prose does not repeat the numbers. Kind:
+//   pos_pow2  a positive normal value in [2^Lo, 2^Hi];
+//   mag_pow2  a signed zero, or a normal value with magnitude in [2^Lo, 2^Hi];
+//   max_abs   a signed zero, or a normal value with magnitude at most Hi (Lo unused);
+//   integer   an integer in [Lo, Hi].
+class Input<int op, string kind, int lo, int hi, string name = ""> {
+  int Operand = op;
+  string Kind = kind;              // an unknown kind fails to build: the generated InputKind has no such value
+  int Lo = lo;
+  int Hi = hi;
+  string Name = name;              // what the operand is called in messages ("numerator")
+}
+
 class Rule {
   Subject Subject;
   string Role = "defines";         // defines, refines or modifies
@@ -178,6 +192,7 @@ class Rule {
   string Meaning;
   string Lowering = "";
   string Domain = "";
+  list<Input> Inputs = [];         // the numeric bounds of the Domain, per operand
   // What the compiler reports about the rule (the manifest's numerics.rules entry, one per rule and site):
   //   DiffersFromTorch      how the result differs from torch's, with the bound on the difference when there is one;
   //                         the manifest's differs_torch flag is "this is non-empty" and its bound is this text.
@@ -481,7 +496,8 @@ def R_atlas_mlir_arith_divf_bf16_result : Rule {  // atlas-mlir/arith.divf:bf16.
   let Status = "implemented";
   let Meaning = [{a / b is computed as a * rcp(b) with the hardware reciprocal table. This is a declared approximation of torch's single-rounding divide.}];
   let Lowering = [{VPU rcp, then VPU mul.}];
-  let Domain = [{a numerator that is a signed zero or a normal magnitude in [2^-63, 2^63], and a positive normal denominator in one of the declared reciprocal ranges: [1, 32], [1, 65536] or [2^-63, 2^63]. The compiler checks constants against the widest range only, not the narrower two. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Domain = [{a numerator and a positive normal denominator in the ranges listed under Inputs. The denominator's declared reciprocal ranges [1, 32] and [1, 65536] lie inside the widest, so the compiler checks constants against the widest only. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Inputs = [Input<0, "mag_pow2", -63, 63, "numerator">, Input<1, "pos_pow2", -63, 63, "denominator">];
   let DiffersFromTorch = [{two roundings (the reciprocal table, then the multiply) and the table's error, where torch rounds the quotient once (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:139-154).}];
   let AssumesDomain = 1;
   let See = ["torch/arith.mulf:bf16.result"];
@@ -495,7 +511,8 @@ def R_atlas_mlir_math_rsqrt_bf16_result : Rule {  // atlas-mlir/math.rsqrt:bf16.
   let Status = "implemented";
   let Meaning = [{rsqrt(x) is computed as rcp(sqrt(x)) with the hardware tables, a declared approximation of torch's rsqrt.}];
   let Lowering = [{VPU sqrt, then VPU rcp.}];
-  let Domain = [{positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00), the domain of atlas-mlir/math.sqrt:bf16.result. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Domain = [{the domain of atlas-mlir/math.sqrt:bf16.result, listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Inputs = [Input<0, "pos_pow2", -63, 63>];
   let DiffersFromTorch = [{two table approximations compound (sqrt, then reciprocal), where torch rounds rsqrt once (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:155-170).}];
   let AssumesDomain = 1;
   let See = ["atlas-mlir/math.sqrt:bf16.result", "atlas-mlir/arith.divf:bf16.result"];
@@ -509,7 +526,8 @@ def R_atlas_mlir_math_exp_bf16_result : Rule {  // atlas-mlir/math.exp:bf16.resu
   let Status = "implemented";
   let Meaning = [{exp uses the hardware table, a declared approximation of torch's exp, only on a declared input range. An input outside it is never clamped.}];
   let Lowering = [{one VPU exp; a constant outside the domain is refused at compile time.}];
-  let Domain = [{normal inputs in [-80, 80] and signed zero (atlas-mlir's general exp lane). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Domain = [{atlas-mlir's general exp lane, the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Inputs = [Input<0, "max_abs", 0, 80>];
   let DiffersFromTorch = [{on the domain, 274 of the 33,860 codes differ from torch's BF16 exp by 1 ulp, none by more (derived/math.exp:bf16.result#torch).}];
   let AssumesDomain = 1;
   let Note = [{atlas-mlir also declares two narrower variants, which triton-atlas does not use: a standalone source exp on |x| <= 32 (codes 0x0080..0x4200 and 0x8080..0xC200), and a non-positive lane on [-128, 0] or -inf.}];
@@ -616,7 +634,8 @@ def R_atlas_mlir_math_sqrt_bf16_result : Rule {  // atlas-mlir/math.sqrt:bf16.re
   let Status = "implemented";
   let Meaning = [{sqrt is the hardware table, a declared approximation of torch's correctly rounded square root. atlas-mlir uses it only inside rsqrt and RMSNorm; triton-atlas also admits a standalone sqrt on the same domain.}];
   let Lowering = [{VPU sqrt.}];
-  let Domain = [{positive normal BF16 in [2^-63, 2^63] (codes 0x2000..0x5F00). A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Domain = [{positive normal BF16 in the range listed under Inputs. A constant outside it is refused at compile time; a value that arrives as data is not checked, and the domain is a promise by the kernel.}];
+  let Inputs = [Input<0, "pos_pow2", -63, 63>];
   let DiffersFromTorch = [{a table approximation of sqrt, where torch's square root is correctly rounded (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py).}];
   let AssumesDomain = 1;
   let See = ["atlas-mlir/math.rsqrt:bf16.result"];
@@ -1194,7 +1213,8 @@ def R_hw_math_exp2_bf16_result : Rule {  // hw/math.exp2:bf16.result
   let Status = "implemented";
   let Meaning = [{exp2(x) is one VPU exp2 table lookup.}];
   let Lowering = [{one VPU exp2.}];
-  let Domain = [{integer-valued inputs in [-133, 88], where the table gives exactly 2^x.}];
+  let Domain = [{integer-valued inputs in the range listed under Inputs, where the table gives exactly 2^x. A constant outside it is refused at compile time; a value that arrives as data is not checked.}];
+  let Inputs = [Input<0, "integer", -133, 88>];
   let DiffersFromTorch = [{integer inputs from 89 to 127 give +inf, although 2^x is finite in BF16 (read from the RTL table at the penguin-perfmodel pin). Non-integer inputs are outside the domain.}];
   let AssumesDomain = 1;
   let See = ["triton-atlas/math.exp2:bf16.support", "triton-atlas/math.log:bf16.support", "triton-atlas/math.log2:bf16.support", "triton-atlas/math.sin:bf16.support", "triton-atlas/math.cos:bf16.support"];
