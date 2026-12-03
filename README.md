@@ -62,12 +62,12 @@ Each kernel compiles under one numerics profile (`numerics_profile`), which fixe
 
 Neither profile falls back to the host: an op the chip cannot run is a compile error that names it.
 
-The numerics spec, `include/TTAtlas/TTAtlasNumerics.td`, states each op's meaning per profile as TableGen rule
-records. A rule id names who decides it, the op site and what it fixes: `hw/math.exp:bf16.result@exp_clamp=false` is
-the hardware's result for a BF16 `math.exp` when `exp_clamp` is off. Each rule names its sources, which are records in
-`include/TTAtlas/TTAtlasNumericsSources.td`: code or docs pinned to a commit (the taped-out RTL or penguin-perfmodel
-built with `rtl-numerics` for hardware facts, PyTorch for `torch` rules), or the decision behind one of our own
-choices.
+The numerics spec, `include/triton-atlas/Target/Numerics/Numerics.td`, states each op's meaning per profile as TableGen
+rule records. A rule id names who decides it, the op site and what it fixes: `hw/math.exp:bf16.result@exp_clamp=false`
+is the hardware's result for a BF16 `math.exp` when `exp_clamp` is off. Each rule names its sources, which are records
+in `include/triton-atlas/Target/Numerics/NumericsSources.td`: code or docs pinned to a commit (the taped-out RTL or
+penguin-perfmodel built with `rtl-numerics` for hardware facts, PyTorch for `torch` rules), or the decision behind one
+of our own choices.
 
 The build runs our TableGen backend (`tools/numerics-tblgen`), which generates the rule selector the passes use and
 the option tables, and fails when the spec is incomplete or unbacked: an op site without exactly one rule per profile
@@ -144,14 +144,25 @@ triton-atlas/
 │   ├── compiler.py                stages, passes, options
 │   └── driver.py                  device hooks and the launcher (a stub)
 ├── plugin.cpp                     what the plugin registers
-├── include/TritonToAtlasVirtual/  pass declarations (Passes.td)
-├── lib/TritonToAtlasVirtual/      pass code; Pipeline.cpp sets the order
-├── test/                          lit tests, one folder per pass
-├── tools/                         triton-atlas-opt, language servers, numerics-tblgen (the spec backend)
+├── include/triton-atlas/          headers and TableGen; includes read "triton-atlas/..."
+│   ├── Target/                    AtlasTarget.h, Numerics/ (the numerics spec)
+│   ├── Dialect/TTAtlas/IR/        the ttatlas dialect (Dialect.h, TTAtlas*.td)
+│   └── Conversion/TritonToAtlasVirtual/  pass declarations (Passes.td, Passes/)
+├── lib/                           the same folders as include/triton-atlas
+│   ├── Dialect/TTAtlas/           IR/ (dialect, numerics tags), Transforms/
+│   └── Conversion/TritonToAtlasVirtual/  pass code; Pipeline.cpp sets the order
+├── test/                          lit tests, in the same folders as the code they check
+│   ├── Target/Numerics/  Dialect/TTAtlas/  Conversion/TritonToAtlasVirtual/<pass>/
+│   └── plugin/ from-jit/ compiler/ numerical/ inputs/
+├── tools/                         triton-atlas-opt/, triton-atlas-lsp/, numerics-tblgen/ (the spec backend)
 ├── third_party/                   atlas-mlir, triton, llvm-project (pinned)
 ├── scripts/                       what make runs
 └── Makefile                       make help lists every command
 ```
+
+`Target/`: what the Atlas chip does (hardware constants in `AtlasTarget.h` and the numerics spec in `Numerics/`), in
+LLVM's sense of a target, not an MLIR translation. Dependencies run one way: Conversion uses Dialect and Target, Dialect
+uses Target, and Target uses neither.
 
 | Task | Command |
 |---|---|
@@ -174,13 +185,13 @@ triton-atlas/
 | List every command | `make help` |
 | Check the setup | `make doctor` |
 
-To add a pass: declare it in its own file under `include/TritonToAtlasVirtual/Passes/` (included from `Passes.td`),
-write it in its own folder under `lib/TritonToAtlasVirtual/`, add it to `Pipeline.cpp`, and add a test folder
-`test/<pass>/` (see `test/plugin/verify-atlas-virtual.mlir`).
+To add a pass: declare it in its own file under `include/triton-atlas/Conversion/TritonToAtlasVirtual/Passes/` (included
+from `Passes.td`), write it in its own folder under `lib/Conversion/TritonToAtlasVirtual/`, add it to `Pipeline.cpp`,
+and add a test folder `test/Conversion/TritonToAtlasVirtual/<pass>/` (see `test/plugin/verify-atlas-virtual.mlir`).
 
 Atlas hardware facts (tile size, slot size, MXU limits, scale codes, DRAM window) live in
-`include/TTAtlas/AtlasTarget.h`, each with its source; passes use those constants instead of spelling numbers. Logic
-that depends on the hardware in a way a constant can't hold gets an `atlas-hw:` comment with its source.
+`include/triton-atlas/Target/AtlasTarget.h`, each with its source; passes use those constants instead of spelling
+numbers. Logic that depends on the hardware in a way a constant can't hold gets an `atlas-hw:` comment with its source.
 `git grep -n "atlas-hw:\|target::"` lists every place the hardware reaches into the passes.
 
 Pass 4 (`ttatlas-legalize-shapes`) is data tiling: it makes every linalg value one Atlas tile (32x32, or a 32-long
@@ -198,11 +209,11 @@ vector). It works on static rank-1 and rank-2 tensors, in steps with cleanup bet
 
 Pass 6 (`ttatlas-assign-slots`) puts a `#ttatlas.slot` on every tile of every pack and unpack (one slot per tile, as an
 array), on a compute-free kernel's `tt.load` / `tt.store`, and on each clamp constant; pass 7 and the host packer read
-only slots. The weight role names the host layout of the tile (see `TTAtlasEnums.td`).
+only slots. The weight role names the host layout of the tile (see `Dialect/TTAtlas/IR/TTAtlasEnums.td`).
 
-Focused Pass 4 lit coverage is in `test/legalize-shapes/`. Run it with
-`make test T=test/legalize-shapes`; run the stage-contract fixtures separately with
-`make test T=test/verify-contract`.
+Focused Pass 4 lit coverage is in `test/Conversion/TritonToAtlasVirtual/legalize-shapes/`. Run it with
+`make test T=test/Conversion/TritonToAtlasVirtual/legalize-shapes`; run the stage-contract fixtures separately with
+`make test T=test/Conversion/TritonToAtlasVirtual/verify-contract`.
 
 Versions: Triton exactly 3.9.0 and its LLVM commit (both checked at build time); atlas-mlir pinned on its default
 branch.
