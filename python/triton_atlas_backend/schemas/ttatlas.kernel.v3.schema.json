@@ -94,7 +94,7 @@
       ]
     },
     "numerics": {
-      "description": "How the kernel's numbers were computed (the numerics spec, TTAtlasNumerics.td): each option's value and whether the user set it, and the rules the lowering applied.",
+      "description": "How the kernel's numbers were computed (the numerics spec, Numerics.td): each option's value and whether the user set it, and the rules the lowering applied.",
       "type": "object",
       "additionalProperties": false,
       "required": [

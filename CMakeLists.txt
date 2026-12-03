@@ -193,9 +193,10 @@ file(
 )
 
 install(TARGETS TritonAtlasBackend LIBRARY DESTINATION triton_atlas_backend COMPONENT plugin)
-# The numerics spec as JSON (include/TTAtlas/CMakeLists.txt), next to the plugin; the Python package reads it.
+# The numerics spec as JSON (include/triton-atlas/Target/Numerics/CMakeLists.txt), next to the plugin; the Python
+# package reads it.
 install(
-    FILES "${CMAKE_CURRENT_BINARY_DIR}/include/TTAtlas/numerics.json"
+    FILES "${CMAKE_CURRENT_BINARY_DIR}/include/triton-atlas/Target/Numerics/numerics.json"
     DESTINATION triton_atlas_backend
     COMPONENT plugin
 )
