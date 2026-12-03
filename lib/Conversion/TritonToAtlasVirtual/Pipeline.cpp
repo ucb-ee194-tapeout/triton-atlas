@@ -34,6 +34,8 @@ struct FoldUnitExtentDimsCompat
     return "fold linalg unit dimensions without cross-image region cleanup";
   }
   void runOnOperation() override {
+    if (std::getenv("TTATLAS_PLUGIN_RUNTIME"))
+      return;
     SmallVector<Operation *> snapshots;
     getOperation()->walk([&](linalg::GenericOp op) {
       snapshots.push_back(op->clone());
