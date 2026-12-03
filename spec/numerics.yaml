@@ -331,7 +331,7 @@ entries:
     Triton 3.9.0 makes a dot's output f32, so kernels cast it. The VPU has no f32
     arithmetic, and the compiler rejects f32 input buffers, so a kernel's inputs arrive
     as BF16 that the caller rounded. Under isa, f32.bf16 covers f32 values instead.
-  see: [qlinear.k_order, f32.bf16]
+  see: [qlinear.k_order, mxu1.accumulate, f32.bf16]
   refs:
     - {repo: atlas-mlir, path: docs/fp8-numerical-contract.md, lines: "53", claim: "f32 activations first round to BF16 with RNE"}
 
@@ -937,10 +937,15 @@ entries:
   chosen_by: {project: triton-atlas, branch: main}
   meaning: >-
     each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent
-    the author declares for that dot (the `dot_fp8_scales` option), then contracted as
-    a quantized matmul. The kernel's metadata lists each dot's exponent pair.
+    the author declares for that dot, then contracted as a quantized matmul. The
+    exponents come from the `dot_fp8_scales` option: one (s_x, s_w) pair per `tt.dot`,
+    in the order of the `tt.dot` ops in the TTIR that pass 1 receives. The kernel's
+    manifest records each pair with its dot's source location, so a changed order shows
+    as a visible difference.
   lowering: fp8.pack with the declared exponent per operand, then the active profile's dot entries, then the output rescale.
-  domain: as fp8.pack and the dot entries; a dot without a declared exponent pair is refused.
+  domain: >-
+    as fp8.pack and the dot entries. A pair count that differs from the number of dots
+    is a compile error naming the dot.
   differs_from_torch: a precision change the author asked for; torch would multiply the BF16 operands.
   status: planned
   see: [fp8.pack, matmul.unquantized, qlinear.output_rescale]
