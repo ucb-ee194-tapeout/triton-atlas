@@ -1,0 +1,642 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://triton-atlas.org/schemas/ttatlas.kernel.v3.schema.json",
+  "title": "ttatlas.kernel v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "name",
+    "dram_base",
+    "inputs",
+    "outputs",
+    "grid",
+    "numerics"
+  ],
+  "properties": {
+    "version": {
+      "const": 3
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dram_base": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input",
+        "output"
+      ],
+      "properties": {
+        "input": {
+          "type": "integer",
+          "minimum": 2147483648,
+          "maximum": 4294967295,
+          "multipleOf": 1024
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 2147483648,
+          "maximum": 4294967295,
+          "multipleOf": 1024
+        }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/slot"
+          },
+          {
+            "properties": {
+              "role": {
+                "enum": [
+                  "activation_fp8",
+                  "weight_fp8_nk",
+                  "weight_fp8_kn",
+                  "bias_bf16",
+                  "mask_bf16",
+                  "constant_bf16"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/slot"
+          },
+          {
+            "properties": {
+              "role": {
+                "const": "output_bf16"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "grid": {
+      "const": [
+        1,
+        1,
+        1
+      ]
+    },
+    "numerics": {
+      "description": "How the kernel's numbers were computed (the numerics spec, Numerics.td): each option's value and whether the user set it, and the rules the lowering applied.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "options",
+        "rules"
+      ],
+      "properties": {
+        "options": {
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "numerics_profile": {
+                    "properties": {
+                      "value": {
+                        "const": "torch"
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "matmul_unit": {
+                    "properties": {
+                      "value": {
+                        "not": {
+                          "const": "mxu0"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "numerics_profile": {
+                    "properties": {
+                      "value": {
+                        "const": "torch"
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "exp_clamp": {
+                    "properties": {
+                      "value": {
+                        "not": {
+                          "const": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "numerics_profile": {
+                    "properties": {
+                      "value": {
+                        "const": "torch"
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "fold_bias_into_dot": {
+                    "properties": {
+                      "value": {
+                        "not": {
+                          "const": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "numerics_profile": {
+                    "properties": {
+                      "value": {
+                        "const": "torch"
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "f32_arithmetic": {
+                    "properties": {
+                      "value": {
+                        "not": {
+                          "const": "bf16"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "dot_bf16_operands": {
+                    "properties": {
+                      "value": {
+                        "const": "quantize_fp8"
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "dot_fp8_scales": {
+                    "properties": {
+                      "value": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "dot_fp8_scales": {
+                    "properties": {
+                      "value": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "dot_bf16_operands": {
+                    "properties": {
+                      "value": {
+                        "const": "quantize_fp8"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Each numerics option's value and whether the user set it. The values, forbids and requirements are written out here; a test checks them against the generated numerics.json.",
+          "properties": {
+            "dot_bf16_operands": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    "refuse",
+                    "quantize_fp8"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "dot_fp8_scales": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "loc": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "s_w": {
+                        "type": "integer"
+                      },
+                      "s_x": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "loc",
+                      "s_x",
+                      "s_w"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "exp_clamp": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    false,
+                    true
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "f32_arithmetic": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    "bf16",
+                    "refuse"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "fold_bias_into_dot": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    false,
+                    true
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "matmul_unit": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    "mxu1",
+                    "mxu0"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "numerics_profile": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    "isa",
+                    "torch"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "dot_bf16_operands",
+            "dot_fp8_scales",
+            "exp_clamp",
+            "f32_arithmetic",
+            "fold_bias_into_dot",
+            "matmul_unit",
+            "numerics_profile"
+          ],
+          "type": "object"
+        },
+        "rules": {
+          "description": "One record per spec rule id and TTIR op site in the module, sorted by id then site; count is how many ops follow the rule there.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "site",
+              "count"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "site": {
+                "type": "string",
+                "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+(:[A-Za-z0-9_]+(->[a-z0-9]+)?)*$"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "slot": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "index",
+            "kind",
+            "arg",
+            "role",
+            "offset",
+            "row_stride",
+            "col_stride",
+            "block",
+            "valid",
+            "other",
+            "vector_layout",
+            "transposed",
+            "host_dtype",
+            "tile_dtype"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "block": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "valid": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "vector_layout": {
+              "enum": [
+                "none",
+                "rows",
+                "cols"
+              ]
+            },
+            "transposed": {
+              "type": "boolean"
+            },
+            "host_dtype": {
+              "enum": [
+                "bf16",
+                "f32",
+                "f8E4M3FN"
+              ]
+            },
+            "tile_dtype": {
+              "enum": [
+                "bf16",
+                "f8E4M3FN"
+              ]
+            },
+            "kind": {
+              "const": "memory"
+            },
+            "arg": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "role": {
+              "type": "string"
+            },
+            "offset": {
+              "type": "integer"
+            },
+            "row_stride": {
+              "type": "integer"
+            },
+            "col_stride": {
+              "type": "integer"
+            },
+            "other": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 65535
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "index",
+            "kind",
+            "role",
+            "block",
+            "valid",
+            "pattern",
+            "vector_layout",
+            "transposed",
+            "host_dtype",
+            "tile_dtype"
+          ],
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "block": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "valid": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "vector_layout": {
+              "enum": [
+                "none",
+                "rows",
+                "cols"
+              ]
+            },
+            "transposed": {
+              "type": "boolean"
+            },
+            "host_dtype": {
+              "enum": [
+                "bf16",
+                "f32",
+                "f8E4M3FN"
+              ]
+            },
+            "tile_dtype": {
+              "enum": [
+                "bf16",
+                "f8E4M3FN"
+              ]
+            },
+            "kind": {
+              "const": "constant"
+            },
+            "role": {
+              "type": "string"
+            },
+            "pattern": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "minItems": 1024,
+              "maxItems": 1024
+            }
+          }
+        }
+      ]
+    }
+  }
+}

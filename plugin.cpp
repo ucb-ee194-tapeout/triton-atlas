@@ -5,8 +5,6 @@
 // (MIT).
 #include "Atlas/AtlasDialect.h"
 #include "Atlas/AtlasVirtualVerification.h"
-#include "TTAtlas/TTAtlas.h"
-#include "TritonToAtlasVirtual/Passes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/Extensions/InlinerExtension.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -16,6 +14,8 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
+#include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton/Dialect/Gluon/IR/Dialect.h"
 #include "triton/Dialect/TritonGPU/IR/Dialect.h"
 #include "triton/Tools/PluginUtils.h"
@@ -71,10 +71,14 @@ static void registerAtlasPasses() {
       [](mlir::OpPassManager &pm) { buildGluonToAtlasVirtualPipeline(pm); });
 }
 
-// Python sees this as passes.plugin.add_atlas_virtual_pipeline(pm). The
+// Python sees this as passes.plugin.add_atlas_virtual_pipeline(pm, args). The
 // callback gets the whole PassManager, so one call adds our full pipeline.
+// args[0], if given, names the compile whose rejections the backend takes
+// afterwards (ttatlas_take_refusals).
 static void addAtlasVirtualPipeline(mlir::PassManager *pm,
-                                    const std::vector<std::string> &) {
+                                    const std::vector<std::string> &args) {
+  if (!args.empty())
+    mlir::ttatlas::beginCompile(pm->getContext(), args[0]);
   buildTritonToAtlasVirtualPipeline(*pm);
 }
 
