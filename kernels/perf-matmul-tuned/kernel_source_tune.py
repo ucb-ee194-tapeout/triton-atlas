@@ -135,6 +135,10 @@ npu.launch, npu.run = keep_launch, keep_run
 bench = driver.active.get_benchmarker()
 configs = [dict(BM=bm, BN=bn, BK=bk, matmul_unit=u) for u in os.environ.get("UNITS", "mxu1,mxu0").split(",") for bm in case["blocks"]
            for bn in case["bn"] for bk in case["bk"]]  # powers of two (tl.arange); BN | N, BK | K
+# CONFIG=bm64-bn256-bk128-mxu1: build only that config (no sweep, no autotune), e.g. a winner already chosen.
+if os.environ.get("CONFIG"):
+    bm, bn, bk, unit = os.environ["CONFIG"].split("-")
+    configs = [dict(BM=int(bm[2:]), BN=int(bn[2:]), BK=int(bk[2:]), matmul_unit=unit)]
 results = []
 for cfg in configs:
     name = f"bm{cfg['BM']}-bn{cfg['BN']}-bk{cfg['BK']}-{cfg['matmul_unit']}"
@@ -172,7 +176,7 @@ keep[0] = None
 # Stock @triton.autotune over the exact, plain-model, errata-clean configs only (a refused or stopped config aborts a tune: REPORT §1). It wraps
 # the same jit function, so the dot's site key is unchanged.
 exact = [r for r in results if r["exact"] and not r.get("needs_interlocked") and r.get("errata_ok")]
-if exact:
+if exact and not os.environ.get("CONFIG"):
     tuned = triton.autotune(configs=[triton.Config({k: r[k] for k in ("BM", "BN", "BK", "matmul_unit")})
                                      for r in exact], key=["M", "N", "K"])(qlinear)
     y = torch.zeros(M, N, dtype=torch.bfloat16)

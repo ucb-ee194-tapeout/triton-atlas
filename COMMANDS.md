@@ -79,6 +79,26 @@ cp -r "$REPRO/platform/." "$WORKDIR/export-root/platform/"
 
 Skip this step to use the shipped region folder `kernels/perf-matmul-tuned/` (`program.bin` + `manifest.json`).
 
+**Build only the known winner (no sweep, no autotune; about 8 s).** `CONFIG` names one configuration; the script compiles it,
+runs it once on penguin-perfmodel, byte-checks its output against atlascc's expected output, and writes its folder:
+
+```bash
+# in the triton-atlas shell of section 1
+export FULL_FLOW PERF_MATMUL_EXPORT="$WORKDIR/export-root"
+cd "$REPRO/kernels/perf-matmul-tuned"
+CONFIG=bm64-bn256-bk128-mxu1 OPERANDS=fp8 INTERLOCKED="$WORKDIR/npu-il" \
+  python kernel_source_tune.py perf-matmul "$WORKDIR/kbuild-winner"
+md5sum "$WORKDIR/kbuild-winner/bm64-bn256-bk128-mxu1/program.bin"   # expect ba6e1a1d40ba9d527195230c47b874be
+cd "$REPRO"
+```
+
+The printed line must say `"exact": true, "mismatched": 0`. The default image is the same command with
+`CONFIG=bm32-bn32-bk32-mxu1` (md5 `91f35918bb0fc7bb58f2c0418d8b82ea`). `manifest.json` equals the shipped one except for the absolute
+path prefix in its source-location (`loc`) fields. Then deploy with
+`ATLAS_TRITON_REGION="$WORKDIR/kbuild-winner/bm64-bn256-bk128-mxu1"` (section 6).
+
+**Or rerun the whole sweep and autotune** (how the winner was chosen):
+
 ```bash
 # in the triton-atlas shell of section 1
 export FULL_FLOW PERF_MATMUL_EXPORT="$WORKDIR/export-root"
@@ -120,7 +140,7 @@ python -c "from atlas_mlir.deploy import deploy; from atlascc.runner import tool
 Triton-both (same, with the region folder):
 
 ```bash
-export ATLAS_TRITON_REGION="$REPRO/kernels/perf-matmul-tuned"      # or $WORKDIR/kbuild-out/bm64-bn256-bk128-mxu1
+export ATLAS_TRITON_REGION="$REPRO/kernels/perf-matmul-tuned"      # or $WORKDIR/kbuild-winner/bm64-bn256-bk128-mxu1 (section 4)
 python -c "from atlas_mlir.deploy import deploy; from atlascc.runner import tools; print(deploy('$WORKDIR/export-root/export', out='$WORKDIR/triton-both', f2_pmu=True, runner_tools=tools()))"
 ```
 
