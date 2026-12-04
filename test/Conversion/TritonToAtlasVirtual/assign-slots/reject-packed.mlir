@@ -69,3 +69,35 @@ tt.func public @x_times_x(%a: !tt.ptr<f8E4M3FN>, %c: !tt.ptr<f32>) {
   tt.store %pc, %m : tensor<32x32x!tt.ptr<f32>>
   tt.return
 }
+
+// -----
+
+// A loaded BF16 accumulator is accepted only as the plain tile the MXU pushes as its seed: a transposed one (here the
+// tile is turned before it seeds the matmul) has no role.
+tt.func public @transposed_seed(%a: !tt.ptr<f8E4M3FN>, %w: !tt.ptr<f8E4M3FN>, %s: !tt.ptr<bf16>, %c: !tt.ptr<bf16>) {
+  %c32 = arith.constant dense<32> : tensor<32x1xi32>
+  %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+  %rows = tt.expand_dims %r {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+  %rowoff = arith.muli %rows, %c32 : tensor<32x1xi32>
+  %cols = tt.expand_dims %r {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+  %rowb = tt.broadcast %rowoff : tensor<32x1xi32> -> tensor<32x32xi32>
+  %colb = tt.broadcast %cols : tensor<1x32xi32> -> tensor<32x32xi32>
+  %off = arith.addi %rowb, %colb : tensor<32x32xi32>
+  %sa = tt.splat %a : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+  %pa = tt.addptr %sa, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+  %x = tt.load %pa : tensor<32x32x!tt.ptr<f8E4M3FN>>
+  %sw = tt.splat %w : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+  %pw = tt.addptr %sw, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+  %y = tt.load %pw : tensor<32x32x!tt.ptr<f8E4M3FN>>
+  %ss = tt.splat %s : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+  %ps = tt.addptr %ss, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+  %seed = tt.load %ps : tensor<32x32x!tt.ptr<bf16>>
+  %e = tensor.empty() : tensor<32x32xbf16>
+  // expected-error @below {{cannot infer a unique activation or weight role}}
+  %seedt = linalg.transpose ins(%seed : tensor<32x32xbf16>) outs(%e : tensor<32x32xbf16>) permutation = [1, 0]
+  %m = linalg.matmul indexing_maps = [affine_map<(d0, d1, d2) -> (d0, d2)>, affine_map<(d0, d1, d2) -> (d1, d2)>, affine_map<(d0, d1, d2) -> (d0, d1)>] ins(%x, %y : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%seedt : tensor<32x32xbf16>) -> tensor<32x32xbf16>
+  %sc = tt.splat %c : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+  %pc = tt.addptr %sc, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+  tt.store %pc, %m : tensor<32x32x!tt.ptr<bf16>>
+  tt.return
+}

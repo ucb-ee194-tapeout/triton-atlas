@@ -17,6 +17,8 @@
 // RUN: FileCheck %s --input-file=%t.both --check-prefix=BOTH
 // RUN: triton-atlas-opt %S/../../../inputs/stage3/strided_cols.mlir --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots -o %t.strided
 // RUN: FileCheck %s --input-file=%t.strided --check-prefix=STRIDED
+// RUN: triton-atlas-opt %s --ttatlas-validate-ttir --ttatlas-normalize --canonicalize --cse --convert-triton-compute-to-linalg --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots | FileCheck %s --check-prefix=SEED
+// RUN: triton-atlas-opt %s --ttatlas-pipeline | FileCheck %s --check-prefix=SEEDED
 
 // Slots on the tiles of a 64x32 matmul + ReLU (2x1 grid): the pack carries one slot per tile in row-major grid order
 // (offsets 0 and 1024 = one tile down); the weight is a plain [k][n] host tile that the pack turns (transposed), so its
@@ -60,3 +62,43 @@
 
 // A tile read with row stride 64 and column stride 2 (every other element of every other row).
 // STRIDED: tt.load {{.*}}ttatlas.slot = #ttatlas.slot<index = 0, kind = memory, arg = 0, role = constant_bf16, offset = 0, row_stride = 64, col_stride = 2, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false
+
+// A BF16 tile loaded and used as a dot's accumulator (the seed of a K chain that continues an earlier one) is an
+// ordinary BF16 tile input, so it gets a constant_bf16 slot, numbered after the operands' slots; the dot's two operands keep
+// their activation and weight roles. The whole pipeline accepts it and pushes the seed before the weight's matmul.
+// SEED-DAG: arg = 0, role = activation_fp8
+// SEED-DAG: arg = 1, role = weight_fp8_kn
+// SEED-DAG: index = 2, kind = memory, arg = 2, role = constant_bf16, {{.*}}tile_dtype = bf16
+// SEEDED-LABEL: func.func @seeded
+// SEEDED: "atlas.virtual_input_bf16"
+// SEEDED: "atlas.virtual_mxu_load_weight"
+// SEEDED: "atlas.virtual_mxu_load_acc_bf16"
+// SEEDED: "atlas.virtual_mxu_accumulate"
+module {
+  tt.func public @seeded(%a: !tt.ptr<f8E4M3FN>, %w: !tt.ptr<f8E4M3FN>, %s: !tt.ptr<bf16>, %c: !tt.ptr<bf16>) {
+    %row = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %r = tt.expand_dims %row {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %c32 = arith.constant dense<32> : tensor<32x1xi32>
+    %rw = arith.muli %r, %c32 : tensor<32x1xi32>
+    %rb = tt.broadcast %rw : tensor<32x1xi32> -> tensor<32x32xi32>
+    %cc = tt.expand_dims %row {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %cb = tt.broadcast %cc : tensor<1x32xi32> -> tensor<32x32xi32>
+    %off = arith.addi %rb, %cb : tensor<32x32xi32>
+    %pas = tt.splat %a : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pa = tt.addptr %pas, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %la = tt.load %pa : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pws = tt.splat %w : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pw = tt.addptr %pws, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %lw = tt.load %pw : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pss = tt.splat %s : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+    %ps = tt.addptr %pss, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    %ls = tt.load %ps : tensor<32x32x!tt.ptr<bf16>>
+    %seed = arith.extf %ls : tensor<32x32xbf16> to tensor<32x32xf32>
+    %d = tt.dot %la, %lw, %seed : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %o = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %pcs = tt.splat %c : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+    %pc = tt.addptr %pcs, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    tt.store %pc, %o : tensor<32x32x!tt.ptr<bf16>>
+    tt.return
+  }
+}

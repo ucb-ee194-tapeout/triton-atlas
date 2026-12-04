@@ -278,9 +278,19 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
       }
       if (auto load = dyn_cast<LoadOp>(op);
           load && isa<RankedTensorType>(load.getType())) {
-        bool packed = llvm::all_of(load->getUsers(), [](Operation *user) {
+        // An unpack may name the load as its destination: packing a
+        // contraction writes its result back into the accumulator's tile, so
+        // a loaded accumulator is that destination. The unpack only takes its
+        // shape.
+        bool packed = llvm::all_of(load->getUsers(), [&](Operation *user) {
+          if (auto unpack = dyn_cast<linalg::UnPackOp>(user))
+            return unpack.getDest() == load.getResult();
           return isPack(user) || isFloatCast(user) || isa<StoreOp>(user);
         });
+        // A load that is an unpack's destination is also read by a pack: as
+        // the destination alone it would be no boundary read at all.
+        if (llvm::any_of(load->getUsers(), isUnpack))
+          packed = packed && llvm::any_of(load->getUsers(), isPack);
         if (!packed)
           broken(op, "tt.load read by something other than a linalg.pack");
       }
