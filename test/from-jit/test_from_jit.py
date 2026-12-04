@@ -96,6 +96,7 @@ ROWS = [
         passes_ok=0, first_error=r"unsupported tt\.trans: transposes bf16"),
     row("matmul_64", kernels.matmul_64, {"A": FP8, "Bm": FP8, "C": BF16}),
     row("matmul_relu_64x32", kernels.matmul_relu_64x32, {"A": FP8, "Bm": FP8, "C": BF16}),
+    row("fp8_cast_up_linear", kernels.fp8_cast_up_linear, {"X": FP8, "W": FP8, "Y": BF16}),
     row("row_sum_scaled_64x16", kernels.row_sum_scaled_64x16, {"X": BF16, "Y": BF16}),
     row("softmax_16", kernels.softmax_16, {"X": BF16, "Y": BF16}),
     row("softmax_masked_20", kernels.softmax_masked_20, {"X": BF16, "Y": BF16}),
@@ -177,6 +178,12 @@ LAUNCHES = [
            lambda torch: torch.zeros(64, 16, dtype=torch.bfloat16)),
     launch("matmul_grid 64x64 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 64)), _dot,
            lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, N=64, matmul_unit="mxu0"),
+    # FP8 operands cast up to BF16 (folded in pass 2): an FP8 dot, so no dot_bf16_operands option is needed.
+    launch("fp8_cast_up_linear", kernels.fp8_cast_up_linear, (1, ), lambda: (fp8(32, 32), fp8(32, 32)),
+           lambda x, w: _dot(x, w.T), lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03),
+    launch("fp8_cast_up_linear truncate", kernels.fp8_cast_up_linear, (1, ), lambda: (fp8(32, 32), fp8(32, 32)),
+           lambda x, w: _dot(x, w.T), lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03,
+           add_rounding="truncate"),
     launch("matmul_grid 64x48 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 48)), _dot,
            lambda torch: torch.zeros(64, 48, dtype=torch.bfloat16), tolerance=0.03, N=48, matmul_unit="mxu0"),
 ]

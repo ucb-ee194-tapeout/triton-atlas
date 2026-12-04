@@ -1,7 +1,8 @@
 // RUN: triton-atlas-opt %s --split-input-file --verify-diagnostics --ttatlas-verify-contract=stage=2
 
 // Pass 2's contract: a later step of a ttatlas.k_chain takes the previous step's result (a chain's first dot may
-// start from any accumulator, which pass 7 pushes); no scf.for with a constant trip count; no tt.reshape.
+// start from any accumulator, which pass 7 pushes); no scf.for with a constant trip count; no tt.reshape; no tt.fp_to_fp
+// from E4M3.
 
 tt.func @ok(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
   %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
@@ -76,5 +77,14 @@ tt.func @wrong_len(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
 tt.func @reshape_left(%x: tensor<1x32x32xf32>) {
   // expected-error @below {{contract of pass 2 broken: tt.reshape is left}}
   %y = tt.reshape %x : tensor<1x32x32xf32> -> tensor<32x32xf32>
+  tt.return
+}
+
+// -----
+
+// Pass 1 accepts an E4M3 -> f32 cast only on its way to tt.dot operands, and pass 2 removes it.
+tt.func @fp8_widen_left(%x: tensor<32x32xf8E4M3FN>) {
+  // expected-error @below {{contract of pass 2 broken: tt.fp_to_fp from f8E4M3FN is left}}
+  %y = tt.fp_to_fp %x : tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
   tt.return
 }
