@@ -329,8 +329,10 @@ std::optional<PointerLanes> pointerOf(Value value, Evaluator &ev,
     return PointerLanes{
         src->base, LaneValues{*shape, Lanes(lanes, src->offsets.values[0])}};
   }
-  if (auto expand = dyn_cast<ExpandDimsOp>(op)) {
-    auto src = pointerOf(expand.getSrc(), ev, depth + 1);
+  // A reshape keeps the lanes in order (pass 2 flattens a scale's [R, 1]
+  // pointers to [R]).
+  if (isa<ExpandDimsOp, ReshapeOp>(op)) {
+    auto src = pointerOf(op->getOperand(0), ev, depth + 1);
     if (!src)
       return std::nullopt;
     src->offsets.shape = *shape;

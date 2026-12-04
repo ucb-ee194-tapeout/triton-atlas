@@ -227,8 +227,8 @@ module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_s
 // after the last step. No multiply stands between the steps.
 // CHECK-LABEL: func.func @k64_chain
 // CHECK: "atlas.virtual_mxu_reset"
-// CHECK-NOT: "atlas.virtual_vpu_binary"
-// CHECK: "atlas.virtual_mxu_accumulate"
+// CHECK-NEXT: "atlas.virtual_mxu_load_weight"
+// CHECK-NEXT: "atlas.virtual_mxu_accumulate"
 // CHECK-NEXT: "atlas.virtual_mxu_readout_bf16"
 // CHECK-NEXT: "atlas.virtual_vpu_splat"() <{bits = 16128 : i32}>
 // CHECK-NEXT: "atlas.virtual_vpu_binary"({{.*}}) <{kind = "mul"}>

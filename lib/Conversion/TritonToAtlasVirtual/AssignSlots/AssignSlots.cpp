@@ -70,12 +70,27 @@ bool dependsOnProgramId(Value value) {
   });
 }
 
-// The tt.load behind a value, looking through float casts.
+// The tt.load behind a value, looking through float casts and the bitcast of a
+// uint8 tl.dot_scaled operand or scale.
 Operation *sourceBehindCasts(Value value) {
   Operation *op = value.getDefiningOp();
-  while (op && isa<arith::ExtFOp, arith::TruncFOp>(op))
+  while (op && isa<arith::ExtFOp, arith::TruncFOp, arith::BitcastOp>(op))
     op = op->getOperand(0).getDefiningOp();
   return op;
+}
+
+// The type the host buffer holds, as the packer reads it: the pointee of the
+// load's pointer, except behind an arith.bitcast, which gives the type the
+// uint8 codes are read as (E4M3 for a tl.dot_scaled operand, E8M0 for a scale;
+// both are one byte, so the offsets and strides need no change).
+Type hostTypeBehind(Value value, Type pointee) {
+  for (Operation *op = value.getDefiningOp(); op;
+       op = op->getOperand(0).getDefiningOp())
+    if (auto bitcast = dyn_cast<arith::BitcastOp>(op))
+      return getElementTypeOrSelf(bitcast.getType());
+    else if (!isa<arith::ExtFOp, arith::TruncFOp>(op))
+      break;
+  return pointee;
 }
 
 struct Assigner {
@@ -302,7 +317,8 @@ struct Assigner {
   // (operand 0 an activation, operand 1 a weight, host NK or KN from the maps
   // and the pack's transpose); any other FP8 reader is rejected.
   std::optional<SlotRole> inputRole(Operation *tileOp, bool vector,
-                                    bool transposed, Type tileDtype) {
+                                    bool transposed, Type tileDtype,
+                                    Type hostDtype) {
     std::optional<SlotRole> role;
     auto note = [&](SlotRole next) {
       if (role && *role != next)
@@ -338,6 +354,8 @@ struct Assigner {
       return role;
     if (isa<Float8E4M3FNType>(tileDtype))
       return std::nullopt;
+    if (isa<Float8E8M0FNUType>(hostDtype))
+      return SlotRole::scale_bf16;
     return vector ? SlotRole::bias_bf16 : SlotRole::constant_bf16;
   }
 
@@ -393,7 +411,8 @@ struct Assigner {
     auto load = dyn_cast_or_null<LoadOp>(sourceBehindCasts(pack.getSource()));
     if (!load)
       return reject(pack, "a pack of something other than a tt.load");
-    const Access &access = accesses.at(load);
+    Access access = accesses.at(load);
+    access.hostDtype = hostTypeBehind(pack.getSource(), access.hostDtype);
     Type tileDtype = pack.getDestType().getElementType();
     if (!tileDtype.isBF16() && !isa<Float8E4M3FNType>(tileDtype))
       return reject(load, "expected BF16 or FP8 E4M3FN tiles");
@@ -411,8 +430,8 @@ struct Assigner {
         access.vector() ? VectorLayout::rows : VectorLayout::none;
     bool layoutSet = false;
     for (PackTile tile : *tiles) {
-      std::optional<SlotRole> tileRole =
-          inputRole(tile.op, access.vector(), transposed, tileDtype);
+      std::optional<SlotRole> tileRole = inputRole(
+          tile.op, access.vector(), transposed, tileDtype, access.hostDtype);
       if (!tileRole || (role && *role != *tileRole))
         return reject(tile.op, "cannot infer a unique activation or weight "
                                "role from the contractions that read this "
@@ -426,7 +445,8 @@ struct Assigner {
         }
     }
     if (!role)
-      role = inputRole(pack, access.vector(), transposed, tileDtype);
+      role = inputRole(pack, access.vector(), transposed, tileDtype,
+                       access.hostDtype);
     if (!role)
       return reject(pack, "cannot infer a role for this load");
     ArrayRef<int64_t> grid = pack.getDestType().getShape();
@@ -630,10 +650,10 @@ struct Assigner {
         return false;
     for (Operation *op : memoryOps) {
       auto load = dyn_cast<LoadOp>(op);
-      bool packed =
-          load && llvm::any_of(load->getUsers(), [](Operation *user) {
-            return isa<linalg::PackOp, arith::ExtFOp, arith::TruncFOp>(user);
-          });
+      bool packed = load && llvm::any_of(load->getUsers(), [](Operation *user) {
+                      return isa<linalg::PackOp, arith::ExtFOp, arith::TruncFOp,
+                                 arith::BitcastOp>(user);
+                    });
       if (load && !packed && !load->use_empty() && !assignCopy(op, true))
         return false;
     }

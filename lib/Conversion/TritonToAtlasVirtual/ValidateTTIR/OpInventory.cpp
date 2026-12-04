@@ -70,7 +70,8 @@ void addConditionallyLegal(ConversionTarget &target) {
   target.addDynamicallyLegalOp<FuncOp, LoadOp, StoreOp, FpToFpOp, arith::ExtFOp,
                                arith::TruncFOp, ReduceOp, TransOp,
                                ExternElementwiseOp, ub::PoisonOp, scf::ForOp,
-                               DotOp, GetProgramIdOp>(holds);
+                               DotOp, DotScaledOp, BitcastOp, GetProgramIdOp>(
+      holds);
 }
 
 // Atlas has an equivalent, but no pass lowers it yet.
@@ -78,7 +79,7 @@ void addNoLoweringYet(Rejection r) {
   r.reject<MakeTensorDescOp, DescriptorLoadOp, DescriptorStoreOp>(
       "descriptor kernels; Triton's descriptor rewrite leaves masks, i64 "
       "offsets and reshapes, not plain pointers");
-  r.reject<DotScaledOp, ReshapeOp, CatOp, JoinOp, SplitOp, ScanOp, ScanReturnOp,
+  r.reject<ReshapeOp, CatOp, JoinOp, SplitOp, ScanOp, ScanReturnOp,
            MapElementwiseOp, MapElementwiseReturnOp>(
       "no Atlas pattern for this op");
   r.reject<UnsplatOp>("scalar data has no Atlas path in virtual IR");
@@ -141,9 +142,9 @@ void addNoDirectEquivalent(Rejection r) {
 // Nothing to lower to on Atlas.
 void addNoAtlasMeaning(Rejection r) {
   r.reject<ElementwiseInlineAsmOp, PrintOp, AssertOp, CallOp, IntToPtrOp,
-           PtrToIntOp, BitcastOp, GridDependencyLaunchDependentsOp,
-           GridDependencyWaitOp>("inline assembly, console, calls after "
-                                 "inlining, pointer casts, grid dependencies");
+           PtrToIntOp, GridDependencyLaunchDependentsOp, GridDependencyWaitOp>(
+      "inline assembly, console, calls after "
+      "inlining, pointer casts, grid dependencies");
   r.reject<scf::ForallOp, scf::InParallelOp, scf::ParallelOp, scf::ReduceOp,
            scf::ReduceReturnOp>(
       "parallel loop forms; Triton's front end doesn't emit them");

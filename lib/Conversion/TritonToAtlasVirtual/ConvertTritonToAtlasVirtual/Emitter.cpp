@@ -1219,7 +1219,8 @@ struct Emitter {
       return success();
     // Every compute tile is BF16 (or an FP8 matmul operand); only the host
     // boundary keeps other float types.
-    if (!isa<LoadOp, StoreOp, arith::ExtFOp, arith::TruncFOp, FpToFpOp>(op))
+    if (!isa<LoadOp, StoreOp, arith::ExtFOp, arith::TruncFOp, FpToFpOp,
+             arith::BitcastOp>(op))
       for (Type type : op->getResultTypes())
         if (auto tensor = dyn_cast<RankedTensorType>(type))
           if (isa<FloatType>(tensor.getElementType()) &&
@@ -1233,7 +1234,7 @@ struct Emitter {
       return load(loadOp);
     if (auto storeOp = dyn_cast<StoreOp>(op))
       return store(storeOp);
-    if (isa<arith::ExtFOp, arith::TruncFOp, FpToFpOp>(op))
+    if (isa<arith::ExtFOp, arith::TruncFOp, FpToFpOp, arith::BitcastOp>(op))
       return cast(op, op->getOperand(0), op->getResult(0));
     if (isAddressValue(op))
       return success();

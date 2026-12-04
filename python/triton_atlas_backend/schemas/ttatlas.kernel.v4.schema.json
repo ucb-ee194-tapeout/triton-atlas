@@ -60,7 +60,8 @@
                   "weight_fp8_kn",
                   "bias_bf16",
                   "mask_bf16",
-                  "constant_bf16"
+                  "constant_bf16",
+                  "scale_bf16"
                 ]
               }
             }
@@ -542,6 +543,7 @@
             "host_dtype": {
               "enum": [
                 "bf16",
+                "e8m0",
                 "f32",
                 "f8E4M3FN"
               ]
@@ -636,6 +638,7 @@
             "host_dtype": {
               "enum": [
                 "bf16",
+                "e8m0",
                 "f32",
                 "f8E4M3FN"
               ]

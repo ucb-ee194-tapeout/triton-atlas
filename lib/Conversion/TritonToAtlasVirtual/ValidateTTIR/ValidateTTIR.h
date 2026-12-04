@@ -65,6 +65,25 @@ bool startsFromZero(Value init, scf::ForOp inner);
 // Pass 2 rewrites the accepted extern to that op.
 StringRef externMathOp(ExternElementwiseOp ext);
 
+// How a tl.dot_scaled scale operand reaches the kernel, as pass 1 accepts it
+// and pass 2 lowers it (Conditions.cpp). A scale is one E8M0 code per row of
+// the lhs (or column of the rhs), constant along K:
+//   Constant  a splat of one code; a None scale is code 127 (scale 1);
+//   Loaded    a uint8 tt.load of an [R, 1] pointer tensor, or of [R, n] built
+//             by broadcasting one (K = 32 n), straight from a kernel argument;
+//             `pointers` is that [R, 1] tensor;
+//   Refused   anything else, with the reason (a code that varies along K, a
+//             scale computed in the kernel, a constant that is not a splat).
+// A null `scale` is a None scale.
+struct ScaleOperand {
+  enum Kind { Constant, Loaded, Refused } kind = Refused;
+  uint8_t code = 127;
+  LoadOp load;
+  Value pointers;
+  std::string why;
+};
+ScaleOperand classifyScale(Value scale);
+
 // Whether any element of a float constant (a number or a dense tensor of
 // them) satisfies `test`.
 bool anyFloat(Attribute constant, function_ref<bool(const APFloat &)> test);

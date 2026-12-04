@@ -13,6 +13,9 @@ namespace mlir::triton {
 namespace {
 
 std::string typeName(Type type) {
+  // The packer's name for a uint8 scale it converts to BF16 (boundary.py).
+  if (isa<Float8E8M0FNUType>(type))
+    return "e8m0";
   std::string text;
   llvm::raw_string_ostream(text) << type;
   return text;

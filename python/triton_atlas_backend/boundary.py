@@ -9,12 +9,17 @@ tile-local coordinates; a vector slot's lanes run from lo_row to hi_row of them 
 Bytes: FP8 tiles are row-major (1024 bytes); BF16 tiles use atlas-mlir's split-half order (2048 bytes): element
 (row, col) at byte (col // 16) * 1024 + (row * 16 + col % 16) * 2. Slot i sits at base + i * SLOT_BYTES.
 
-Host buffers hold encoded elements, little endian: bf16 and f8E4M3FN raw bits, or f32. Only the casts the compiler
-folds into a slot exist: the same dtype on input (f32 inputs are rejected by the compiler), BF16 to f32 on output.
+Host buffers hold encoded elements, little endian: bf16 and f8E4M3FN raw bits, f32, or e8m0 (one byte, the E8M0
+code of a tl.dot_scaled scale). Only the casts the compiler folds into a slot exist: the same dtype on input (f32
+inputs are rejected by the compiler), e8m0 to bf16 on input, BF16 to f32 on output.
+
+An e8m0 code c is the value 2^(c - 127), so its BF16 bits are c << 7 for c in 1..254, which is exact; c = 0 is 2^-127,
+a BF16 subnormal (0x0040), and c = 255 is the E8M0 NaN (0x7FC0). Every code converts exactly.
 """
 SCHEMA_VERSION = 4
 SLOT_BYTES = 2048
-_SIZE = {"bf16": 2, "f8E4M3FN": 1, "f32": 4}
+_SIZE = {"bf16": 2, "f8E4M3FN": 1, "f32": 4, "e8m0": 1}
+_E8M0_ZERO_BF16, _E8M0_NAN_BF16 = 0x0040, 0x7FC0
 
 
 def _check_version(manifest):
@@ -34,6 +39,8 @@ def _to_tile_bits(host, index, host_dtype, tile_dtype):
     raw = int.from_bytes(host[index * size:(index + 1) * size], "little")
     if host_dtype == tile_dtype:
         return raw
+    if host_dtype == "e8m0" and tile_dtype == "bf16":
+        return {0: _E8M0_ZERO_BF16, 255: _E8M0_NAN_BF16}.get(raw, raw << 7)
     raise ValueError(f"unsupported cast from host {host_dtype} to tile {tile_dtype}")
 
 

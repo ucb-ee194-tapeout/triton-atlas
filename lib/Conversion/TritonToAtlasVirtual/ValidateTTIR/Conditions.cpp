@@ -81,6 +81,62 @@ LogicalResult checkFunc(FuncOp func, EmitFn emit) {
   return success();
 }
 
+// Whether `use` is a tl.dot_scaled's lhs or rhs operand (not an acc or scale).
+bool isDotScaledOperand(OpOperand &use) {
+  auto dot = dyn_cast<DotScaledOp>(use.getOwner());
+  return dot && (use.get() == dot.getA() || use.get() == dot.getB());
+}
+
+// Whether `use` is a tl.dot_scaled's lhs or rhs scale.
+bool isDotScaledScale(OpOperand &use) {
+  auto dot = dyn_cast<DotScaledOp>(use.getOwner());
+  return dot && (use.get() == dot.getAScale() || use.get() == dot.getBScale());
+}
+
+// Whether `cast` is a tt.bitcast of uint8 codes to E4M3 that only feeds
+// tl.dot_scaled operands.
+bool isE4M3OperandCast(Operation *op) {
+  auto cast = dyn_cast<BitcastOp>(op);
+  return cast && isa<Float8E4M3FNType>(getElementTypeOrSelf(cast.getType())) &&
+         !cast->use_empty() &&
+         llvm::all_of(cast->getUses(), isDotScaledOperand);
+}
+
+// Whether a uint8 value reaches a tl.dot_scaled the only ways Atlas has a
+// meaning for: as E4M3 codes (tt.bitcast, possibly after a tt.trans) of an
+// operand, or as a scale, directly or through a tt.broadcast. What each op
+// requires beyond that is checked on that op and on the tt.dot_scaled.
+bool feedsOnlyDotScaled(Operation *op) {
+  return !op->use_empty() && llvm::all_of(op->getUses(), [](OpOperand &use) {
+    Operation *user = use.getOwner();
+    if (isDotScaledScale(use) || isE4M3OperandCast(user))
+      return true;
+    if (auto trans = dyn_cast<TransOp>(user))
+      return !trans->use_empty() &&
+             llvm::all_of(trans->getUsers(), isE4M3OperandCast);
+    if (auto broadcast = dyn_cast<BroadcastOp>(user))
+      return !broadcast->use_empty() &&
+             llvm::all_of(broadcast->getUses(), isDotScaledScale);
+    return false;
+  });
+}
+
+// A uint8 load is the E4M3 codes of a tl.dot_scaled operand (read through
+// tt.bitcast) or its E8M0 scale codes (rule triton-atlas/tt.load:u8.result);
+// the host packer converts them, so the load itself must be unmasked and read
+// a kernel argument (pass 6 proves the pointer).
+LogicalResult checkU8Load(LoadOp load, EmitFn emit) {
+  if (load.getMask())
+    return fail(emit, "a masked uint8 load; a tl.dot_scaled operand or scale "
+                      "is loaded whole");
+  if (!feedsOnlyDotScaled(load))
+    return fail(emit, "loads uint8 for something other than a tl.dot_scaled "
+                      "operand or scale; a uint8 load must reach tl.dot_scaled "
+                      "through a tt.bitcast to f8E4M3FN (an operand) or "
+                      "directly as a scale");
+  return success();
+}
+
 LogicalResult checkLoad(LoadOp load, EmitFn emit) {
   if (!isa<RankedTensorType>(load.getType()))
     return fail(emit, "a scalar load; Atlas loads whole tiles");
@@ -88,6 +144,8 @@ LogicalResult checkLoad(LoadOp load, EmitFn emit) {
   if (dtype.isF32())
     return fail(emit, "an f32 source; Atlas has no f32 datapath and no "
                       "precision policy allows one yet");
+  if (dtype.isInteger(8))
+    return checkU8Load(load, emit);
   if (!isa<Float8E4M3FNType>(dtype) && !dtype.isBF16())
     return fail(emit, "loads " + printed(dtype) +
                           "; Atlas loads FP8 E4M3 or BF16 only");
@@ -206,14 +264,82 @@ LogicalResult checkDot(DotOp dot, EmitFn emit) {
 // before the transpose, so the XLU still transposes FP8.
 LogicalResult checkTrans(TransOp trans, EmitFn emit) {
   Type element = getElementTypeOrSelf(trans.getType());
+  // A uint8 weight is transposed before tl.dot_scaled bitcasts it to FP8;
+  // pass 2 moves the bitcast in front, so the XLU still transposes FP8.
+  if (element.isInteger(8)) {
+    if (trans->use_empty() ||
+        !llvm::all_of(trans->getUsers(), isE4M3OperandCast))
+      return fail(emit, "transposes uint8 for something other than a "
+                        "tl.dot_scaled operand (a tt.bitcast to f8E4M3FN); "
+                        "Atlas transposes FP8 only");
+    // Like the FP8 rule below: only the rhs, which the XLU reads as a weight.
+    for (Operation *user : trans->getUsers())
+      if (!llvm::all_of(user->getUses(), [](OpOperand &use) {
+            auto dot = dyn_cast<DotScaledOp>(use.getOwner());
+            return dot && use.get() == dot.getB();
+          }))
+        return fail(emit, "the uint8 transpose feeds the lhs of a "
+                          "tl.dot_scaled; Atlas transposes FP8 weights only "
+                          "(the second operand)");
+    return success();
+  }
   if (!isa<Float8E4M3FNType>(element) &&
       !(element.isBF16() && quantizesBf16Dots(trans)))
     return fail(emit, "transposes " + printed(element) +
                           "; Atlas transposes FP8 only");
   for (OpOperand &use : trans->getUses())
-    if (!isa<DotOp>(use.getOwner()) || use.getOperandNumber() != 1)
+    if (!isa<DotOp, DotScaledOp>(use.getOwner()) || use.getOperandNumber() != 1)
       return fail(emit, "the transpose feeds something other than a tt.dot's "
-                        "second operand; Atlas transposes FP8 weights only");
+                        "or tt.dot_scaled's second operand; Atlas transposes "
+                        "FP8 weights only");
+  return success();
+}
+
+// The one tt.bitcast Atlas has a meaning for: the uint8 codes of a
+// tl.dot_scaled operand read as E4M3 (Triton emits it, semantic.py
+// _bitcast_to_fp_type), from a uint8 load directly or through a uint8
+// transpose of one. Any other bitcast, a pointer cast included, has none.
+LogicalResult checkBitcast(BitcastOp cast, EmitFn emit) {
+  Value source = cast.getSrc();
+  if (auto trans = source.getDefiningOp<TransOp>())
+    source = trans.getSrc();
+  bool u8ToFp8 =
+      getElementTypeOrSelf(cast.getSrc().getType()).isInteger(8) &&
+      isa<Float8E4M3FNType>(getElementTypeOrSelf(cast.getType())) &&
+      source.getDefiningOp<LoadOp>() &&
+      llvm::all_of(cast->getUses(), [](OpOperand &use) {
+        return isa<DotScaledOp>(use.getOwner()) && use.getOperandNumber() < 2;
+      });
+  if (!u8ToFp8)
+    return fail(emit, "a bitcast other than a loaded uint8 tl.dot_scaled "
+                      "operand read as E4M3 codes has no Atlas meaning");
+  return success();
+}
+
+// tl.dot_scaled on e4m3 operands (rules triton-atlas/tt.dot_scaled:e4m3:e4m3.
+// result@matmul_unit=mxu1 and its mxu0 refusal, chosen in recordRules; any
+// other format is refused there by tt.dot_scaled:other.support). Accepted when
+// fast_math is off, the acc is the zero splat Triton builds when the author
+// passes none (semantic.py:1731-1733 in Triton 3.9.0), and each scale is
+// constant along K. A scale that varies along K, or any other acc, has no
+// lowering.
+LogicalResult checkDotScaled(DotScaledOp dot, EmitFn emit) {
+  if (dot.getAElemType() != ScaleDotElemType::E4M3 ||
+      dot.getBElemType() != ScaleDotElemType::E4M3)
+    return success();
+  if (dot.getFastMath())
+    return fail(emit, "fast_math = true; only the exact scaling has a "
+                      "lowering");
+  if (!matchPattern(dot.getC(), m_AnyZeroFloat()))
+    return fail(emit, "accumulates onto an acc; only Triton's zero splat acc "
+                      "has a lowering");
+  if (cast<RankedTensorType>(dot.getType()).getRank() != 2)
+    return fail(emit, "a batched tl.dot_scaled has no lowering");
+  for (auto [scale, which] :
+       {std::pair{dot.getAScale(), "lhs"}, std::pair{dot.getBScale(), "rhs"}})
+    if (ScaleOperand operand = classifyScale(scale);
+        operand.kind == ScaleOperand::Refused)
+      return fail(emit, Twine("the ") + which + " scale " + operand.why);
   return success();
 }
 
@@ -285,6 +411,63 @@ LogicalResult checkProgramId(GetProgramIdOp pid, EmitFn emit) {
 
 } // namespace
 
+// How a scale operand reaches the kernel; see ScaleOperand in ValidateTTIR.h.
+// Every scale holds one code per row (or column) and is constant along K, the
+// group of 32 that Triton's deduce_scale_factor gives an e4m3 operand.
+ScaleOperand classifyScale(Value scale) {
+  ScaleOperand out;
+  if (!scale) {
+    out.kind = ScaleOperand::Constant; // None: code 127, scale 1
+    return out;
+  }
+  auto refuse = [&](const Twine &why) {
+    out.kind = ScaleOperand::Refused;
+    out.why = why.str();
+    return out;
+  };
+  auto type = cast<RankedTensorType>(scale.getType());
+  if (!type.getElementType().isInteger(8) || type.getRank() != 2)
+    return refuse("is not a 2-D uint8 tensor");
+  Operation *def = scale.getDefiningOp();
+  if (auto constant = dyn_cast_or_null<arith::ConstantOp>(def)) {
+    DenseIntElementsAttr dense;
+    if (!matchPattern(constant.getResult(), m_Constant(&dense)) ||
+        !dense.isSplat())
+      return refuse("is a constant that is not a splat; a per-row or "
+                    "per-column constant scale has no lowering (constant "
+                    "slots hold BF16 tiles only)");
+    out.kind = ScaleOperand::Constant;
+    out.code =
+        static_cast<uint8_t>(dense.getSplatValue<APInt>().getZExtValue());
+    return out;
+  }
+  // K = 32 n with one code per row: the broadcast of an [R, 1] scale.
+  if (auto broadcast = dyn_cast_or_null<BroadcastOp>(def)) {
+    if (cast<RankedTensorType>(broadcast.getSrc().getType()).getDimSize(1) != 1)
+      return refuse("varies along K; only a scale constant along K has a "
+                    "lowering");
+    return classifyScale(broadcast.getSrc());
+  }
+  if (auto load = dyn_cast_or_null<LoadOp>(def)) {
+    Value pointers = load.getPtr();
+    if (type.getDimSize(1) != 1) {
+      auto broadcast = pointers.getDefiningOp<BroadcastOp>();
+      if (!broadcast ||
+          cast<RankedTensorType>(broadcast.getSrc().getType()).getDimSize(1) !=
+              1)
+        return refuse("varies along K; only a scale constant along K has a "
+                      "lowering");
+      pointers = broadcast.getSrc();
+    }
+    out.kind = ScaleOperand::Loaded;
+    out.load = load;
+    out.pointers = pointers;
+    return out;
+  }
+  return refuse("is computed in the kernel; only a uint8 load from a kernel "
+                "argument or a constant has a lowering");
+}
+
 LogicalResult checkConditions(Operation *op, EmitFn emit) {
   return TypeSwitch<Operation *, LogicalResult>(op)
       .Case([&](FuncOp func) { return checkFunc(func, emit); })
@@ -298,6 +481,8 @@ LogicalResult checkConditions(Operation *op, EmitFn emit) {
       .Case([&](ReduceOp reduce) { return checkReduce(reduce, emit); })
       .Case([&](ExternElementwiseOp ext) { return checkExtern(ext, emit); })
       .Case([&](TransOp trans) { return checkTrans(trans, emit); })
+      .Case([&](BitcastOp cast) { return checkBitcast(cast, emit); })
+      .Case([&](DotScaledOp dot) { return checkDotScaled(dot, emit); })
       .Case([&](GetProgramIdOp pid) { return checkProgramId(pid, emit); })
       .Case([&](ub::PoisonOp poison) { return checkPoison(poison, emit); })
       .Case([&](scf::ForOp loop) { return checkFor(loop, emit); })

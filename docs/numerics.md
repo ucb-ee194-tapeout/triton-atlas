@@ -754,7 +754,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 | Rule | Role | Status | Replaces |
 |---|---|---|---|
 | [`export/tt.dot_scaled:e4m3:e4m3.result`](#exportttdot_scalede4m3e4m3result) | meaning | planned |  |
-| [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1`](#triton-atlasttdot_scalede4m3e4m3resultmatmul_unitmxu1) | defines | planned | hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1 |
+| [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1`](#triton-atlasttdot_scalede4m3e4m3resultmatmul_unitmxu1) | defines | implemented | hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1 |
 | [`triton-atlas/tt.dot_scaled:e4m3:e4m3.support@matmul_unit=mxu0`](#triton-atlasttdot_scalede4m3e4m3supportmatmul_unitmxu0) | defines | refused |  |
 | [`triton-atlas/tt.dot_scaled:other.support`](#triton-atlasttdot_scaledothersupport) | defines | refused |  |
 
@@ -764,7 +764,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 |---|---|
 | Status | planned |
 | Meaning | tl.dot_scaled on e4m3 codes is the export's qlinear contraction: the MXU1 chain on the codes, BF16 readout once per K32 instruction, then the output rescale y * 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact. A bias add after it follows the add rules. |
-| Domain | both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused. |
+| Domain | both formats e4m3 with codes the encoder emits; scale codes any E8M0 value and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; the acc is Triton's zero splat; every partial and the result inside derived/kchain.bound, and the rescaled result a normal BF16. Anything else is refused. |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 | Note | The activation scale comes as a constant splat and the weight scales as a loaded [N,1] uint8 tensor (tt.load:u8). Scales that vary along K have no export meaning (qlinear takes no per-block exponents). |
 
@@ -774,13 +774,14 @@ Sources: [`export/e8m0.encoding`](#source-exporte8m0encoding) (export) · [`expo
 
 | Field | Value |
 |---|---|
-| Status | planned |
-| Meaning | tl.dot_scaled on e4m3 codes is the MXU1 chain on the codes, BF16 readout once per K32 instruction, then one rescale by 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact. |
-| Lowering | scale codes into PACK, the K chain on MXU1, the BF16 readout, then one VPU multiply by 2^(s_x + s_w), broadcast per row and column. |
-| Domain | both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused. |
+| Status | implemented |
+| Meaning | tl.dot_scaled on e4m3 codes is the MXU1 chain on the codes, BF16 readout once per K32 instruction, then two exact power-of-two multiplies in BF16: by the row scale 2^(s_x[i] - 127), then by the column scale 2^(s_w[j] - 127). The result is BF16, so a following arith.truncf to bf16 is exact. |
+| Lowering | the host packer converts the u8 E8M0 scale codes to a BF16 row or column vector slot (c << 7 for 1..254, 2^-127 for 0, NaN for 255; the VPU multiply keeps the subnormal 2^-127 scale exactly, atlas-hw: penguin-perfmodel bb2d5cd rtl-math, and a run on it matched `chain x 2^-127` exactly on the code 0 lanes); pass 7 emits the K chain on MXU1 on the FP8 codes, the BF16 readout, then two VPU multiplies, by the row-scale tile and then by the column-scale tile. A constant scale folds to an exact BF16 splat; code 127 (a None scale) needs no multiply. |
+| Domain | both formats e4m3 with codes the encoder emits; scale codes any E8M0 value, loaded from a kernel argument or a constant splat, constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]; for K = 32 n a splat or a broadcast of an [M,1] or [N,1] load); fast_math false; the acc is Triton's zero splat; every partial and the result inside derived/kchain.bound, and both the row-rescaled intermediate and the rescaled result normal BF16 values (one that overflows or underflows is the assumed domain). Anything else is refused. |
 | Replaces | hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1 |
 | Differs from torch | Triton's generic tl.dot_scaled upcasts each operand to BF16, scales it, and accumulates in f32; this result rounds to BF16 once per K32 instruction instead. A power-of-two scale commutes with that rounding, so the two differ only in the accumulation. |
 | Differs from atlas-mlir | the rescale is per row and column, from Triton's [M,1] and [N,1] scales; atlas-mlir's graph path uses one constant exponent per node (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/graph_precision.py:265-271,331-339; exponent_restoration.py:1-8,160-170). |
+| Differs from atlascc | none inside the domain; outside it the two-step rescale can overflow or underflow where atlascc's single f32 rescale does not (atlascc/matmul.fp8.result). |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
 
 Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vmatmul.mxu1.result#atlas-mlir`](#source-hwvmatmulmxu1resultatlas-mlir) (atlas-mlir) · [`derived/kchain.bound#atlas-mlir`](#source-derivedkchainboundatlas-mlir) (atlas-mlir) · [`export/e8m0.encoding`](#source-exporte8m0encoding) (export) · [`export/e8m0.encoding#atlas-mlir`](#source-exporte8m0encodingatlas-mlir) (atlas-mlir) · [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#triton`](#source-triton-atlasttdot_scalede4m3e4m3resultmatmul_unitmxu1triton) (triton) · [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#hw`](#source-triton-atlasttdot_scalede4m3e4m3resultmatmul_unitmxu1hw) (hw) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
@@ -1111,7 +1112,7 @@ Sources: [`triton-atlas/math.absf:bf16.support#hw`](#source-triton-atlasmathabsf
 | Rule | Role | Status | Replaces |
 |---|---|---|---|
 | [`triton-atlas/tt.load:masked.result`](#triton-atlasttloadmaskedresult) | defines | implemented |  |
-| [`triton-atlas/tt.load:u8.result`](#triton-atlasttloadu8result) | defines | planned |  |
+| [`triton-atlas/tt.load:u8.result`](#triton-atlasttloadu8result) | defines | implemented |  |
 
 #### `triton-atlas/tt.load:masked.result`
 
@@ -1129,10 +1130,10 @@ Sources: [`triton-atlas/tt.load:masked.result#triton`](#source-triton-atlasttloa
 
 | Field | Value |
 |---|---|
-| Status | planned |
-| Meaning | a uint8 load is admitted only as a tl.dot_scaled scale operand, and moves the E8M0 codes unchanged. |
-| Lowering | the codes loaded as integers and passed to PACK. |
-| Domain | loads whose only users are tl.dot_scaled scale operands; any other uint8 load is refused. |
+| Status | implemented |
+| Meaning | a uint8 load is admitted only as a tl.dot_scaled operand (E4M3 codes, read through tt.bitcast) or scale operand (E8M0 codes), and moves the codes unchanged. |
+| Lowering | the host packer converts u8 E8M0 codes to a BF16 row/column vector slot; pass 7 emits two VPU multiplies. A uint8 operand is packed as the FP8 codes it holds. |
+| Domain | unmasked loads straight from a kernel argument whose only users are tl.dot_scaled operands (through tt.bitcast and tt.trans) and scale operands (through tt.broadcast); anything else, a masked load included, is refused. |
 
 Sources: [`export/e8m0.encoding`](#source-exporte8m0encoding) (export) · [`export/e8m0.encoding#atlas-mlir`](#source-exporte8m0encodingatlas-mlir) (atlas-mlir) · [`triton-atlas/tt.load:u8.result#triton`](#source-triton-atlasttloadu8resulttriton) (triton) · [`triton-atlas/dot-scaled-form`](#source-triton-atlasdot-scaled-form) (triton-atlas)
 

@@ -82,8 +82,15 @@ std::string siteKey(Operation *op) {
   }
   if (auto dot = dyn_cast<DotOp>(op))
     return name + ":" + typeKey(dot.getA().getType());
+  if (auto dot = dyn_cast<DotScaledOp>(op))
+    return name + (dot.getAElemType() == ScaleDotElemType::E4M3 &&
+                           dot.getBElemType() == ScaleDotElemType::E4M3
+                       ? ":e4m3:e4m3"
+                       : ":other");
   if (auto load = dyn_cast<LoadOp>(op))
-    return load.getMask() ? name + ":masked" : name;
+    return load.getMask()                        ? name + ":masked"
+           : pointee(load.getPtr()).isInteger(8) ? name + ":u8"
+                                                 : name;
   if (auto store = dyn_cast<StoreOp>(op))
     return typeKey(store.getValue().getType()) == "f32" ? name + ":f32" : name;
   if (auto ext = dyn_cast<ExternElementwiseOp>(op))
@@ -222,7 +229,12 @@ LogicalResult recordRules(ModuleOp module) {
                                      "nor the op as neutral)");
         return WalkResult::interrupt();
       }
-      if (num::variesWith(*site, num::Slot::value, "matmul_unit")) {
+      // A tt.dot_scaled's rule depends on the unit too, but it is recorded
+      // here like any other: its mxu0 rule is a refusal, and its mxu1 rule
+      // covers the matmul that pass 2 builds from it, whose own tt.dot rule
+      // pass 7 records.
+      if (num::variesWith(*site, num::Slot::value, "matmul_unit") &&
+          !isa<DotScaledOp>(op)) {
         // The dot's own rule depends on the unit and is recorded by pass 7; the
         // rules that refine it are recorded here.
         if (auto dot = dyn_cast<DotOp>(op);

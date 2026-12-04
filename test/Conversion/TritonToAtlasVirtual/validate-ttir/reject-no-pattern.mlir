@@ -1,6 +1,6 @@
 // RUN: triton-atlas-opt %s --split-input-file --ttatlas-validate-ttir --verify-diagnostics
 
-// Ops with no Atlas pattern yet (dot_scaled, reshape, cat, join, split, scan, map_elementwise).
+// Ops with no Atlas pattern yet (reshape, cat, join, split, scan, map_elementwise).
 
 tt.func @reshape(%x: tensor<32x32xf32>, %i: tensor<32x32xi32>, %c: i1, %p: !tt.ptr<f32>) {
   // expected-error @below {{atlas: unsupported tt.reshape: no lowering yet: no Atlas pattern for this op}}
