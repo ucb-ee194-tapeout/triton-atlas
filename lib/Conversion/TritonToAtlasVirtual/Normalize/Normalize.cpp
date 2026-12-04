@@ -37,14 +37,16 @@ namespace tta = mlir::ttatlas;
 // Unrolls every scf.for, innermost first, with MLIR's loopUnrollFull (as the
 // page says: no hand-written unroller). Pass 1 lets through only loops with a
 // constant trip count. Why unroll: each K step loads a different tile, and
-// atlas-mlir at our pin accepts only DMA addresses built from constants
-// (lib/AtlasOps.cpp:196-201 @ 8ee175c), so a loop body can't name "the next
-// tile" (atlas-hw: pass 2 page, "Why unroll constant-count loops"). Inner
-// loops go first, so a bound computed from an outer loop's counter fails here;
-// pass 1 rejects it as a runtime trip count.
-// A loop that runs zero times (constant lower bound >= upper bound) is
-// replaced by its initial values: loopUnrollFull succeeds on it without
-// removing it, which would leave an scf.for behind.
+// atlas-mlir 8ee175c accepted only DMA addresses built from constants
+// (lib/AtlasOps.cpp:196-201), so a loop body can't name "the next tile"
+// (atlas-hw: pass 2 page, "Why unroll constant-count loops"). 79fd101 adds
+// guarded address induction (provenI32AddressSpan,
+// lib/AtlasAddressAnalysis.cpp:263, used by verifyVirtualDMATransfer,
+// lib/AtlasOps.cpp:224-230), which a later change can use. Inner loops go
+// first, so a bound computed from an outer loop's counter fails here; pass 1
+// rejects it as a runtime trip count. A loop that runs zero times (constant
+// lower bound >= upper bound) is replaced by its initial values: loopUnrollFull
+// succeeds on it without removing it, which would leave an scf.for behind.
 LogicalResult unrollLoops(ModuleOp module) {
   SmallVector<scf::ForOp> loops;
   module.walk([&](scf::ForOp loop) { loops.push_back(loop); }); // inner first
@@ -74,7 +76,7 @@ constexpr int64_t kWordsPerKStep = 23;
 
 // Warns, without failing, when the unrolled kernel likely exceeds Atlas's
 // program size: its dots alone, at kWordsPerKStep words each, already need
-// more than kProgramWords (2048 at our pin). Only a warning, because this is
+// more than kProgramWords (32768 at our pin). Only a warning, because this is
 // an estimate before tiling (pass 4 multiplies the dots further) and pass 7
 // rejects a kernel over the limit; it tells the author early which loop
 // made the program large.

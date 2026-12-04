@@ -916,7 +916,7 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vm
 | Status | implemented |
 | Meaning | one `vpack.bf16.fp8` with E8M0 scale code c: each BF16 element is divided by 2^(c-127) (the exponent clamped to [-128, 127]) and rounded to nearest even to a 4-bit significand, then written as E4M3. A result above 448 (480 included) or an infinity saturates to +-448 (0x7E, 0xFE); a result below 2^-6, a zero, a BF16 subnormal and a NaN become +0. |
 | Lowering | one atlas.virtual_pack_fp8 with scale code c. |
-| Domain | every BF16 code and every scale code 0..255 on the hardware. atlas-mlir's machine lowering admits codes 122..128 only, so the quantized dot keeps c in that range. |
+| Domain | every BF16 code and every scale code 0..255 on the hardware. We keep c in 122..128, which atlas-mlir 8ee175c admitted; 79fd101 admits 0..255, so a later change may widen it. |
 | Note | A negative result that rounds to zero is +0, not -0. |
 
 Sources: [`hw/vpack.bf16.fp8.result`](#source-hwvpackbf16fp8result) (hw) · [`hw/vpack.bf16.fp8.result#atlas-mlir`](#source-hwvpackbf16fp8resultatlas-mlir) (atlas-mlir)
@@ -927,7 +927,7 @@ Sources: [`hw/vpack.bf16.fp8.result`](#source-hwvpackbf16fp8result) (hw) · [`hw
 |---|---|
 | Status | implemented |
 | Meaning | each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent the author declares for that dot, then contracted as a quantized matmul. The exponents come from the `dot_fp8_scales` option: one (loc, s_x, s_w) entry per `tt.dot`, keyed by the dot's source location as the manifest writes it. The manifest records each entry next to its dot. |
-| Lowering | hw/vpack.bf16.fp8.result with the declared exponent per operand: PACK with code clamp(s,-5,1)+127, and an exponent outside that range costs one exact power-of-two VPU multiply first (atlas-mlir's machine lowering admits codes 122..128). A BF16 transpose in front of the dot is moved behind the PACK, so the XLU transposes FP8. Then the dot entries, then the output rescale: the result times 2^(s_x+s_w), one VPU multiply, or two when the sum is outside [-126, 127]. |
+| Lowering | hw/vpack.bf16.fp8.result with the declared exponent per operand: PACK with code clamp(s,-5,1)+127, and an exponent outside that range costs one exact power-of-two VPU multiply first (we keep codes in 122..128, which atlas-mlir 8ee175c admitted; 79fd101 admits 0..255, so a later change may drop this multiply). A BF16 transpose in front of the dot is moved behind the PACK, so the XLU transposes FP8. Then the dot entries, then the output rescale: the result times 2^(s_x+s_w), one VPU multiply, or two when the sum is outside [-126, 127]. |
 | Domain | as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc, and so is a quantized dot whose accumulator is a bias (only the chain's last step is rescaled; Triton's combine folds an f32 `acc + bias` there, so add the bias after a BF16 cast of the dot). A BF16 subnormal operand with an exponent below -5 is not flushed to +0 as PACK alone would: the pre-PACK multiply lifts it into range. |
 | Differs from torch | a precision change the author asked for; torch would multiply the BF16 operands. |
 | Retype | bf16->fp8 |

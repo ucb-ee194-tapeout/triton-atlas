@@ -8,10 +8,10 @@
 // RUN:   | atlas-opt --allow-unregistered-dialect --atlas-compile -o /dev/null
 
 // Kernels with the exact add (add_rounding = rne, the default) through atlas-mlir's compile step, which allocates
-// registers and schedules. Known failure at the pinned atlas-mlir: its register coloring can give two BF16 operands of
+// registers and schedules. Known failure at the pinned atlas-mlir (still at 79fd101): its register coloring can give two BF16 operands of
 // one instruction registers in the same MREG bank (register r is in bank r mod 32, a BF16 tile of color c sits at 2c),
-// which the timing check then rejects (atlas-mlir 8ee175c lib/AtlasVirtualAllocation.cpp colorValues,
-// lib/AtlasTiming.cpp portRequests). Long sequences like the exact add need more than 16 colors and hit it. When the
+// which the timing check then rejects (atlas-mlir@79fd101:lib/AtlasVirtualAllocation.cpp:699, `2 * colors[value]`
+// in colorValues; lib/AtlasTiming.cpp portRequests). Long sequences like the exact add need more than 16 colors and hit it. When the
 // pin carries a bank-aware coloring, these RUN lines fail: drop the `not` and the CHECK, so the kernels must compile.
 // The same softmax with add_rounding = truncate compiles today.
 

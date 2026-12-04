@@ -59,7 +59,7 @@ setup.atlas: ## fetch atlas-mlir; the plugin's build compiles it
 	git submodule update --init third_party/atlas-mlir
 
 .PHONY: setup.atlas.full
-setup.atlas.full: setup.llvm ## build all of atlas-mlir: atlas-opt, atlas-emit and its tests (1 min)
+setup.atlas.full: setup.llvm ## build all of atlas-mlir: atlas-opt and atlas-emit (1 min)
 	+scripts/setup.sh atlas_full
 	+scripts/build.sh tools
 

@@ -1454,7 +1454,7 @@ struct Emitter {
           "kernel too large for the pinned instruction memory: at least " +
               Twine(words) + " words of " +
               Twine(ttatlas::target::kProgramWords) +
-              "; fewer or smaller tiles, or a newer atlas-mlir");
+              "; fewer or smaller tiles");
       function.erase();
       return failure();
     }
