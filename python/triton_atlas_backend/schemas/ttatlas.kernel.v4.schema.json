@@ -390,7 +390,7 @@
                   },
                   "approx": {
                     "type": "boolean",
-                    "description": "the rule's authority is atlas-mlir: a declared approximation of torch"
+                    "description": "the rule computes an approximation of torch's op that atlas-mlir declares"
                   },
                   "assumes_domain": {
                     "type": "boolean",

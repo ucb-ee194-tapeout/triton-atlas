@@ -17,7 +17,6 @@ import uuid
 import warnings
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
 
 from jsonschema import Draft202012Validator
 
@@ -108,21 +107,15 @@ def _value_text(value):
 
 
 def _check_numerics(options):
-    """Checks the numerics options against the generated tables. Returns the values to fill in for unset (None)
-    options: the option's default."""
-    resolved = {}
+    """Checks the numerics options against the generated tables."""
     for name, spec in _NUMERICS_OPTIONS.items():
         if spec["type"] == "dot_scales":
             continue
         value = getattr(options, name)
-        if value is None:
-            value = spec["default"]
-            resolved[name] = value
         kind = bool if spec["type"] == "bool" else str
         if type(value) is not kind or value not in spec["values"]:
             choices = ", ".join(_value_text(v) for v in spec["values"])
             raise ValueError(f"unsupported {name}={value!r}; choose one of {choices}")
-    return resolved
 
 
 def _check_dot_scales(options):
@@ -180,7 +173,8 @@ class AtlasNumericsWarning(UserWarning):
     """What differs numerically in a compiled kernel, one warning per kernel, raised when Triton compiles the kernel (not on a cache hit), built from the manifest's numerics.rules
     flags (docs/numerics.md). It goes through `warnings`, so a caller can filter it or turn it into an error
     (warnings.simplefilter("error", AtlasNumericsWarning)). Reports planned rules and type changes; the per-rule flags
-    (differs_torch, differs_atlas_mlir, differs_atlascc, approx, assumes_domain) are in the manifest's numerics.rules."""
+    (differs_torch, differs_atlas_mlir, differs_atlascc, approx, assumes_domain) are in the manifest's
+    numerics.rules."""
 
 
 def _ops(count):
@@ -275,9 +269,8 @@ class AtlasOptions:
     # numerics.json.
     add_rounding: str = "rne"
     matmul_unit: str = "mxu1"
-    # None: the spec's default; __post_init__ fills it in.
-    exp_clamp: Optional[bool] = None
-    f32_arithmetic: Optional[str] = None
+    exp_clamp: bool = True
+    f32_arithmetic: str = "bf16"  # f32 element-wise work runs in BF16 (and is reported) or is refused
     dot_bf16_operands: str = "refuse"
     # (loc, s_x, s_w) per tt.dot that quantize_fp8 quantizes; stored sorted, as a tuple so the options stay hashable.
     dot_fp8_scales: tuple = ()
@@ -291,8 +284,7 @@ class AtlasOptions:
     dram_base: int = 0x90000000
 
     def __post_init__(self):
-        for name, value in _check_numerics(self).items():
-            object.__setattr__(self, name, value)
+        _check_numerics(self)
         object.__setattr__(self, "dot_fp8_scales", _check_dot_scales(self))
         _check_links(self)
         explicit = set(self.numerics_explicit)

@@ -66,7 +66,7 @@
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/meaning.td
 # RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "meaning"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Lowering = "y"; let Because = [S_hw_vadd_bf16_result]; }' >> %t/meaning.td
 # RUN: not numerics-tblgen %t/meaning.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=MEANING
-# MEANING: error: rule hw/arith.addf:bf16.test: a meaning has no When, Sets or Lowering and is not refused
+# MEANING: error: rule hw/arith.addf:bf16.test: a meaning has no When or Lowering and is not refused
 #
 # An authority with only meanings: an atlas-mlir lowering rule.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/lowers.td

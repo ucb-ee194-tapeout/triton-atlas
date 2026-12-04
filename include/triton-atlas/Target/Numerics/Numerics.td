@@ -31,7 +31,7 @@
 // Roles: defines gives a site its value (exactly one rule per site and option values); refines adds one property to it
 // (unit, seed, bias), at most one per aspect; modifies is a cross-cutting override (NaN). A meaning is a rule no option
 // selects: it states what torch, atlas-mlir, the export or atlascc computes, so a DiffersFrom* text can cite it.
-// Selecting: option defaults < kernel options < a rule's own Sets (a per-op choice).
+// Selecting: a kernel's options override the option defaults.
 //
 // After this file reaches main, an id is permanent: a change of meaning or authority gets a new id. The test: could a
 // lowering that met the old text produce bits the new text forbids? If yes, it is a new id.
@@ -116,7 +116,7 @@ def : SpecVersion<"0.4.0">;
 
 // ---- Options ----
 def add_rounding : Option<"add_rounding", ["truncate", "rne"], "rne",
-    [{How a BF16 add or sub rounds its f32 sum: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does (not lowered yet, so an add or sub is refused).}]>;
+    [{How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot and f32 adds retyped to BF16 included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does (not lowered yet, so such an add or sub is refused). It does not cover a tl.sum row reduction: its adds across tiles always truncate, even under rne, and rule triton-atlas/tt.reduce:addf:bf16.result reports that in differs_torch.}]>;
 def matmul_unit : Option<"matmul_unit", ["mxu1", "mxu0"], "mxu1",
     "which MXU runs each K chain">;
 def exp_clamp : BoolOption<"exp_clamp", "true",
@@ -170,7 +170,6 @@ class Rule {
   // The option values this rule is for. The options named in the When of a site's rules are the options that site's
   // meaning depends on: the backend then needs exactly one rule for each of their values.
   list<Setting> When = [];
-  list<Setting> Sets = [];         // settings choosing this rule implies (a per-op choice)
   Authority Authority;
   string Status = "planned";       // planned, implemented (a lowering records it and a lit test shows it) or refused;
                                    // a meaning's status is information only
@@ -184,16 +183,18 @@ class Rule {
   //   DiffersFromAtlasMlir  how the result differs from atlas-mlir's device code (the differs_atlas_mlir flag), cited.
   //   DiffersFromAtlascc    how the result differs from atlascc's (the differs_atlascc flag), citing the atlascc
   //                         meaning. Empty means no difference is known; the meaning's Note says what is not checked.
+  //   Approx                set on a rule that computes an approximation atlas-mlir declares: the id of the atlas-mlir
+  //                         meaning that declares it. The manifest's approx flag is "this is non-empty".
   //   AssumesDomain         the Domain limits inputs that the compiler cannot check when the kernel runs, so the
   //                         result is a promise by the kernel there (the assumes_domain flag). A rule whose Domain
   //                         is every code, or is checked at compile time, leaves it 0.
   //   Retype                the type change the rule makes ("f32->bf16"); the manifest lists it under type_changes.
   // assumes_domain is also set on a record whose site has a compile-time constant outside the Inputs ranges, a -0 at a
   // max or min, or a NaN or infinity outside triton-atlas/float.nan (pass 1).
-  // The approx flag needs no field: it is "the rule's authority is atlas-mlir".
   string DiffersFromTorch = "";
   string DiffersFromAtlasMlir = "";
   string DiffersFromAtlascc = "";
+  string Approx = "";
   bit AssumesDomain = 0;
   string Retype = "";
   string Note = "";
@@ -1114,6 +1115,7 @@ def R_hw_math_exp_bf16_result_exp_clamp_false : Rule {  // hw/math.exp:bf16.resu
   let Domain = [{every BF16 code compiles; the comparison with atlas-mlir/math.exp:bf16.result holds on the Inputs ranges. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let DiffersFromTorch = [{a table approximation of exp. For finite x <= -336 the result is not exp(x): +inf at -336 and 2.6e10 at -1000 (read from the RTL table at the penguin-perfmodel pin); -inf gives +0.}];
   let DiffersFromAtlascc = [{a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result).}];
+  let Approx = "atlas-mlir/math.exp:bf16.result";
   let See = ["triton-atlas/math.exp:bf16.result@exp_clamp=true", "atlas-mlir/math.exp:bf16.result"];
   let Inputs = [Input<0, "max_abs", 0, 80>];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_math_exp_bf16_result_exp_clamp_false_by_hw];
@@ -1129,6 +1131,7 @@ def R_triton_atlas_math_exp_bf16_result_exp_clamp_true : Rule {  // triton-atlas
   let Domain = [{every BF16 code compiles; the comparison with atlas-mlir/math.exp:bf16.result holds on the Inputs ranges. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let DiffersFromTorch = [{as hw/math.exp:bf16.result@exp_clamp=false on [-200, +inf); below -200 the result is the table's value at -200, which is +0.}];
   let DiffersFromAtlascc = [{a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result).}];
+  let Approx = "atlas-mlir/math.exp:bf16.result";
   let Note = [{The clamp applies to math.exp only; math.exp2 is never clamped (hw/math.exp2:bf16.result). On |x| <= 80 (the Inputs range) the clamp returns x unchanged, so the result equals hw/math.exp:bf16.result@exp_clamp=false there.}];
   let See = ["hw/math.exp:bf16.result@exp_clamp=false", "hw/arith.maximumf:bf16.result", "hw/math.exp2:bf16.result", "atlas-mlir/math.exp:bf16.result"];
   let Inputs = [Input<0, "max_abs", 0, 80>];
@@ -1162,6 +1165,7 @@ def R_triton_atlas_arith_divf_bf16_result : Rule {  // triton-atlas/arith.divf:b
   let DiffersFromTorch = [{two roundings and the table's error, where torch rounds the quotient once.}];
   let DiffersFromAtlasMlir = [{every BF16 code compiles, a wider domain than atlas-mlir's bounded reciprocal (a positive normal denominator in 2^-63..2^63) (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:23-31,139-154) (atlas-mlir/arith.divf:bf16.result).}];
   let DiffersFromAtlascc = [{two roundings and the reciprocal table's error, where atlascc divides in f32 and rounds once (atlascc/float.result).}];
+  let Approx = "atlas-mlir/arith.divf:bf16.result";
   let See = ["hw/arith.mulf:bf16.result"];
   let Inputs = [Input<0, "mag_pow2", -63, 63, "numerator">, Input<1, "pos_pow2", -63, 63, "denominator">];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_arith_divf_bf16_result_by_hw, S_triton_atlas_authorities_strict];
@@ -1176,6 +1180,7 @@ def R_hw_math_sqrt_bf16_result : Rule {  // hw/math.sqrt:bf16.result
   let Domain = [{every BF16 code compiles; the comparison with atlas-mlir/math.sqrt:bf16.result holds on the Inputs ranges. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let DiffersFromTorch = [{a table approximation; the sign is ignored, so sqrt(-4) = 2 where torch gives NaN.}];
   let DiffersFromAtlascc = [{a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result).}];
+  let Approx = "atlas-mlir/math.sqrt:bf16.result";
   let Inputs = [Input<0, "pos_pow2", -63, 63>];
   let See = ["atlas-mlir/math.sqrt:bf16.result"];
   let Because = [S_hw_vpu_tables_result, S_hw_vpu_tables_result_by_atlas_mlir, S_hw_math_sqrt_bf16_result_by_hw];
@@ -1191,6 +1196,7 @@ def R_triton_atlas_math_rsqrt_bf16_result : Rule {  // triton-atlas/math.rsqrt:b
   let Domain = [{every BF16 code compiles; the comparison with atlas-mlir/math.rsqrt:bf16.result holds on the Inputs ranges. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let DiffersFromTorch = [{two table approximations compound; negative inputs give rcp(sqrt(|x|)) where torch gives NaN.}];
   let DiffersFromAtlascc = [{two VPU table approximations, where atlascc computes the function on the host CPU (atlascc/float.result).}];
+  let Approx = "atlas-mlir/math.rsqrt:bf16.result";
   let Note = [{The VPU has no reciprocal square root instruction.}];
   let See = ["hw/math.sqrt:bf16.result", "triton-atlas/arith.divf:bf16.result", "atlas-mlir/math.rsqrt:bf16.result"];
   let Inputs = [Input<0, "pos_pow2", -63, 63>];
@@ -1206,6 +1212,7 @@ def R_hw_math_tanh_bf16_result : Rule {  // hw/math.tanh:bf16.result
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{Q16 truncation, 32-entry interpolation and exactly 1 at |x| >= 4, not torch's tanh rounded once.}];
   let DiffersFromAtlascc = [{a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result).}];
+  let Approx = "atlas-mlir/math.tanh:bf16.result";
   let See = ["atlas-mlir/math.tanh:bf16.result"];
   let Because = [S_hw_math_tanh_bf16_result_by_hw, S_hw_math_tanh_bf16_result_by_atlas_mlir];
 }

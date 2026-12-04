@@ -22,11 +22,11 @@
 //     (a missing or duplicate rule); a refines or modifies slot has two rules
 //     for one case, or, once one of its rules names an option, misses one for
 //     some value;
-//   - a meaning has a When, Sets or Lowering, or is refused; another rule's
-//     authority has only meanings; two rules get the same id;
+//   - a meaning has a When or Lowering, or is refused; another rule's authority
+//     has only meanings; two rules get the same id;
 //   - a DiffersFrom* text cites a torch, atlas-mlir, export or atlascc id
-//   that
-//     is no meaning of an authority the text may cite;
+//     that is no meaning of an authority the text may cite;
+//   - a rule's Approx is set but is no atlas-mlir meaning;
 // and when the sources don't decide the spec (checks 1, 2 and 4 are asserts and
 // types in the .td files):
 //   3. a source is cited by no rule;
@@ -308,10 +308,10 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
       err(r, "rule " + id + ": Status must be planned, implemented or refused");
     const Record *auth = r->getValueAsDef("Authority");
     if (isMeaning(r)) {
-      if (!settings(r, "When").empty() || !settings(r, "Sets").empty() ||
+      if (!settings(r, "When").empty() ||
           !r->getValueAsString("Lowering").empty() || status == "refused")
         err(r, "rule " + id +
-                   ": a meaning has no When, Sets or Lowering and is not "
+                   ": a meaning has no When or Lowering and is not "
                    "refused");
     } else if (!auth->getValueAsBit("Lowers")) {
       err(r, "rule " + id + ": authority " + name(auth) +
@@ -335,6 +335,13 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
     checkCitations(spec, r, "DiffersFromAtlasMlir", {"atlas-mlir", "export"},
                    byId);
     checkCitations(spec, r, "DiffersFromAtlascc", {"atlascc"}, byId);
+    if (StringRef approx = r->getValueAsString("Approx"); !approx.empty()) {
+      auto it = byId.find(approx.str());
+      if (it == byId.end() || !isMeaning(it->second) ||
+          !approx.starts_with("atlas-mlir/"))
+        err(r, "rule " + spec.ids.at(r) + ": Approx names '" + approx +
+                   "', which is no atlas-mlir meaning");
+    }
     // A replaced id is retired: no live rule may use it again.
     for (StringRef old : r->getValueAsListOfStrings("Replaces"))
       if (auto it = byId.find(old.str()); it != byId.end())
@@ -468,7 +475,7 @@ void emitCpp(raw_ostream &os, const Spec &spec,
   // it makes.
   os << "struct RuleInfo { llvm::StringRef id, subject, authority, status; "
         "Slot slot; llvm::StringRef differsFromTorch, differsFromAtlasMlir, "
-        "differsFromAtlascc, retype; bool assumesDomain; };\n"
+        "differsFromAtlascc, retype; bool approx, assumesDomain; };\n"
         "inline constexpr RuleInfo kRules[] = {\n";
   auto quoted = [](StringRef text) {
     std::string out;
@@ -481,13 +488,14 @@ void emitCpp(raw_ostream &os, const Spec &spec,
   for (const Record *r : spec.rules)
     os << formatv(
         "    {{\"{0}\", \"{1}\", \"{2}\", \"{3}\", Slot::{4}, {5}, {6}, "
-        "{7}, {8}, {9}},\n",
+        "{7}, {8}, {9}, {10}},\n",
         spec.ids.at(r), subjectKey(r), name(r->getValueAsDef("Authority")),
         r->getValueAsString("Status"), slotOf(r),
         quoted(r->getValueAsString("DiffersFromTorch")),
         quoted(r->getValueAsString("DiffersFromAtlasMlir")),
         quoted(r->getValueAsString("DiffersFromAtlascc")),
         quoted(r->getValueAsString("Retype")),
+        r->getValueAsString("Approx").empty() ? "false" : "true",
         r->getValueAsBit("AssumesDomain") ? "true" : "false");
   os << "};\n";
 
@@ -519,15 +527,6 @@ void emitCpp(raw_ostream &os, const Spec &spec,
         "  for (size_t i = 0; i < std::size(kRules); ++i)\n"
         "    if (kRules[i].id == id)\n      return static_cast<Rule>(i);\n  "
         "return std::nullopt;\n}\n\n";
-
-  os << "// What choosing a rule implies for the options: its Sets (a per-op "
-        "choice).\n"
-        "inline void applySets(Rule r, Options &o) {\n  switch (r) {\n";
-  for (const Record *r : spec.rules)
-    for (const Setting &s : settings(r, "Sets"))
-      os << "  case Rule::" << r->getName() << ": o." << name(s.first) << " = "
-         << enumName(s.first) << "::" << valueName(s.second) << "; break;\n";
-  os << "  default: break;\n  }\n}\n\n";
 
   os << "// The outcome of selecting a rule. NoRule: no rule for this case "
         "(the build guarantees one for every case of a\n// defines slot).\n"
@@ -679,11 +678,9 @@ std::string specJson(const Spec &spec) {
       see.push_back(s);
     for (const Record *b : r->getValueAsListOfDefs("Because"))
       because.push_back(b->getValueAsString("Id"));
-    json::Object when, sets;
+    json::Object when;
     for (const Setting &s : settings(r, "When"))
       when[name(s.first)] = jsonValue(s.first, s.second);
-    for (const Setting &s : settings(r, "Sets"))
-      sets[name(s.first)] = jsonValue(s.first, s.second);
     rules.push_back(json::Object{
         {"id", spec.ids.at(r)},
         {"record", r->getName()},
@@ -691,7 +688,6 @@ std::string specJson(const Spec &spec) {
         {"role", r->getValueAsString("Role")},
         {"aspect", r->getValueAsString("Aspect")},
         {"when", std::move(when)},
-        {"sets", std::move(sets)},
         {"authority", name(r->getValueAsDef("Authority"))},
         {"status", r->getValueAsString("Status")},
         {"meaning", r->getValueAsString("Meaning")},
@@ -701,6 +697,7 @@ std::string specJson(const Spec &spec) {
         {"differs_from_atlas_mlir",
          r->getValueAsString("DiffersFromAtlasMlir")},
         {"differs_from_atlascc", r->getValueAsString("DiffersFromAtlascc")},
+        {"approx", r->getValueAsString("Approx")},
         {"assumes_domain", r->getValueAsBit("AssumesDomain")},
         {"retype", r->getValueAsString("Retype")},
         {"note", r->getValueAsString("Note")},
@@ -900,6 +897,7 @@ std::string rulesTable(const Spec &spec) {
       row("Differs from atlas-mlir",
           r->getValueAsString("DiffersFromAtlasMlir"));
       row("Differs from atlascc", r->getValueAsString("DiffersFromAtlascc"));
+      row("Approximation declared by", r->getValueAsString("Approx"));
       if (r->getValueAsBit("AssumesDomain"))
         row("Assumes domain", "yes: the Domain limits inputs that the "
                               "compiler cannot check at run time");

@@ -2,6 +2,7 @@
 // RUN: not triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --ttatlas-validate-ttir 2>&1 | FileCheck %s --check-prefix=RNE
 // RUN: sed 's/^module {/module attributes {ttatlas.add_rounding = "truncate"} {/' %S/../../../inputs/mlp.ttir.mlir \
 // RUN:   | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=FLAGS
+// RUN: triton-atlas-opt %S/../pipeline/stage-a.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=APPROX
 
 // An op whose rule differs from another definition, or whose site holds a constant outside the rule's domain, compiles
 // and is reported: pass 1 records the rule, with domain = true when a constant is outside the domain, and the manifest
@@ -19,6 +20,18 @@
 // FLAGS-SAME: \22differs_atlascc\22:true,\22differs_torch\22:true},\22id\22:\22hw/arith.addf:bf16.result@add_rounding=truncate\22
 // FLAGS-SAME: \22differs_atlascc\22:false,\22differs_torch\22:true},\22id\22:\22hw/arith.maxnumf:bf16.result\22
 // FLAGS-SAME: \22assumes_domain\22:true,\22differs_atlas_mlir\22:{{[a-z]+}},\22differs_atlascc\22:false,\22differs_torch\22:{{[a-z]+}}},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22
+
+// The approx flag marks the table sequences atlas-mlir declares as approximations. The exp2 table, which it does not
+// declare, the clamp and the row sum are not marked.
+// APPROX: func.func @softmax_kernel
+// APPROX-SAME: \22approx\22:false,{{[^}]*}}},\22id\22:\22hw/math.exp2:bf16.result\22
+// APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22hw/math.sqrt:bf16.result\22
+// APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22hw/math.tanh:bf16.result\22
+// APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22triton-atlas/arith.divf:bf16.result\22
+// APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22triton-atlas/math.exp:bf16.result@exp_clamp=true\22
+// APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22triton-atlas/math.rsqrt:bf16.result\22
+// APPROX-SAME: \22approx\22:false,{{[^}]*}}},\22id\22:\22triton-atlas/tt.clampf:bf16.result\22
+// APPROX-SAME: \22approx\22:false,{{[^}]*}}},\22id\22:\22triton-atlas/tt.reduce:addf:bf16.result\22
 
 // An f32 constant BF16 can't hold exactly (0.1) compiles: pass 5 rounds it, and the rule reports the difference.
 // CHECK-LABEL: module attributes
@@ -58,9 +71,9 @@ module {
 
 // -----
 
-// exp2 compiles to the VPU table, which atlas-mlir's exp2 rule doesn't cover.
+// exp2 of a runtime value compiles to the VPU table, with nothing to report as outside its domain.
 // CHECK-LABEL: module attributes
-// CHECK-SAME: id = "hw/math.exp2:bf16.result"
+// CHECK-SAME: i64, id = "hw/math.exp2:bf16.result"
 module {
   tt.func @exp2(%x: tensor<32x32xbf16>) {
     %r = math.exp2 %x : tensor<32x32xbf16>
@@ -207,7 +220,7 @@ module {
 // A -0 pad of a masked load that reaches a max.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: domain = true, id = "hw/arith.maximumf:bf16.result"
-// CHECK-SAME: id = "triton-atlas/tt.load:masked.result"
+// CHECK-SAME: i64, id = "triton-atlas/tt.load:masked.result"
 module {
   tt.func @max_minus_zero_pad(%p: !tt.ptr<bf16>, %a: tensor<32xbf16>) {
     %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
@@ -276,7 +289,7 @@ module {
 // CHECK-LABEL: module attributes
 // CHECK-SAME: domain = true, id = "hw/float.nan"
 // CHECK-SAME: id = "triton-atlas/math.exp:bf16.result@exp_clamp=true"
-// CHECK-SAME: id = "triton-atlas/tt.load:masked.result"
+// CHECK-SAME: i64, id = "triton-atlas/tt.load:masked.result"
 module {
   tt.func @inf_pad_into_exp(%p: !tt.ptr<bf16>) {
     %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
@@ -398,10 +411,10 @@ module {
 
 // -----
 
-// An f32 op that the f32 policy retypes to BF16 has the domain of its BF16 rule.
+// An f32 op that the f32 policy retypes to BF16 has the domain of its BF16 rule. The f32 record carries none.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: domain = true, id = "hw/math.exp2:bf16.result"
-// CHECK-SAME: id = "triton-atlas/f32.result@f32_arithmetic=bf16"
+// CHECK-SAME: i64, id = "triton-atlas/f32.result@f32_arithmetic=bf16"
 module {
   tt.func @exp2_f32_fraction() {
     %half = arith.constant dense<5.000000e-01> : tensor<32x32xf32>
@@ -415,7 +428,7 @@ module {
 // The same for the f32 divide: a denominator of 0 through a widening cast.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: domain = true, id = "triton-atlas/arith.divf:bf16.result"
-// CHECK-SAME: id = "triton-atlas/f32.result@f32_arithmetic=bf16"
+// CHECK-SAME: i64, id = "triton-atlas/f32.result@f32_arithmetic=bf16"
 module {
   tt.func @divide_by_zero_f32(%a: tensor<32x32xbf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>

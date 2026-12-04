@@ -136,9 +136,14 @@ class MetadataExportTest(unittest.TestCase):
         self.assertEqual(defaults.add_rounding, "rne")
         self.assertIs(defaults.exp_clamp, True)
         self.assertEqual(defaults.f32_arithmetic, "bf16")
-        for kwargs in ({"add_rounding": "nearest"}, {"matmul_unit": "mxu2"}, {"exp_clamp":
-                                                                              1}, {"dot_bf16_operands": "quantize_fp8"},
-                       {"dot_fp8_scales": (("k.py:1:1", 0, 0), )}, {"numerics_explicit": ("layout", )}):
+        for kwargs in (
+            {"add_rounding": "nearest"},
+            {"matmul_unit": "mxu2"},
+            {"exp_clamp": 1},
+            {"dot_bf16_operands": "quantize_fp8"},
+            {"dot_fp8_scales": (("k.py:1:1", 0, 0), )},
+            {"numerics_explicit": ("layout", )},
+        ):
             with self.assertRaises(ValueError):
                 compiler.AtlasOptions(**kwargs)
         quantize = compiler.AtlasOptions(dot_bf16_operands="quantize_fp8", dot_fp8_scales=[("k.py:9:1", 1, 2),

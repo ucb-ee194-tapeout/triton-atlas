@@ -13,7 +13,7 @@
 
 | Option | Values | Default | Meaning |
 |---|---|---|---|
-| `add_rounding` | truncate, rne | rne | How a BF16 add or sub rounds its f32 sum: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does (not lowered yet, so an add or sub is refused). |
+| `add_rounding` | truncate, rne | rne | How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot and f32 adds retyped to BF16 included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does (not lowered yet, so such an add or sub is refused). It does not cover a tl.sum row reduction: its adds across tiles always truncate, even under rne, and rule triton-atlas/tt.reduce:addf:bf16.result reports that in differs_torch. |
 | `dot_bf16_operands` | refuse, quantize_fp8 | refuse | a BF16 tl.dot operand is refused, or quantized to FP8 with the scales in dot_fp8_scales |
 | `exp_clamp` | false, true | true | insert max(x, -200) before the exp table |
 | `f32_arithmetic` | bf16, refuse | bf16 | whether f32 element-wise work runs in BF16 (and is reported) or is refused |
@@ -137,6 +137,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Differs from torch | two roundings and the table's error, where torch rounds the quotient once. |
 | Differs from atlas-mlir | every BF16 code compiles, a wider domain than atlas-mlir's bounded reciprocal (a positive normal denominator in 2^-63..2^63) (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/pointwise_math.py:23-31,139-154) (atlas-mlir/arith.divf:bf16.result). |
 | Differs from atlascc | two roundings and the reciprocal table's error, where atlascc divides in f32 and rounds once (atlascc/float.result). |
+| Approximation declared by | atlas-mlir/arith.divf:bf16.result |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`triton-atlas/arith.divf:bf16.result#hw`](#source-triton-atlasarithdivfbf16resulthw) (hw) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
 
@@ -538,6 +539,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Inputs | operand 0: a signed zero or a normal value with magnitude at most 80 |
 | Differs from torch | a table approximation of exp. For finite x <= -336 the result is not exp(x): +inf at -336 and 2.6e10 at -1000 (read from the RTL table at the penguin-perfmodel pin); -inf gives +0. |
 | Differs from atlascc | a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result). |
+| Approximation declared by | atlas-mlir/math.exp:bf16.result |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`hw/math.exp:bf16.result@exp_clamp=false#hw`](#source-hwmathexpbf16resultexp_clampfalsehw) (hw)
 
@@ -552,6 +554,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Inputs | operand 0: a signed zero or a normal value with magnitude at most 80 |
 | Differs from torch | as hw/math.exp:bf16.result@exp_clamp=false on [-200, +inf); below -200 the result is the table's value at -200, which is +0. |
 | Differs from atlascc | a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result). |
+| Approximation declared by | atlas-mlir/math.exp:bf16.result |
 | Note | The clamp applies to math.exp only; math.exp2 is never clamped (hw/math.exp2:bf16.result). On \|x\| <= 80 (the Inputs range) the clamp returns x unchanged, so the result equals hw/math.exp:bf16.result@exp_clamp=false there. |
 
 Sources: [`triton-atlas/math.exp:bf16.result@exp_clamp=true#hw`](#source-triton-atlasmathexpbf16resultexp_clamptruehw) (hw) · [`triton-atlas/exp-clamp-option`](#source-triton-atlasexp-clamp-option) (triton-atlas) · [`triton-atlas/exp-clamp-default-on`](#source-triton-atlasexp-clamp-default-on) (triton-atlas) · [`triton-atlas/exp-clamp-wired-in-spec-pr`](#source-triton-atlasexp-clamp-wired-in-spec-pr) (triton-atlas)
@@ -621,6 +624,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Replaces | hw/math.rsqrt:bf16.result |
 | Differs from torch | two table approximations compound; negative inputs give rcp(sqrt(\|x\|)) where torch gives NaN. |
 | Differs from atlascc | two VPU table approximations, where atlascc computes the function on the host CPU (atlascc/float.result). |
+| Approximation declared by | atlas-mlir/math.rsqrt:bf16.result |
 | Note | The VPU has no reciprocal square root instruction. |
 
 Sources: [`triton-atlas/math.rsqrt:bf16.result#hw`](#source-triton-atlasmathrsqrtbf16resulthw) (hw) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
@@ -672,6 +676,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Inputs | operand 0: a positive normal value in [2^-63, 2^63] |
 | Differs from torch | a table approximation; the sign is ignored, so sqrt(-4) = 2 where torch gives NaN. |
 | Differs from atlascc | a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result). |
+| Approximation declared by | atlas-mlir/math.sqrt:bf16.result |
 
 Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.tables.result#atlas-mlir`](#source-hwvputablesresultatlas-mlir) (atlas-mlir) · [`hw/math.sqrt:bf16.result#hw`](#source-hwmathsqrtbf16resulthw) (hw)
 
@@ -704,6 +709,7 @@ Sources: [`hw/vpu.tables.result`](#source-hwvputablesresult) (hw) · [`hw/vpu.ta
 | Domain | every BF16 code. |
 | Differs from torch | Q16 truncation, 32-entry interpolation and exactly 1 at \|x\| >= 4, not torch's tanh rounded once. |
 | Differs from atlascc | a VPU table approximation, where atlascc computes the function on the host CPU (atlascc/float.result). |
+| Approximation declared by | atlas-mlir/math.tanh:bf16.result |
 
 Sources: [`hw/math.tanh:bf16.result#hw`](#source-hwmathtanhbf16resulthw) (hw) · [`hw/math.tanh:bf16.result#atlas-mlir`](#source-hwmathtanhbf16resultatlas-mlir) (atlas-mlir)
 
