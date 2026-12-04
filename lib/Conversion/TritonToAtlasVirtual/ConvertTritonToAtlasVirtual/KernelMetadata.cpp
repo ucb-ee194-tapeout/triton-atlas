@@ -1,0 +1,241 @@
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v4), from the slots the
+// emission walk read and the numerics tags on the module.
+#include "Emitter.h"
+#include "triton-atlas/Target/AtlasTarget.h"
+
+#include "Atlas/AtlasBoundaryABI.h"
+#include "llvm/Support/JSON.h"
+
+#include <map>
+#include <set>
+
+namespace mlir::triton {
+namespace {
+
+std::string typeName(Type type) {
+  std::string text;
+  llvm::raw_string_ostream(text) << type;
+  return text;
+}
+
+llvm::json::Array array(ArrayRef<int64_t> values) {
+  llvm::json::Array out;
+  for (int64_t value : values)
+    out.push_back(value);
+  return out;
+}
+
+llvm::json::Object slotJson(ttatlas::SlotAttr slot) {
+  llvm::json::Object out;
+  bool constant = slot.getKind() == ttatlas::SlotKind::constant;
+  out["index"] = slot.getIndex();
+  out["kind"] = ttatlas::stringifySlotKind(slot.getKind());
+  out["role"] = ttatlas::stringifySlotRole(slot.getRole());
+  out["vector_layout"] = ttatlas::stringifyVectorLayout(slot.getVectorLayout());
+  out["transposed"] = slot.getTransposed();
+  out["host_dtype"] = typeName(slot.getHostDtype());
+  out["tile_dtype"] = typeName(slot.getTileDtype());
+  out["block"] = array(slot.getBlock());
+  out["valid"] = array(slot.getValid());
+  if (constant) {
+    llvm::json::Array pattern;
+    for (const APInt &bits : slot.getPattern().getValues<APInt>())
+      pattern.push_back(static_cast<int64_t>(bits.getZExtValue()));
+    out["pattern"] = std::move(pattern);
+    return out;
+  }
+  out["arg"] = slot.getArg();
+  out["offset"] = slot.getOffset();
+  out["row_stride"] = slot.getRowStride();
+  out["col_stride"] = slot.getColStride();
+  // The raw bits of `other` in the tile dtype (it may be written in the host
+  // dtype); absent means 0.
+  if (FloatAttr other = slot.getOther()) {
+    APFloat value = other.getValue();
+    bool lost;
+    value.convert(cast<FloatType>(slot.getTileDtype()).getFloatSemantics(),
+                  APFloat::rmNearestTiesToEven, &lost);
+    out["other"] = static_cast<int64_t>(value.bitcastToAPInt().getZExtValue());
+  } else {
+    out["other"] = nullptr;
+  }
+  return out;
+}
+
+// A JSON list held in a string tag; empty when the tag is absent.
+llvm::json::Array jsonListTag(ModuleOp module, const Twine &tag) {
+  auto text = module->getAttrOfType<StringAttr>(tag.str());
+  if (!text)
+    return {};
+  llvm::Expected<llvm::json::Value> parsed = llvm::json::parse(text.getValue());
+  if (!parsed) {
+    llvm::consumeError(parsed.takeError());
+    return {};
+  }
+  const llvm::json::Array *list = parsed->getAsArray();
+  return list ? *list : llvm::json::Array();
+}
+
+// The spec's entry for a rule id; the module records ids only.
+const ttatlas::numerics::RuleInfo &ruleOf(StringRef id) {
+  std::optional<ttatlas::numerics::Rule> rule = ttatlas::numerics::findRule(id);
+  assert(rule && "the module records only ids of the spec's rules");
+  return ttatlas::numerics::ruleInfo(*rule);
+}
+
+// The manifest's `numerics` block (schema: ttatlas.kernel.v4.schema.json):
+// every option's effective value and whether the user set it, the options whose
+// value differs from the profile's default, the rules the lowering applied with
+// what each reports (status, authority, flags, bound), and the type changes
+// (recordRule in Numerics.h). The module's tags were verified when they were
+// set.
+llvm::json::Object numericsJson(ModuleOp module) {
+  llvm::json::Array explicitNames =
+      jsonListTag(module, ttatlas::kNumericsExplicit);
+  auto isExplicit = [&](StringRef name) {
+    return llvm::any_of(explicitNames, [&](const llvm::json::Value &value) {
+      return value.getAsString() == name;
+    });
+  };
+
+  // The value an option has under the profile when the user sets nothing: the
+  // profile's default, else the option's own.
+  StringRef profile = ttatlas::numericsOption(module, "numerics_profile");
+  std::map<std::string, std::string> profileDefaults;
+#define TTATLAS_NUMERICS_PROFILE_DEFAULT(p, name, value)                       \
+  if (profile == p)                                                            \
+    profileDefaults[name] = value;
+#include "triton-atlas/Target/Numerics/numerics_options.inc"
+
+  llvm::json::Object options;
+  llvm::json::Array changed;
+  auto add = [&](StringRef name, StringRef kind, StringRef optionDefault) {
+    auto typed = [&](StringRef text) -> llvm::json::Value {
+      return kind == "bool" ? llvm::json::Value(text == "true")
+                            : llvm::json::Value(text.str());
+    };
+    llvm::json::Value value = nullptr;
+    llvm::json::Value dflt = nullptr;
+    bool differs;
+    if (kind == "dot_scales") {
+      llvm::json::Array scales =
+          jsonListTag(module, Twine(ttatlas::kNumericsPrefix) + name);
+      differs = !scales.empty();
+      value = std::move(scales);
+      dflt = llvm::json::Array();
+    } else {
+      StringRef text = ttatlas::numericsOption(module, name);
+      auto found = profileDefaults.find(name.str());
+      StringRef dfltText =
+          found == profileDefaults.end() ? optionDefault : found->second;
+      differs = text != dfltText;
+      value = typed(text);
+      dflt = typed(dfltText);
+    }
+    // The profile is what the defaults are of, so it is not one of them.
+    if (differs && name != "numerics_profile")
+      changed.push_back(llvm::json::Object{{"name", name.str()},
+                                           {"value", value},
+                                           {"default", std::move(dflt)}});
+    options[name] = llvm::json::Object{{"value", std::move(value)},
+                                       {"explicit", isExplicit(name)}};
+  };
+#define TTATLAS_NUMERICS_OPTION(name, kind, def, values) add(name, #kind, def);
+#include "triton-atlas/Target/Numerics/numerics_options.inc"
+
+  llvm::json::Array rules, typeChanges;
+  if (auto records = module->getAttrOfType<ArrayAttr>(ttatlas::kNumericsRules))
+    for (auto record : records.getAsRange<DictionaryAttr>()) {
+      StringRef id = cast<StringAttr>(record.get("id")).getValue();
+      StringRef site = cast<StringAttr>(record.get("site")).getValue();
+      StringRef loc = cast<StringAttr>(record.get("loc")).getValue();
+      int64_t count = cast<IntegerAttr>(record.get("count")).getInt();
+      const ttatlas::numerics::RuleInfo &rule = ruleOf(id);
+      rules.push_back(llvm::json::Object{
+          {"id", id},
+          {"site", site},
+          {"loc", loc},
+          {"count", count},
+          {"status", rule.status},
+          {"authority", rule.authority},
+          {"flags",
+           llvm::json::Object{
+               {"differs_torch", !rule.differsFromTorch.empty()},
+               {"differs_atlas_mlir", !rule.differsFromAtlasMlir.empty()},
+               {"approx", rule.authority == "atlas-mlir"},
+               {"assumes_domain", rule.assumesDomain}}},
+          {"bound", rule.differsFromTorch}});
+      if (!rule.retype.empty())
+        typeChanges.push_back(llvm::json::Object{{"site", site},
+                                                 {"loc", loc},
+                                                 {"count", count},
+                                                 {"change", rule.retype}});
+    }
+  return llvm::json::Object{{"options", std::move(options)},
+                            {"options_changed", std::move(changed)},
+                            {"type_changes", std::move(typeChanges)},
+                            {"rules", std::move(rules)}};
+}
+
+} // namespace
+
+LogicalResult attachKernelMetadata(func::FuncOp function,
+                                   const SlotTables &tables) {
+  auto fail = [&](const Twine &reason) {
+    return ttatlas::emitUnsupported(function, reason);
+  };
+  for (const auto *table : {&tables.inputs, &tables.outputs}) {
+    int32_t expected = 0;
+    for (const auto &entry : *table)
+      if (entry.first != expected++)
+        return fail("slot indices must be dense from zero (a slot no tile "
+                    "reads leaves a gap)");
+  }
+  if (tables.inputs.empty() || tables.outputs.empty())
+    return fail("placement needs at least one input and one output slot");
+
+  ModuleOp module = function->getParentOfType<ModuleOp>();
+  int64_t base = ttatlas::target::kDefaultDramBase;
+  if (Attribute attr = module->getAttr(ttatlas::kDramBase)) {
+    auto integer = dyn_cast<IntegerAttr>(attr);
+    if (!integer || !integer.getType().isSignlessInteger(64))
+      return fail("ttatlas.dram_base must be i64");
+    base = integer.getInt();
+  }
+  if (base < 0 || base > 0xffffffffLL ||
+      tables.inputs.size() >
+          (0x100000000ULL - base) / ttatlas::target::kSlotBytes)
+    return fail("input slot window exceeds 32-bit Atlas DRAM");
+  int64_t outputBase = base + static_cast<int64_t>(tables.inputs.size()) *
+                                  ttatlas::target::kSlotBytes;
+  Builder builder(function.getContext());
+  function->setAttr("atlas.input_dram_base", builder.getI64IntegerAttr(base));
+  function->setAttr("atlas.output_dram_base",
+                    builder.getI64IntegerAttr(outputBase));
+  auto abi = atlas::AtlasBoundaryABI::read(function);
+  if (failed(abi) || failed(abi->verifySpans(function)))
+    return failure();
+
+  llvm::json::Object manifest;
+  manifest["version"] = 4;
+  manifest["name"] = function.getSymName();
+  manifest["dram_base"] =
+      llvm::json::Object{{"input", base}, {"output", outputBase}};
+  for (auto [name, table] :
+       {std::pair<StringRef, const std::map<int32_t, ttatlas::SlotAttr> *>{
+            "inputs", &tables.inputs},
+        {"outputs", &tables.outputs}}) {
+    llvm::json::Array slots;
+    for (const auto &entry : *table)
+      slots.push_back(slotJson(entry.second));
+    manifest[name] = std::move(slots);
+  }
+  manifest["grid"] = llvm::json::Array{1, 1, 1};
+  manifest["numerics"] = numericsJson(module);
+  std::string text;
+  llvm::raw_string_ostream(text) << llvm::json::Value(std::move(manifest));
+  function->setAttr(ttatlas::kKernel, builder.getStringAttr(text));
+  return success();
+}
+
+} // namespace mlir::triton

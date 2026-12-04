@@ -29,7 +29,7 @@ endif()
 file(GLOB _mlir_archives "${LLVM_LIBRARY_DIR}/libMLIR*.a" "${LLVM_LIBRARY_DIR}/libLLVM*.a")
 
 # The language server.
-add_executable(triton-atlas-lsp EXCLUDE_FROM_ALL triton-atlas-lsp.cpp)
+add_executable(triton-atlas-lsp EXCLUDE_FROM_ALL triton-atlas-lsp/triton-atlas-lsp.cpp)
 add_dependencies(triton-atlas-lsp MLIRAtlas)
 set_target_properties(
     triton-atlas-lsp
@@ -61,7 +61,7 @@ target_link_libraries(
 
 # triton-atlas-opt: also every upstream MLIR pass and MLIR's opt driver. It loads our plugin at runtime, so it needs
 # the plugin built, and TRITON_ATLAS_PLUGIN tells it where.
-add_executable(triton-atlas-opt EXCLUDE_FROM_ALL triton-atlas-opt.cpp)
+add_executable(triton-atlas-opt EXCLUDE_FROM_ALL triton-atlas-opt/triton-atlas-opt.cpp)
 add_dependencies(triton-atlas-opt TritonAtlasBackend)
 target_compile_definitions(triton-atlas-opt PRIVATE TRITON_ATLAS_PLUGIN="$<TARGET_FILE:TritonAtlasBackend>")
 set_target_properties(

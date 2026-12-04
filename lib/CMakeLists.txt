@@ -1,2 +1,2 @@
-add_subdirectory(TTAtlas)
-add_subdirectory(TritonToAtlasVirtual)
+add_subdirectory(Dialect/TTAtlas)
+add_subdirectory(Conversion/TritonToAtlasVirtual)

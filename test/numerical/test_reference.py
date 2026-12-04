@@ -2,7 +2,9 @@
 from fractions import Fraction
 import unittest
 
-from reference import bf16, deterministic_inputs, fp8, matmul_relu, round_bf16
+from reference import (acc_to_fp8, add, bf16, column_sum, deterministic_inputs, fp8, from_fp8, golden_path,
+                       inner_product_dot, matmul_relu, maximum, minimum, mul, mxu0_chain, mxu1_chain, mxu_matmul,
+                       round_bf16, row_sum, sub, systolic_dot, to_fp8, unary)
 
 
 class ReferenceTest(unittest.TestCase):
@@ -47,6 +49,87 @@ class ReferenceTest(unittest.TestCase):
             identity[i * 32 + i] = 0x38
         expected = b"".join(round_bf16(max(fp8(code), 0)).to_bytes(2, "little") for code in a)
         self.assertEqual(matmul_relu(a, identity), expected)
+
+    def test_mxu0_chain_agrees_with_the_exact_rational_reference(self):
+        # Two independent derivations of MXU0 on the fixture: the rtl-math port and the exact-rational reference.
+        a, b = deterministic_inputs()
+        codes = [maximum(x, 0) for x in mxu_matmul(a, b, 32, 32, 32, mxu0_chain)]
+        self.assertEqual(b"".join(x.to_bytes(2, "little") for x in codes), matmul_relu(a, b))
+
+    def test_mxu1_chain_is_ascending_k32_slices_zero_padded(self):
+        a, w = (list(tile[:64]) for tile in deterministic_inputs())
+        first = inner_product_dot(a[:32], w[:32], 0)
+        self.assertEqual(mxu1_chain(a, w), inner_product_dot(a[32:], w[32:], first))
+        # K = 40: the second instruction holds 8 values, then zero codes
+        padded = inner_product_dot(a[32:40] + [0] * 24, w[32:40] + [0] * 24, first)
+        self.assertEqual(mxu1_chain(a[:40], w[:40]), padded)
+
+
+def _hex(field):
+    return int(field, 16)
+
+
+def _hexes(field):
+    return [_hex(x) for x in field.split(",")]
+
+
+# golden.txt tag -> the function that computes a case's result from its fields before the expected one,
+# as rtl-math/tests/golden.rs pairs them
+GOLDEN_CHECKS = {
+    "fma": lambda x: systolic_dot([_hex(x[0])], [_hex(x[1])], _hex(x[2])),
+    "sa": lambda x: systolic_dot(_hexes(x[0]), _hexes(x[1]), _hex(x[2])),
+    "ipt": lambda x: inner_product_dot(_hexes(x[0]), _hexes(x[1]), _hex(x[2])),
+    "pack": lambda x: to_fp8(_hex(x[0]), _hex(x[1])),
+    "quant": lambda x: acc_to_fp8(_hex(x[0]), _hex(x[1])),
+    "unpack": lambda x: from_fp8(_hex(x[0]), _hex(x[1])),
+    "add": lambda x: add(_hex(x[0]), _hex(x[1])),
+    "sub": lambda x: sub(_hex(x[0]), _hex(x[1])),
+    "mul": lambda x: mul(_hex(x[0]), _hex(x[1])),
+    "min": lambda x: minimum(_hex(x[0]), _hex(x[1])),
+    "max": lambda x: maximum(_hex(x[0]), _hex(x[1])),
+    "rowsum": lambda x: row_sum(_hexes(x[0])),
+    "colsum": lambda x: column_sum(_hexes(x[0])),
+    "unary": lambda x: unary(x[0], _hex(x[1])),
+}
+
+
+class RtlMathGoldenTest(unittest.TestCase):
+    """reference.py's rtl-math port against penguin-perfmodel's golden cases. Needs PENGUIN_PERFMODEL."""
+
+    def test_golden_cases(self):
+        lines = golden_path().read_text().splitlines()
+        self.assertTrue(lines, "golden.txt is empty")
+        wrong = []
+        for number, line in enumerate(lines, 1):
+            tag, *fields = line.split()
+            got = GOLDEN_CHECKS[tag](fields[:-1])
+            if got != _hex(fields[-1]):
+                wrong.append(f"line {number}: {line}: got {got:x}")
+        self.assertEqual(wrong, [], f"{len(wrong)} of {len(lines)} golden cases wrong")
+
+    def test_inner_product_normalizes_short_sums(self):
+        # Sums that cancel to fewer than eight bits, which INToRecFN normalizes: two 32-term passes of a
+        # SmolVLA qk matmul seen on silicon and in RTL simulation. From penguin-perfmodel
+        # rtl-math/tests/golden.rs `inner_product_normalizes_short_sums` at bb2d5cd.
+        a46 = [
+            219, 180, 224, 235, 100, 91, 110, 113, 241, 96, 200, 104, 68, 231, 240, 110, 225, 81, 234, 233, 103, 105,
+            100, 222, 236, 229, 241, 109, 236, 97, 84, 104
+        ]
+        w46 = [
+            93, 191, 104, 220, 112, 105, 219, 198, 236, 75, 95, 233, 222, 234, 236, 109, 105, 217, 91, 108, 233, 110,
+            84, 227, 89, 241, 84, 49, 91, 81, 79, 178
+        ]
+        a47 = [
+            213, 238, 234, 193, 228, 196, 218, 111, 230, 116, 109, 112, 233, 79, 102, 220, 101, 112, 233, 178, 74, 76,
+            205, 233, 232, 91, 230, 104, 236, 220, 236, 102
+        ]
+        w47 = [
+            93, 224, 225, 84, 234, 231, 240, 212, 229, 193, 114, 104, 218, 240, 96, 104, 223, 217, 82, 83, 100, 220,
+            232, 106, 233, 227, 232, 225, 76, 234, 221, 235
+        ]
+        # -48 anchor units (six bits), and +64 (seven)
+        self.assertEqual(inner_product_dot(a46, w46, 0xC717), 0xBDC0)
+        self.assertEqual(inner_product_dot(a47, w47, 0xC702), 0x3E00)
 
 
 if __name__ == "__main__":

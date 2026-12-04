@@ -49,9 +49,11 @@ def probe(output, atlas_bin, dram_base, debug=False, triton_atlas_opt=DEFAULT_TR
         "triton_compile": False, "machine_lowering": False, "instruction_emission": False, "numerical_execution": False,
         "debug": debug
     }
+    # The reference is MXU0's per-multiply-add rounding; the default unit is MXU1.
+    options = {"dram_base": dram_base, "matmul_unit": "mxu0"}
     try:
         compiled = triton.compile(ASTSource(matmul_relu, {"A": "*fp8e4nv", "B": "*fp8e4nv", "C": "*fp32"}),
-                                  target=GPUTarget("atlas", "virtual", 1), options={"dram_base": dram_base})
+                                  target=GPUTarget("atlas", "virtual", 1), options=options)
         virtual = compiled.asm["atlas_virtual"]
         if isinstance(virtual, bytes):
             virtual = virtual.decode()
