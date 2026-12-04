@@ -252,3 +252,15 @@ def tail_mask_k_loop(X, Y, K: tl.constexpr):
         mask = r[None, :] < K - k
         acc += tl.load(X + k * 32 + r[:, None] * 32 + r[None, :], mask=mask, other=0.0).to(tl.float32)
     tl.store(Y + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
+
+
+# Ours: a 64x32 @ 32x32 FP8 matmul whose rows split over a grid, BM rows per program, with an f32 scale before the BF16
+# result. The scale is what f32_arithmetic="refuse" refuses, so the autotune test has one config the compiler rejects.
+@triton.jit
+def matmul_scaled(A, Bm, C, BM: tl.constexpr):
+    m = tl.program_id(0) * BM + tl.arange(0, BM)
+    k = tl.arange(0, 32)
+    n = tl.arange(0, 32)
+    a = tl.load(A + m[:, None] * 32 + k[None, :])
+    b = tl.load(Bm + k[:, None] * 32 + n[None, :])
+    tl.store(C + m[:, None] * 32 + n[None, :], (tl.dot(a, b) * 0.5).to(tl.bfloat16))
