@@ -108,3 +108,22 @@ assert "ttg.convert_layout" in matmul.asm["glir"]
 assert "ttg.convert_layout" not in matmul.asm["ttir"]
 assert "tt.dot" in matmul.asm["ttir"]
 check_helper_lowering(matmul, "triton.experimental.gluon.language._standard.zeros", "atlas.virtual_mxu_reset")
+
+# One Gluon kernel also runs (TRITON_ATLAS_TARGET=npu, on penguin-perfmodel) when torch and the perfmodel binary are
+# there (make setup.perfmodel); x + x is exact in BF16, so rows 0-49 must be exactly 2x and rows 50-63 untouched.
+try:
+    import torch
+    from triton_atlas_backend import npu
+    npu.perfmodel()
+except (ImportError, RuntimeError) as error:
+    print(f"skip launch: {error}")
+else:
+    # The driver reads the target when Triton first asks for it, which nothing above has done.
+    os.environ["TRITON_ATLAS_TARGET"] = "npu"
+    torch.manual_seed(0)
+    x = torch.randn(64, 32).to(torch.bfloat16)
+    y = torch.full((64, 32), 7.0, dtype=torch.bfloat16)
+    masked_add[(1, )](x, y, LAYOUT=matrix_layout)
+    assert torch.equal(y[:50], x[:50] * 2), (y[:50] - x[:50] * 2).abs().max()
+    assert torch.equal(y[50:], torch.full((14, 32), 7.0, dtype=torch.bfloat16))
+    print("ok   launch masked_add")
