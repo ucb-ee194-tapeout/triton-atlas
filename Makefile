@@ -161,6 +161,13 @@ build.wheel: build/plugin/build.ninja ## build the wheel to hand out, in build/d
 test: build.tools ## run the lit tests in test/; T=<file or folder> runs some
 	+scripts/build.sh tests $(T)
 
+# The Inductor test inputs (test/inputs/inductor/), which make test reads but never regenerates. Needs PyTorch
+# (make setup.perfmodel installs it). UPDATE=1 rewrites them; run it after changing the torch pin, the backend's
+# settings or examples/inductor_models.py, and commit the result with that change.
+.PHONY: test.inductor
+test.inductor: build.plugin ## regenerate test/inputs/inductor from examples/inductor_models.py and compare; UPDATE=1 rewrites
+	scripts/build.sh tests_inductor $(UPDATE)
+
 .PHONY: test.numerical
 test.numerical: build.tools ## run matmul_relu on npu_model and compare every output (needs make setup.atlas.full)
 	scripts/build.sh numerical

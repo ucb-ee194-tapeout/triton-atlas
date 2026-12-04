@@ -4,6 +4,7 @@
 // ConversionTarget's callback) and "why not?" (the error).
 #include "ValidateTTIR.h"
 
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/UnitDims.h"
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -312,6 +313,19 @@ LogicalResult checkTrans(TransOp trans, EmitFn emit) {
   return success();
 }
 
+// A reshape that only adds or drops size-1 dimensions moves no element:
+// Inductor builds its pointer trees at rank 3 and reshapes the loaded tile to
+// 2-D. Pass 2 removes it by moving it to the loads and stores (Normalize.cpp),
+// and refuses a reshape it can't remove. Any other reshape moves data and has
+// no pattern.
+LogicalResult checkReshape(ReshapeOp reshape, EmitFn emit) {
+  if (!onlyMovesUnitDims(reshape.getSrc().getType(), reshape.getType()))
+    return fail(emit, "no lowering yet: this reshape moves elements; only one "
+                      "that adds or drops size-1 dimensions is accepted (pass "
+                      "2 removes it)");
+  return success();
+}
+
 // The one tt.bitcast Atlas has a meaning for: the uint8 codes of a
 // tl.dot_scaled operand read as E4M3 (Triton emits it, semantic.py
 // _bitcast_to_fp_type), from a uint8 load directly or through a uint8
@@ -498,6 +512,7 @@ LogicalResult checkConditions(Operation *op, EmitFn emit) {
       .Case([&](ReduceOp reduce) { return checkReduce(reduce, emit); })
       .Case([&](ExternElementwiseOp ext) { return checkExtern(ext, emit); })
       .Case([&](TransOp trans) { return checkTrans(trans, emit); })
+      .Case([&](ReshapeOp reshape) { return checkReshape(reshape, emit); })
       .Case([&](BitcastOp cast) { return checkBitcast(cast, emit); })
       .Case([&](DotScaledOp dot) { return checkDotScaled(dot, emit); })
       .Case([&](GetProgramIdOp pid) { return checkProgramId(pid, emit); })

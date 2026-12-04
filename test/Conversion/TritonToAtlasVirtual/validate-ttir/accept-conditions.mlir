@@ -101,3 +101,13 @@ module attributes {ttatlas.add_rounding = "truncate"} {
     tt.return
   }
 }
+
+// -----
+
+// A reshape that only adds or drops size-1 dimensions (pass 2 removes it).
+// CHECK-LABEL: tt.func @unit_dim_reshape
+// CHECK: tt.reshape
+tt.func @unit_dim_reshape(%x: tensor<32x1x32xbf16>) -> tensor<32x32xbf16> {
+  %y = tt.reshape %x : tensor<32x1x32xbf16> -> tensor<32x32xbf16>
+  tt.return %y : tensor<32x32xbf16>
+}

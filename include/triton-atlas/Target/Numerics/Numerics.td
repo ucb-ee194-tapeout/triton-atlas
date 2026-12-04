@@ -302,6 +302,7 @@ def : NeutralOp<"tt.make_range", "integer index">;
 def : NeutralOp<"tt.splat", "data movement, exact">;
 def : NeutralOp<"tt.broadcast", "data movement, exact">;
 def : NeutralOp<"tt.expand_dims", "data movement, exact">;
+def : NeutralOp<"tt.reshape", "data movement, exact (only a reshape that adds or drops size-1 dimensions passes pass 1; pass 2 removes it)">;
 def : NeutralOp<"tt.trans", "data movement, exact (FP8 codes too, including a tt.dot second operand or a tt.dot_scaled rhs); the BF16 transpose in front of a quantized tt.dot is handled by moving the PACK in front of it, so the transpose stays FP8">;
 def : NeutralOp<"tt.bitcast", "data movement, exact: a loaded uint8 tl.dot_scaled operand read as the E4M3 codes it holds (the u8 load is the tt.load:u8 site)">;
 def : NeutralOp<"tt.addptr", "addressing">;

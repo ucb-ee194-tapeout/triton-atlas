@@ -3,10 +3,12 @@
 // chain's accumulator when fold_bias_into_dot is on, and rewrites tt.clampf
 // and arith.negf into ops Atlas has (a max then a min, a multiply by -1), a
 // libdevice extern into its math op, and a tl.dot_scaled into a tt.dot and
-// two rescaling multiplies.
+// two rescaling multiplies. It also removes the size-1 dimensions Inductor
+// puts in its kernels (see "Unit dimensions" below).
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/BiasAdd.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/UnitDims.h"
 #include "triton-atlas/Target/AtlasTarget.h"
 
 #include "../ValidateTTIR/ValidateTTIR.h"
@@ -17,7 +19,10 @@
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
+
+#include <array>
 
 namespace mlir::triton {
 
@@ -295,6 +300,316 @@ void rewriteDotScaled(DotScaledOp dot) {
   dot.erase();
 }
 
+// Unit dimensions. Inductor builds a kernel's pointer trees at rank 3
+// (tensor<32x1x32>), loads at that rank and reshapes the tile to 2-D, loads a
+// bias as tensor<1x32> or tensor<1x32x1>, and stores a tensor<32x32x1>. Atlas's
+// packer takes a 2-D tile or a 1-D vector, so these patterns move the unit
+// dimensions out of the loads and stores. Each one only moves size-1
+// dimensions or an element-wise op past a broadcast, so no element changes.
+// Applied together until none matches:
+//   - a load or store with unit dimensions works at the shape without them (a
+//     vector load for a bias), with a tt.reshape on its pointers, mask and
+//     value;
+//   - that tt.reshape moves up through element-wise ops, broadcasts, splats,
+//     constants, tt.expand_dims and other reshapes, which cancels the
+//     reshapes Inductor wrote, and ends as tt.expand_dims where it only adds
+//     unit dimensions (a bias vector then goes through expand_dims and
+//     broadcast, the form passes 3 to 7 take);
+//   - an element-wise op on a broadcast's source moves after the broadcast,
+//     onto the full tile, which is how a row statistic's scale and epsilon
+//     reach passes 3 to 7.
+// A tt.reshape left after this is an error (pass 1 let it through only because
+// it moves unit dimensions).
+SmallVector<int64_t> dropUnits(ArrayRef<int64_t> shape) {
+  return llvm::to_vector(
+      llvm::make_filter_range(shape, [](int64_t size) { return size != 1; }));
+}
+
+// `value` reshaped to `shape`; the value itself if it has that shape.
+Value reshapeTo(PatternRewriter &rewriter, Location loc, Value value,
+                ArrayRef<int64_t> shape) {
+  if (cast<RankedTensorType>(value.getType()).getShape() == shape)
+    return value;
+  return ReshapeOp::create(rewriter, loc, shape, value);
+}
+
+// `op` with its operands and result type replaced: a copy, so attributes
+// (flags, cache policy) carry over.
+Operation *cloneWith(PatternRewriter &rewriter, Operation *op,
+                     ArrayRef<Value> operands, ArrayRef<int64_t> shape) {
+  Operation *copy = rewriter.clone(*op);
+  rewriter.modifyOpInPlace(copy, [&] {
+    copy->setOperands(operands);
+    copy->getResult(0).setType(
+        cast<RankedTensorType>(op->getResult(0).getType()).clone(shape));
+  });
+  return copy;
+}
+
+// Whether `op` is element-wise on tensors of one shape (one result, every
+// operand a tensor of the result's shape).
+bool isTensorElementwise(Operation *op) {
+  if (!op->hasTrait<OpTrait::Elementwise>() || op->getNumResults() != 1)
+    return false;
+  auto type = dyn_cast<RankedTensorType>(op->getResult(0).getType());
+  return type && llvm::all_of(op->getOperandTypes(), [&](Type operand) {
+           auto tensor = dyn_cast<RankedTensorType>(operand);
+           return tensor && tensor.getShape() == type.getShape();
+         });
+}
+
+// reshape(expand_dims(x)) = reshape(x): an expand_dims only adds a unit
+// dimension. The other cases of a reshape that disappears or merges (an
+// identity reshape, a reshape of a reshape, of a splat or of a constant) are
+// Triton's own canonicalization patterns, added in removeUnitDims.
+struct AbsorbExpandDims : OpRewritePattern<ReshapeOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(ReshapeOp op,
+                                PatternRewriter &rewriter) const override {
+    auto expand = op.getSrc().getDefiningOp<ExpandDimsOp>();
+    if (!expand || !onlyMovesUnitDims(op.getSrc().getType(), op.getType()))
+      return failure();
+    rewriter.replaceOp(op, reshapeTo(rewriter, op.getLoc(), expand.getSrc(),
+                                     op.getType().getShape()));
+    return success();
+  }
+};
+
+// reshape(f(x, y)) = f(reshape(x), reshape(y)) for an element-wise f. A
+// multi-use f is cloned per reshaped use (a pointer offset shared by a load
+// and a store); the --cse after pass 2 merges identical clones.
+struct ReshapeThroughElementwise : OpRewritePattern<ReshapeOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(ReshapeOp op,
+                                PatternRewriter &rewriter) const override {
+    Operation *def = op.getSrc().getDefiningOp();
+    if (!def || !isTensorElementwise(def) ||
+        !onlyMovesUnitDims(op.getSrc().getType(), op.getType()))
+      return failure();
+    ArrayRef<int64_t> shape = op.getType().getShape();
+    SmallVector<Value> operands;
+    for (Value operand : def->getOperands())
+      operands.push_back(reshapeTo(rewriter, op.getLoc(), operand, shape));
+    rewriter.replaceOp(op, cloneWith(rewriter, def, operands, shape));
+    return success();
+  }
+};
+
+// reshape(broadcast(x)) = broadcast(reshape(x)): the broadcast source gets the
+// unit dimensions of the new shape, and keeps its own sizes where the shape has
+// a size other than 1.
+struct ReshapeThroughBroadcast : OpRewritePattern<ReshapeOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(ReshapeOp op,
+                                PatternRewriter &rewriter) const override {
+    auto broadcast = op.getSrc().getDefiningOp<BroadcastOp>();
+    if (!broadcast || !onlyMovesUnitDims(op.getSrc().getType(), op.getType()))
+      return failure();
+    ArrayRef<int64_t> from = broadcast.getType().getShape();
+    ArrayRef<int64_t> source = broadcast.getSrc().getType().getShape();
+    SmallVector<int64_t> shape;
+    unsigned next = 0;
+    for (int64_t size : op.getType().getShape()) {
+      if (size != 1) {
+        while (from[next] == 1)
+          ++next;
+        shape.push_back(source[next++]);
+      } else {
+        shape.push_back(1);
+      }
+    }
+    Value x = reshapeTo(rewriter, op.getLoc(), broadcast.getSrc(), shape);
+    rewriter.replaceOpWithNewOp<BroadcastOp>(op, op.getType(), x);
+    return success();
+  }
+};
+
+// A reshape that only adds unit dimensions is a chain of tt.expand_dims.
+struct ReshapeToExpandDims : OpRewritePattern<ReshapeOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(ReshapeOp op,
+                                PatternRewriter &rewriter) const override {
+    ArrayRef<int64_t> shape = op.getType().getShape();
+    if (!onlyMovesUnitDims(op.getSrc().getType(), op.getType()) ||
+        dropUnits(op.getSrc().getType().getShape()).size() !=
+            op.getSrc().getType().getRank() ||
+        op.getSrc().getType().getRank() == op.getType().getRank())
+      return failure();
+    Value value = op.getSrc();
+    for (auto [axis, size] : llvm::enumerate(shape))
+      if (size == 1)
+        value = ExpandDimsOp::create(rewriter, op.getLoc(), value, axis);
+    rewriter.replaceOp(op, value);
+    return success();
+  }
+};
+
+// A load of a tile with unit dimensions loads it without them, and a reshape
+// gives the users the old shape. A tile with nothing else (1x1) stays.
+struct SqueezeLoad : OpRewritePattern<LoadOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(LoadOp load,
+                                PatternRewriter &rewriter) const override {
+    auto type = dyn_cast<RankedTensorType>(load.getType());
+    if (!type)
+      return failure();
+    SmallVector<int64_t> shape = dropUnits(type.getShape());
+    if (shape.empty() || shape.size() == type.getRank())
+      return failure();
+    Location loc = load.getLoc();
+    // The reshapes come first: the copy has to follow the values it reads.
+    Value ptr = reshapeTo(rewriter, loc, load.getPtr(), shape);
+    Value mask = load.getMask()
+                     ? reshapeTo(rewriter, loc, load.getMask(), shape)
+                     : nullptr;
+    Value other = load.getOther()
+                      ? reshapeTo(rewriter, loc, load.getOther(), shape)
+                      : nullptr;
+    auto squeezed = cast<LoadOp>(rewriter.clone(*load));
+    rewriter.modifyOpInPlace(squeezed, [&] {
+      squeezed->getResult(0).setType(type.clone(shape));
+      squeezed.getPtrMutable().assign(ptr);
+      if (mask)
+        squeezed.getMaskMutable().assign(mask);
+      if (other)
+        squeezed.getOtherMutable().assign(other);
+    });
+    rewriter.replaceOp(
+        load, ReshapeOp::create(rewriter, loc, type.getShape(), squeezed));
+    return success();
+  }
+};
+
+// A store of a tile with unit dimensions stores it at the shape without them,
+// as long as that stays 2-D: a load can be a 1-D vector (a bias row), but a
+// 1-D store (an output vector) has no tile form passes 3 to 7 take.
+struct SqueezeStore : OpRewritePattern<StoreOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(StoreOp store,
+                                PatternRewriter &rewriter) const override {
+    auto type = dyn_cast<RankedTensorType>(store.getValue().getType());
+    if (!type)
+      return failure();
+    SmallVector<int64_t> shape = dropUnits(type.getShape());
+    if (shape.size() < 2 || shape.size() == type.getRank())
+      return failure();
+    Location loc = store.getLoc();
+    rewriter.modifyOpInPlace(store, [&] {
+      store.getPtrMutable().assign(
+          reshapeTo(rewriter, loc, store.getPtr(), shape));
+      store.getValueMutable().assign(
+          reshapeTo(rewriter, loc, store.getValue(), shape));
+      if (store.getMask())
+        store.getMaskMutable().assign(
+            reshapeTo(rewriter, loc, store.getMask(), shape));
+    });
+    return success();
+  }
+};
+
+// broadcast(f(x, c)) = f(broadcast(x), broadcast(c)) for an element-wise f that
+// keeps the element type (not a cast or a compare) and has no other user. It
+// is exact, but f then runs on the full 32x32 tile instead of a 32x1 or 1x32
+// vector: up to 32 times the element-wise work. It is needed because pass 3
+// makes a linalg op of each element-wise op, and the stage-4 contract takes a
+// linalg value only as a 32-long or 32x32 tile, packed straight from a load and
+// unpacked straight to a store; a 32x1 value that is neither fails it. A bias
+// cast stays before its broadcast (a cast of a load packs with the load).
+struct SinkBroadcast : OpRewritePattern<BroadcastOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(BroadcastOp op,
+                                PatternRewriter &rewriter) const override {
+    Operation *def = op.getSrc().getDefiningOp();
+    if (!def || !def->hasOneUse() || !isTensorElementwise(def) ||
+        def->hasTrait<OpTrait::ConstantLike>() ||
+        !llvm::all_of(def->getOperandTypes(), [&](Type operand) {
+          return getElementTypeOrSelf(operand) ==
+                 getElementTypeOrSelf(def->getResult(0));
+        }))
+      return failure();
+    ArrayRef<int64_t> shape = op.getType().getShape();
+    SmallVector<Value> operands;
+    for (Value operand : def->getOperands()) {
+      DenseElementsAttr constant;
+      auto type = cast<RankedTensorType>(operand.getType()).clone(shape);
+      if (matchPattern(operand, m_Constant(&constant)) && constant.isSplat())
+        operands.push_back(arith::ConstantOp::create(
+            rewriter, op.getLoc(), type, constant.resizeSplat(type)));
+      else
+        operands.push_back(
+            BroadcastOp::create(rewriter, op.getLoc(), type, operand));
+    }
+    rewriter.replaceOp(op, cloneWith(rewriter, def, operands, shape));
+    return success();
+  }
+};
+
+// Bounds on the rewrites below, far above what Inductor's kernels need (a few
+// iterations, a few hundred rewrites): reaching one means the patterns loop.
+// The rewrite bound is the one that catches a loop; the greedy driver drains
+// its worklist within one iteration.
+constexpr int64_t kMaxIterations = 256;
+constexpr int64_t kMaxRewrites = 100000;
+
+// What a stuck reshape feeds: the load or store it ends in, through
+// element-wise ops and broadcasts, and which operand of it (null if none).
+std::pair<Operation *, StringRef> memoryUse(Value value, unsigned depth = 0) {
+  for (OpOperand &use : value.getUses()) {
+    Operation *user = use.getOwner();
+    if (isa<LoadOp>(user))
+      return {user, std::array<StringRef, 3>{"pointer", "mask",
+                                             "other"}[use.getOperandNumber()]};
+    // Operand order as declared: tt.load (ptr, mask, other), tt.store (ptr,
+    // value, mask).
+    if (isa<StoreOp>(user))
+      return {user, std::array<StringRef, 3>{"pointer", "value",
+                                             "mask"}[use.getOperandNumber()]};
+    if (depth < 64 && user->getNumResults() == 1)
+      if (auto found = memoryUse(user->getResult(0), depth + 1); found.first)
+        return found;
+  }
+  return {nullptr, ""};
+}
+
+// Applies the patterns above, with Triton's own canonicalization of tt.reshape
+// (identity, reshape of reshape, of a splat or of a constant), to the whole
+// kernel, then refuses a reshape they could not remove, by name.
+LogicalResult removeUnitDims(ModuleOp module) {
+  RewritePatternSet patterns(module.getContext());
+  ReshapeOp::getCanonicalizationPatterns(patterns, module.getContext());
+  patterns
+      .add<AbsorbExpandDims, ReshapeThroughElementwise, ReshapeThroughBroadcast,
+           ReshapeToExpandDims, SqueezeLoad, SqueezeStore, SinkBroadcast>(
+          module.getContext());
+  GreedyRewriteConfig config;
+  config.setMaxIterations(kMaxIterations);
+  config.setMaxNumRewrites(kMaxRewrites);
+  if (failed(applyPatternsGreedily(module, std::move(patterns), config)))
+    return module.emitError("ttatlas-normalize: removing unit dimensions did "
+                            "not finish within ")
+           << kMaxIterations << " iterations and " << kMaxRewrites
+           << " rewrites";
+  WalkResult left = module.walk([](ReshapeOp reshape) {
+    if (!onlyMovesUnitDims(reshape.getSrc().getType(), reshape.getType())) {
+      reshape.emitError("ttatlas-normalize: tt.reshape moves elements, not "
+                        "only size-1 dimensions; it has no lowering");
+      return WalkResult::interrupt();
+    }
+    Operation *def = reshape.getSrc().getDefiningOp();
+    InFlightDiagnostic error = reshape.emitError(
+        "ttatlas-normalize: can't remove this tt.reshape of size-1 dimensions: "
+        "it follows ");
+    error << (def ? def->getName().getStringRef() : "a block argument")
+          << ", which it can't move past";
+    if (auto [user, operand] = memoryUse(reshape.getResult()); user)
+      error.attachNote(user->getLoc())
+          << "the reshape ends in the " << operand << " of this "
+          << user->getName().getStringRef();
+    return WalkResult::interrupt();
+  });
+  return failure(left.wasInterrupted());
+}
+
 // Tags the dots of a chain of two or more with their place in it. Tagged by
 // structure, not by loop index, so chains with no loop left also get tagged
 // and pass the stage-2 check: those Triton already unrolled
@@ -334,6 +649,8 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
     getOperation().walk([](ExternElementwiseOp ext) { rewriteExtern(ext); });
     getOperation().walk([](DotScaledOp dot) { rewriteDotScaled(dot); });
+    if (failed(removeUnitDims(getOperation())))
+      return signalPassFailure();
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
     DominanceInfo dominance(getOperation());
     int32_t id = 0;

@@ -7,8 +7,13 @@
 #
 # A row that passes every stage also runs a whole triton.compile, which must produce the "atlas_virtual" output.
 #
+# FILE_ROWS are the same table for kernels that arrive as TTIR text, not as a jit function: the Inductor kernels in
+# test/inputs/inductor/, which examples/inductor_models.py writes (make test.inductor regenerates them). They run the
+# same stages and skip triton.compile, which needs a jit function.
+#
 # LAUNCHES then run some of these kernels with kernel[grid](...) under TRITON_ATLAS_TARGET=npu, on penguin-perfmodel,
-# and compare the outputs with torch. They are skipped, with a note, when torch or the perfmodel binary is missing
+# and compare the outputs with torch. INDUCTOR_LAUNCHES do the same for whole models compiled with
+# torch.compile(backend="atlas"). They are skipped, with a note, when torch or the perfmodel binary is missing
 # (make setup.perfmodel provides both).
 #
 # Run it with lit (make test T=test/from-jit) or alone: python test/from-jit/test_from_jit.py, with triton-atlas-opt
@@ -19,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 # A private Triton cache, so a run never reuses or leaves compiled kernels behind.
 os.environ["TRITON_CACHE_DIR"] = tempfile.mkdtemp(prefix="ttatlas-from-jit-")
@@ -102,6 +108,43 @@ ROWS = [
     row("matmul_grid", kernels.matmul_grid, {"A": FP8, "Bm": FP8, "C": BF16, "N": "constexpr"}, constexprs={"N": 48}),
 ]
 
+INDUCTOR_INPUTS = Path(__file__).resolve().parents[1] / "inputs" / "inductor"
+
+
+def file_row(path, passes_ok=LAST, first_error=None):
+    """A row for the TTIR file test/inputs/inductor/<path>.ttir.mlir; passes_ok and first_error as in row()."""
+    return dict(name=f"inductor/{path}", file=INDUCTOR_INPUTS / f"{path}.ttir.mlir", passes_ok=passes_ok,
+                first_error=first_error)
+
+
+# The rows run with the default options plus add_rounding="truncate". A BF16 dot stops them in pass 1 (its operand
+# transpose, and a dot with no dot_fp8_scales entry), since the files have no source locations to name a dot by; the
+# launches below compile the same kernels with dot_bf16_operands="quantize_fp8".
+TRANS = r"unsupported tt\.trans: transposes bf16"
+F32_LOAD = r"unsupported tt\.load: an f32 source"
+FILE_ROWS = [
+    file_row("mlp1/triton_unk_fused_addmm_relu_t_0", passes_ok=0, first_error=TRANS),
+    file_row("mlp2/triton_unk_fused_addmm_t_0", passes_ok=0, first_error=TRANS),
+    file_row("mlp2/triton_unk_fused_addmm_relu_t_1", passes_ok=0, first_error=TRANS),
+    file_row("mlp3/triton_unk_fused_addmm_t_0", passes_ok=0, first_error=TRANS),
+    file_row("mlp3/triton_unk_fused_addmm_relu_t_1", passes_ok=0, first_error=TRANS),
+    file_row("mlp3/triton_unk_fused_addmm_relu_t_2", passes_ok=0, first_error=TRANS),
+    file_row("softmax/triton_unk_fused__softmax_0"),
+    file_row("layernorm/triton_unk_fused_native_layer_norm_0"),
+    file_row("attention_mlp/triton_unk_fused_addmm_t_0", passes_ok=0, first_error=TRANS),
+    file_row("attention_mlp/triton_unk_fused_addmm_mm_permute_t_1", passes_ok=0, first_error=TRANS),
+    file_row("attention_mlp/triton_unk_fused__softmax__to_copy_abs_all_amax_div_eq_mul_ne_sub_2", passes_ok=0,
+             first_error=r"unsupported arith\.cmpf"),
+    file_row("attention_mlp/triton_unk_fused__softmax_addmm_mm_t_3", passes_ok=0, first_error=F32_LOAD),
+    file_row("attention_mlp/triton_unk_fused_addmm_t_4", passes_ok=0, first_error=TRANS),
+    file_row("attention_mlp/triton_unk_fused_addmm_relu_t_5", passes_ok=0, first_error=TRANS),
+    file_row("smolvla_layer/triton_unk_fused__to_copy_mean_pow_0", passes_ok=5,
+             first_error=r"contract of pass 4 broken: linalg\.unpack read by something other than a tt\.store"),
+    file_row("smolvla_layer/triton_unk_fused__to_copy_add_mean_mm_mul_pow_rsqrt_t_1", passes_ok=0,
+             first_error=F32_LOAD),
+    file_row("smolvla_layer/triton_unk_fused_add_t_2", passes_ok=0, first_error=TRANS),
+]
+
 
 def fp8(*shape):
     import torch
@@ -152,6 +195,16 @@ def launch_skipped():
     return None
 
 
+def compare(name, cycles, out, expected, tolerance):
+    """Prints the cycles and the largest error; returns a list of failure messages."""
+    error = (out.float() - expected.float()).abs().max().item()
+    limit = tolerance * expected.float().abs().max().item()
+    print(f"     {cycles} cycles, max error {error:.4g} (allowed {limit:.4g})")
+    if not cycles > 0:
+        return [f"{name}: get_benchmarker reported {cycles} cycles"]
+    return [f"{name}: max error {error} exceeds {limit}"] if error > limit else []
+
+
 def check_launch(r):
     """Returns a list of failure messages for the launch."""
     import torch
@@ -160,13 +213,47 @@ def check_launch(r):
     inputs = r["inputs"]()
     out = r["out"](torch)
     cycles = driver.active.get_benchmarker()(lambda: r["fn"][r["grid"]](*inputs, out, **r["constexprs"]))
-    expected = r["reference"](*inputs)
-    error = (out.float() - expected).abs().max().item()
-    limit = r["tolerance"] * expected.abs().max().item()
-    print(f"     {cycles} cycles, max error {error:.4g} (allowed {limit:.4g})")
-    if not cycles > 0:
-        return [f"{r['name']}: get_benchmarker reported {cycles} cycles"]
-    return [f"{r['name']}: max error {error} exceeds {limit}"] if error > limit else []
+    return compare(r["name"], cycles, out, r["reference"](*inputs), r["tolerance"])
+
+
+# Whole models from examples/inductor_models.py, compiled with torch.compile(backend="atlas", dynamic=False) and run on
+# penguin-perfmodel. Each dot's operands are quantized to FP8 with exponents 0 (the models' values are of order 1).
+# `tolerance` is a fraction of the eager output's largest magnitude. Measured max error against the eager BF16 model
+# (seeded weights and input): mlp1 0.0938 (0.048 of the maximum), mlp2 0.0449 (0.052), mlp3 0.0291
+# (0.064), all under 0.08. The error is FP8's 3-bit mantissa on each operand plus the MXU's BF16 accumulator; relative
+# to the output it grows with depth. mlp1's pre-activations are negative for 48% of the elements (minimum -2.2), so a
+# missing ReLU there would be an error of that size, far above the tolerance. The dots' site keys come from the
+# backend's dump mode. add_rounding="truncate": under the default rne, the pinned penguin-perfmodel stops every mlp
+# kernel at a VMEM bank conflict ("dma.load ... VmemBank(2) taken") in a schedule the pinned atlas-mlir made, a
+# mismatch between the two pins; run with the model's --interlocked option, the rne kernels finish and match.
+INDUCTOR_LAUNCHES = [
+    dict(name="inductor mlp1", model="mlp1", tolerance=0.08),
+    dict(name="inductor mlp2", model="mlp2", tolerance=0.08),
+    dict(name="inductor mlp3", model="mlp3", tolerance=0.08),
+]
+
+
+def check_inductor_launch(r):
+    """Returns a list of failure messages for the model launch."""
+    import torch
+    from triton.runtime import driver
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
+    import inductor_models
+    with tempfile.TemporaryDirectory() as dump:
+        inductor_models.compile_to(r["model"], dump)
+        sites = [line for f in sorted(Path(dump).glob("*.dot-sites.txt")) for line in f.read_text().split()]
+    options = {
+        "add_rounding": "truncate", "dot_bf16_operands": "quantize_fp8", "dot_fp8_scales":
+        [(site, 0, 0) for site in sites]
+    }
+    model, x = inductor_models.build(r["model"])
+    torch._dynamo.reset()
+    with torch.no_grad():
+        compiled = torch.compile(model, backend="atlas", dynamic=False, options=options)
+        out = compiled(x)
+        cycles = driver.active.get_benchmarker()(lambda: compiled(x))
+        expected = model(x)
+    return compare(r["name"], cycles, out, expected, r["tolerance"])
 
 
 def check_overlap_refused():
@@ -181,7 +268,10 @@ def check_overlap_refused():
 
 
 def make_ttir(r):
-    """Triton's front end plus our backend's ttir stage, as text."""
+    """Triton's front end plus our backend's ttir stage, as text; for a file row, the file's text."""
+    if "file" in r:
+        text = r["file"].read_text()
+        return text.replace("module {", 'module attributes {ttatlas.add_rounding = "truncate"} {', 1)
     backend = make_backend(TARGET)
     options = backend.parse_options({})
     context = ir.context()
@@ -208,7 +298,7 @@ def check_row(opt, r, tmp):
     """Returns a list of failure messages for the row (empty when it behaves as the table says)."""
     if r["passes_ok"] < LAST and not r["first_error"]:
         return [f"{r['name']}: the table says it stops after stage {r['passes_ok']} but gives no first_error"]
-    path = os.path.join(tmp, r["name"] + ".ttir.mlir")
+    path = os.path.join(tmp, r["name"].replace("/", "_") + ".ttir.mlir")
     with open(path, "w") as f:
         f.write(make_ttir(r))
     failures = []
@@ -225,7 +315,7 @@ def check_row(opt, r, tmp):
             elif not re.search(r["first_error"], err):
                 failures.append(f"{r['name']}: stage {k} fails with an unexpected error: {err}")
             break
-    if r["passes_ok"] == LAST:
+    if r["passes_ok"] == LAST and "fn" in r:
         # MLIR prints its diagnostics to the process's stderr, not into the exception, so capture fd 2 to show it.
         with tempfile.TemporaryFile(mode="w+") as log:
             saved = os.dup(2)
@@ -255,7 +345,13 @@ def main():
         sys.exit("triton-atlas-opt not on PATH (build it, then source env.sh)")
     tmp = tempfile.mkdtemp(prefix="ttatlas-from-jit-ttir-")
     failures = []
-    for r in ROWS:
+    # Every fixture has a row, and every row's file exists.
+    files = {r["file"] for r in FILE_ROWS}
+    for path in sorted(INDUCTOR_INPUTS.rglob("*.ttir.mlir")):
+        if path not in files:
+            failures.append(f"{path.relative_to(INDUCTOR_INPUTS)}: no row in FILE_ROWS")
+    failures += [f"{r['name']}: file missing" for r in FILE_ROWS if not r["file"].is_file()]
+    for r in [*ROWS, *(r for r in FILE_ROWS if r["file"].is_file())]:
         got = check_row(opt, r, tmp)
         print(("FAIL " if got else "ok   ") + r["name"])
         failures += got
@@ -268,6 +364,19 @@ def main():
         os.environ["TRITON_ATLAS_TARGET"] = "npu"
         for r in LAUNCHES:
             got = check_launch(r)
+            print(("FAIL " if got else "ok   ") + "launch " + r["name"])
+            failures += got
+        for r in INDUCTOR_LAUNCHES:
+            try:
+                got = check_inductor_launch(r)
+            except Exception as e:  # noqa: BLE001 (a refusal or crash is the launch's result)
+                # Dynamo wraps the cause; its message's first line that isn't Dynamo's own is the cause's.
+                cause = e.__cause__ or e
+                lines = [
+                    line for line in str(cause).splitlines()
+                    if line.strip() and not line.startswith(("Set TORCHDYNAMO", "backend="))
+                ]
+                got = [f"{r['name']}: {type(cause).__name__}: {lines[0] if lines else ''}"]
             print(("FAIL " if got else "ok   ") + "launch " + r["name"])
             failures += got
         got = check_overlap_refused()
