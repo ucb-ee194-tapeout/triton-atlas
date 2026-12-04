@@ -1,9 +1,10 @@
-// Pass 2, ttatlas-normalize. It unrolls every constant-trip scf.for, moves
-// a dot's bias out to a separate add, so every dot starts from zero or from
-// the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
-// rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
-// multiply by -1), a libdevice extern into its math op, and a tl.dot_scaled
-// into a tt.dot and two rescaling multiplies.
+// Pass 2, ttatlas-normalize. It unrolls every constant-trip scf.for, tags
+// each chain's dots ttatlas.k_chain, folds a separate bias add into its
+// chain's accumulator when fold_bias_into_dot is on, and rewrites tt.clampf
+// and arith.negf into ops Atlas has (a max then a min, a multiply by -1), a
+// libdevice extern into its math op, and a tl.dot_scaled into a tt.dot and
+// two rescaling multiplies.
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/BiasAdd.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
@@ -14,6 +15,7 @@
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/SCF/Utils/Utils.h"
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
+#include "mlir/IR/Dominance.h"
 #include "mlir/IR/Matchers.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 
@@ -89,10 +91,9 @@ void warnIfProgramTooLarge(ModuleOp module) {
 // taking `dot` as the accumulator (operand c). Null if there is none. A loop
 // or branch boundary ends a chain.
 // Known limit: a dot whose result is also used elsewhere (a partial sum that
-// is returned or stored) ends its chain, and the next dot starts a new chain.
-// The result stays correct: the bias unfold moves the partial sum to an add
-// after the new chain. It costs one extra MXU readout and VPU add where the
-// MXU could have kept accumulating.
+// is returned or stored) ends its chain, and the next dot starts a new chain
+// from that partial sum (a BF16 accumulator push). It costs one extra MXU
+// readout and push where the MXU could have kept accumulating.
 DotOp nextInChain(DotOp dot) {
   if (!dot->hasOneUse())
     return nullptr;
@@ -125,29 +126,26 @@ SmallVector<SmallVector<DotOp>> findChains(ModuleOp module) {
   return chains;
 }
 
-// Atlas starts each matmul from zero: a bias on the first dot of a chain
-// moves to one add after its last dot. Seeding the accumulator with a bias
-// (VMATPUSH.ABF16) is listed as Untested in atlas-mlir's
-// docs/hardware-status.md:52 @ 8ee175c, while matmul then a VPU add is the
-// tested path (atlas-hw: pass 2 page, "Why unfold the bias"). Moving it past
-// the whole chain, not just off the first dot, keeps the chain intact when a
-// bias seeds a K loop: unrolled, the bias lands on dot 0, and an add there
-// would split the chain. It changes the order of the float adds.
-void unfoldBias(ArrayRef<DotOp> chain) {
+// With fold_bias_into_dot on, a bias add after a chain that starts from zero
+// (BiasAdd.h) becomes the chain's accumulator: pass 7 pushes it into the MXU
+// (VMATPUSH.ABF16) and the chain continues from it, so the VPU add goes away.
+// It changes the numerics (triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=
+// true): the bias joins before the per-instruction roundings. Pass 1 records
+// that rule on the same adds (findBiasAdd).
+void foldBiasAdd(ArrayRef<DotOp> chain, DominanceInfo &dominance) {
   DotOp first = chain.front(), last = chain.back();
-  Value bias = first.getC();
-  auto type = cast<RankedTensorType>(bias.getType());
-  // Integer dots don't pass pass 1 (it takes FP8 and BF16 loads only).
-  if (!isa<FloatType>(type.getElementType()) ||
-      matchPattern(bias, m_AnyZeroFloat()))
+  std::optional<BiasAdd> found =
+      findBiasAdd(last.getResult(), first, dominance);
+  if (!found || !matchPattern(first.getC(), m_AnyZeroFloat()))
     return;
+  auto type = first.getC().getType();
   OpBuilder builder(first);
-  Value zero = arith::ConstantOp::create(builder, first.getLoc(), type,
-                                         builder.getZeroAttr(type));
-  first.getCMutable().assign(zero);
-  builder.setInsertionPointAfter(last);
-  auto add = arith::AddFOp::create(builder, last.getLoc(), last, bias);
-  last.getResult().replaceAllUsesExcept(add, add);
+  Value bias = found->bias;
+  if (bias.getType() != type)
+    bias = arith::ExtFOp::create(builder, first.getLoc(), type, bias);
+  first.getCMutable().assign(bias);
+  found->add.replaceAllUsesWith(found->sum);
+  found->add.erase();
 }
 
 // tt.clampf(x, lo, hi) becomes min(max(x, lo), hi): the VPU has a max and a
@@ -328,7 +326,7 @@ struct Normalize : impl::NormalizeBase<Normalize> {
 
   void runOnOperation() override {
     // Unroll first: a K loop's dots form a chain only once unrolled, and the
-    // bias unfold must see the whole chain.
+    // bias fold must see the whole chain.
     if (failed(unrollLoops(getOperation())))
       return signalPassFailure();
     warnIfProgramTooLarge(getOperation());
@@ -337,14 +335,13 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     getOperation().walk([](ExternElementwiseOp ext) { rewriteExtern(ext); });
     getOperation().walk([](DotScaledOp dot) { rewriteDotScaled(dot); });
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
+    DominanceInfo dominance(getOperation());
     int32_t id = 0;
     for (SmallVector<DotOp> &chain : findChains(getOperation())) {
-      // Folding keeps the bias as the first dot's accumulator: Atlas
-      // then loads it into the MXU accumulator (VMATPUSH.ABF16, atlas-mlir's
-      // virtual_mxu_load_acc_bf16) instead of adding it on the VPU after the
-      // chain. Untested on hardware, so off by default (Normalize.td).
-      if (!fold)
-        unfoldBias(chain);
+      // A nonzero accumulator, the author's or Triton's combine fold's, stays:
+      // pass 7 pushes it. Off by default (Normalize.td).
+      if (fold)
+        foldBiasAdd(chain, dominance);
       if (chain.size() > 1)
         tagChain(chain, id++);
     }

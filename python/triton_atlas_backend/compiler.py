@@ -257,11 +257,10 @@ class AtlasOptions:
     enable_fp_fusion: bool = False
     launch_cooperative_grid: bool = False  # Triton's compile hooks read it (triton v3.9.0 runtime/jit.py:658, 672)
     # Atlas's own options; set per launch (kernel[grid](..., fold_bias_into_dot=True)) or in triton.compile's options.
-    # fold_bias_into_dot: keep a dot's bias as its accumulator and seed the MXU with it (VMATPUSH.ABF16), instead of a
-    # matmul from zero plus a VPU add. Off by default: atlas-mlir lists VMATPUSH.ABF16 as Untested
-    # (docs/hardware-status.md:52 @ 8ee175c). Experimental: nothing lowers the folded form yet (pass 7 rejects it), so
-    # it is for developing pass 7's load-accumulator pattern. Set on the module as ttatlas.fold_bias_into_dot,
-    # which pass 2 reads.
+    # fold_bias_into_dot: fold a separate bias add after a dot (`acc.to(bf16) + bias`) into the dot's accumulator, which
+    # pass 7 pushes into the MXU (VMATPUSH.ABF16), instead of a VPU add after the chain. Off by default: it changes the
+    # numerics (triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true). A bias Triton's combine already folded is pushed
+    # either way. Set on the module as ttatlas.fold_bias_into_dot, which pass 2 reads.
     fold_bias_into_dot: bool = False
     # Numerics options (the Option records of include/triton-atlas/Target/Numerics/Numerics.td, which say what each
     # value means; the README shows them in use). Each is written on the module as ttatlas.<name>. The defaults here

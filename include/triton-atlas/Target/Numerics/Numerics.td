@@ -116,7 +116,7 @@ def : SpecVersion<"0.4.0">;
 
 // ---- Options ----
 def add_rounding : Option<"add_rounding", ["truncate", "rne"], "rne",
-    [{How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot and f32 adds retyped to BF16 included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does (not lowered yet, so such an add or sub is refused). It does not cover a tl.sum row reduction: its adds across tiles always truncate, even under rne, and rule triton-atlas/tt.reduce:addf:bf16.result reports that in differs_torch.}]>;
+    [{How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot, f32 adds retyped to BF16 and the adds across tiles of a tl.sum row reduction included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does, with a 55-op VPU sequence per add.}]>;
 def matmul_unit : Option<"matmul_unit", ["mxu1", "mxu0"], "mxu1",
     "which MXU runs each K chain">;
 def exp_clamp : BoolOption<"exp_clamp", "true",
@@ -235,6 +235,7 @@ def Site_arith_extf_bf16_f32 : Site<"arith.extf:bf16->f32", "arith.extf", 1>;
 def Site_arith_truncf_f32_bf16 : Site<"arith.truncf:f32->bf16", "arith.truncf", 1>;
 def Site_tt_fp_to_fp_bf16_f32 : Site<"tt.fp_to_fp:bf16->f32", "tt.fp_to_fp", 1>;
 def Site_tt_fp_to_fp_f32_bf16 : Site<"tt.fp_to_fp:f32->bf16", "tt.fp_to_fp", 1>;
+def Site_tt_fp_to_fp_bf16_f8 : Site<"tt.fp_to_fp:bf16->f8", "tt.fp_to_fp", 1>;
 def Site_tt_reduce_addf_bf16 : Site<"tt.reduce:addf:bf16", "tt.reduce", 1>;
 def Site_tt_reduce_addf_f32 : Site<"tt.reduce:addf:f32", "tt.reduce", 1>;
 def Site_tt_reduce_maximumf_bf16 : Site<"tt.reduce:maximumf:bf16", "tt.reduce", 1>;
@@ -462,11 +463,13 @@ def R_torch_arith_addf_bf16_result_add_rounding_rne : Rule {  // torch/arith.add
   let When = [Setting<add_rounding, "rne">];
   let Authority = Auth_torch;
   let Replaces = ["torch/arith.addf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a + b is rounded once to the nearest BF16, ties to even, as torch's BF16 add does. Every bias add, residual add and other source add follows this.}];
-  let Lowering = [{not lowered yet: the VPU add truncates; the exact add is a later change.}];
-  let Domain = [{as proven per use for a single VPU op, or signed zero or |x| in [2^-32, 2^32] (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80) for the round-to-nearest correction.}];
+  let Lowering = [{55 VPU ops (qualified_rne_add.py's sequence): the truncating VPU add, the bits it dropped recovered exactly, then one ulp added when they pass half an ulp, ties to even.}];
+  let Domain = [{the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros); NaN, infinity and subnormals are outside. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let AssumesDomain = 1;
-  let Note = [{Until the exact add lands, a kernel with a BF16 add is refused under add_rounding=rne (the default), naming this rule: the VPU add truncates (hw/arith.addf:bf16.result@add_rounding=truncate), so one VPU add would give other bits. An f32 add retyped to BF16 is refused the same way.}];
+  let Note = [{The f32 adds that f32_arithmetic=bf16 retypes to BF16 use this lowering too.}];
+  let Inputs = [Input<0, "mag_pow2", -32, 32>, Input<1, "mag_pow2", -32, 32>];
   let Because = [S_hw_vadd_bf16_result, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
@@ -475,11 +478,13 @@ def R_torch_arith_subf_bf16_result_add_rounding_rne : Rule {  // torch/arith.sub
   let When = [Setting<add_rounding, "rne">];
   let Authority = Auth_torch;
   let Replaces = ["torch/arith.subf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a - b is rounded once to the nearest BF16, ties to even, as torch's BF16 sub does.}];
-  let Lowering = [{not lowered yet: the VPU sub truncates; the exact sub is a later change.}];
-  let Domain = [{as proven per use for a single VPU op, or signed zero or |x| in [2^-32, 2^32] (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80) for the round-to-nearest correction.}];
+  let Lowering = [{a multiply by -1, then the 55 VPU ops of torch/arith.addf:bf16.result@add_rounding=rne.}];
+  let Domain = [{the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros); NaN, infinity and subnormals are outside. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let AssumesDomain = 1;
-  let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Until the exact add lands, a kernel with a BF16 sub is refused under add_rounding=rne (the default), naming this rule: the VPU sub truncates (hw/arith.subf:bf16.result@add_rounding=truncate), so one VPU sub would give other bits. An f32 sub retyped to BF16 is refused the same way.}];
+  let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. The f32 subs that f32_arithmetic=bf16 retypes to BF16 use this lowering too.}];
+  let Inputs = [Input<0, "mag_pow2", -32, 32>, Input<1, "mag_pow2", -32, 32>];
   let Because = [S_hw_vadd_bf16_result, S_torch_arith_subf_bf16_result_by_atlas_mlir, S_torch_sub_bf16, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
@@ -858,9 +863,9 @@ def R_triton_atlas_tt_dot_f8_seed : Rule {  // triton-atlas/tt.dot:f8.seed
   let Lowering = [{reset or BF16 accumulator push, then one MXU instruction per K32 tile.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromAtlasMlir = [{only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311).}];
-  let DiffersFromAtlascc = [{only when an author's nonzero accumulator is pushed (fold_bias_into_dot=true, which pass 7 refuses today): it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result).}];
-  let Note = [{A nonzero accumulator is never pushed today: with fold_bias_into_dot=false pass 2 moves it to an add after the chain, and with true pass 7 refuses it. So every chain that compiles starts from +0.}];
-  let DiffersFromTorch = [{only when an author's nonzero accumulator is pushed (fold_bias_into_dot=true, which pass 7 refuses today): it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate).}];
+  let DiffersFromAtlascc = [{only when a nonzero accumulator is pushed: it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result).}];
+  let Note = [{A nonzero accumulator is lowered as given: Triton's combine fold puts an f32 `acc + bias` there before we see the kernel, and pass 2 cannot tell it from one the author wrote. The push matches reference.py's seeded chain on penguin-perfmodel@bb2d5cd (rtl-numerics, MXU0 and MXU1, K 32 to 128).}];
+  let DiffersFromTorch = [{only when a nonzero accumulator is pushed: it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate).}];
   let See = ["hw/tt.dot:f8.result@matmul_unit=mxu1", "export/tt.dot:f8.accumulate"];
   let Because = [S_hw_tt_dot_f8_seed_by_hw, S_triton_atlas_authorities_strict];
 }
@@ -872,7 +877,8 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_true : Rule {  // triton-at
   let When = [Setting<fold_bias_into_dot, "true">];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.dot:f8.bias@fold_bias_into_dot=true"];
-  let Meaning = [{the bias of a dot followed by a bias add is pushed as the chain's initial BF16 accumulator.}];
+  let Status = "implemented";
+  let Meaning = [{a separate bias add after a K chain that starts from zero, whose other operand is the chain's result directly or through exact casts (`acc.to(bf16) + bias`), is folded: the bias is pushed as the chain's initial BF16 accumulator. Nothing else may sit between the dot and the add: relu(acc) + b stays an add.}];
   let Lowering = [{BF16 accumulator push of the bias, then the K chain.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{the bias is added inside the chain, before the per-instruction roundings, instead of once after the matmul.}];
@@ -889,7 +895,7 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false : Rule {  // triton-a
   let When = [Setting<fold_bias_into_dot, "false">];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
-  let Meaning = [{a bias added to a dot result stays a separate add after the K chain, lowered per the add rule of add_rounding.}];
+  let Meaning = [{a separate bias add after a K chain stays an add, lowered per the add rule of add_rounding. A bias that Triton's combine fold already put into the accumulator is pushed (triton-atlas/tt.dot:f8.seed).}];
   let Lowering = [{the K chain, then the BF16 add of the active add_rounding.}];
   let Domain = [{as that add entry.}];
   let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "hw/arith.subf:bf16.result@add_rounding=truncate", "torch/arith.addf:bf16.result@add_rounding=rne", "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"];
@@ -904,6 +910,7 @@ def R_triton_atlas_tt_dot_f8_fusion : Rule {  // triton-atlas/tt.dot:f8.fusion
   let Replaces = ["hw/tt.dot:f8.fusion"];
   let Status = "implemented";
   let Meaning = [{a sum of two dots that Triton's frontend already merged into one accumulator runs as that one K chain.}];
+  let Note = [{Triton's combine pass makes this form from `tl.dot(a, b) + tl.dot(c, d)` (it folds an f32 add of a zero-accumulator dot into the other dot's accumulator) before we see the kernel, so the merged chain is lowered as given.}];
   let Lowering = [{one K chain over both contractions, in the order Triton emits them.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{one chain rounded per K32 instruction, instead of two rounded results joined by an add (export/tt.dot:f8.fusion).}];
@@ -920,7 +927,7 @@ def R_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8 : Rule {  /
   let Status = "implemented";
   let Meaning = [{each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent the author declares for that dot, then contracted as a quantized matmul. The exponents come from the `dot_fp8_scales` option: one (loc, s_x, s_w) entry per `tt.dot`, keyed by the dot's source location as the manifest writes it. The manifest records each entry next to its dot.}];
   let Lowering = [{hw/vpack.bf16.fp8.result with the declared exponent per operand: PACK with code clamp(s,-5,1)+127, and an exponent outside that range costs one exact power-of-two VPU multiply first (atlas-mlir's machine lowering admits codes 122..128). A BF16 transpose in front of the dot is moved behind the PACK, so the XLU transposes FP8. Then the dot entries, then the output rescale: the result times 2^(s_x+s_w), one VPU multiply, or two when the sum is outside [-126, 127].}];
-  let Domain = [{as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc. A BF16 subnormal operand with an exponent below -5 is not flushed to +0 as PACK alone would: the pre-PACK multiply lifts it into range.}];
+  let Domain = [{as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc, and so is a quantized dot whose accumulator is a bias (only the chain's last step is rescaled; Triton's combine folds an f32 `acc + bias` there, so add the bias after a BF16 cast of the dot). A BF16 subnormal operand with an exponent below -5 is not flushed to +0 as PACK alone would: the pre-PACK multiply lifts it into range.}];
   let DiffersFromTorch = [{a precision change the author asked for; torch would multiply the BF16 operands.}];
   let Retype = "bf16->fp8";
   let Note = [{For computed BF16 operands only; an author with FP8 codes and scales writes tl.dot_scaled instead.}];
@@ -982,8 +989,9 @@ def R_triton_atlas_f32_arith_rounded_once : Rule {  // triton-atlas/f32.arith.ro
   let Because = [S_triton_atlas_f32_rounded_once];
 }
 
-def R_triton_atlas_tt_reduce_addf_bf16_result : Rule {  // triton-atlas/tt.reduce:addf:bf16.result
+def R_triton_atlas_tt_reduce_addf_bf16_result_add_rounding_truncate : Rule {  // triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate
   let Subject = Site_tt_reduce_addf_bf16;
+  let When = [Setting<add_rounding, "truncate">];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:addf:bf16.result"];
   let Status = "implemented";
@@ -994,8 +1002,25 @@ def R_triton_atlas_tt_reduce_addf_bf16_result : Rule {  // triton-atlas/tt.reduc
   let Note = [{The seed changes one result: a row of all -0 sums to +0, where a sum started from the first tile would give -0. The same lowering serves every row sum, including a softmax denominator, where exp outputs are never -0, so the seed changes no value there.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{a pairwise FP32 tree rounded to BF16 per tile and a truncating add across tiles, instead of torch's f32 reduction order rounded once.}];
-  let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "hw/arith.subf:bf16.result@add_rounding=truncate"];
+  let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=rne"];
   let Because = [S_hw_vredsum_row_bf16_result, S_triton_atlas_authorities_strict, S_triton_atlas_tt_reduce_addf_bf16_result_seed];
+}
+
+def R_triton_atlas_tt_reduce_addf_bf16_result_add_rounding_rne : Rule {  // triton-atlas/tt.reduce:addf:bf16.result@add_rounding=rne
+  let Subject = Site_tt_reduce_addf_bf16;
+  let When = [Setting<add_rounding, "rne">];
+  let Authority = Auth_triton_atlas;
+  let Status = "implemented";
+  let Meaning = [{a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to right with the exact BF16 add (rounded once to nearest even), starting from a +0 seed tile.}];
+  let Lowering = [{as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate, with each add across tiles lowered as torch/arith.addf:bf16.result@add_rounding=rne (55 VPU ops). The add to the +0 seed stays one VPU add: adding +0 to a BF16 value is exact, so it already rounds to nearest even.}];
+  let Domain = [{every BF16 code within a tile; the tile sums added across tiles must lie in the exact add's domain (each a signed zero or |x| in [2^-32, 2^32]). Data is not checked.}];
+  let AssumesDomain = 1;
+  let DiffersFromAtlasMlir = [{as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate (atlas-mlir/tt.reduce:addf:bf16.result).}];
+  let DiffersFromAtlascc = [{an f32 tree per tile rounded to BF16, then nearest-even adds across tiles, where atlascc sums on the host and rounds once; its summation order and accumulator are not checked (atlascc/float.result).}];
+  let DiffersFromTorch = [{a pairwise FP32 tree rounded to BF16 per tile and a rounded add across tiles, instead of torch's f32 reduction order rounded once.}];
+  let Note = [{An author who picks add_rounding=rne gets no truncating add inside a row sum. A row of one tile has no add across tiles, so it costs nothing extra.}];
+  let See = ["torch/arith.addf:bf16.result@add_rounding=rne", "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate"];
+  let Because = [S_hw_vredsum_row_bf16_result, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_triton_atlas_authorities_strict, S_triton_atlas_tt_reduce_addf_bf16_result_seed];
 }
 
 def R_triton_atlas_tt_reduce_maximumf_bf16_result : Rule {  // triton-atlas/tt.reduce:maximumf:bf16.result
@@ -1389,6 +1414,19 @@ def R_triton_atlas_tt_fp_to_fp_bf16_f32_result : Rule {  // triton-atlas/tt.fp_t
   let Domain = [{every BF16 code.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16"];
   let Because = [S_triton_atlas_math_absf_bf16_support_by_hw, S_triton_atlas_f32_result_f32_arithmetic_bf16_by_triton, S_triton_atlas_f32_arithmetic_policy];
+}
+
+def R_triton_atlas_tt_fp_to_fp_bf16_f8_result : Rule {  // triton-atlas/tt.fp_to_fp:bf16->f8.result
+  let Subject = Site_tt_fp_to_fp_bf16_f8;
+  let Authority = Auth_triton_atlas;
+  let Status = "implemented";
+  let Meaning = [{the cast is one PACK with scale code 127 (as hw/vpack.bf16.fp8.result): round to nearest even to a 4-bit significand; a value below 2^-6, a zero, a subnormal and a NaN become +0; a larger value saturates at +-448. A static activation scale is the kernel's own multiply by a constant power of two in front of the cast, an ordinary VPU multiply.}];
+  let Lowering = [{pass 3 makes it an arith.truncf; pass 7 emits one atlas.virtual_pack_fp8 with scale code 127.}];
+  let Domain = [{a BF16 operand and an E4M3 result with rounding rtne, every use of the result an operand of a tt.dot, directly (a transpose in between is refused). An FP8 store, an f32 source and E5M2 are refused.}];
+  let DiffersFromTorch = [{torch's float8_e4m3fn cast keeps subnormals (down to 2^-9) and does not saturate: e4m3fn has no infinity, so above 448 it gives NaN (inferred, not stated by a Source); PACK flushes a value below 2^-6 to +0 and saturates at +-448.}];
+  let Note = [{How atlascc quantizes activations (host or device PACK) is not checked, so no atlascc difference is stated.}];
+  let See = ["hw/vpack.bf16.fp8.result"];
+  let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir, S_triton_atlas_fp8_activation_cast_form];
 }
 
 def R_triton_atlas_arith_truncf_f32_bf16_result : Rule {  // triton-atlas/arith.truncf:f32->bf16.result

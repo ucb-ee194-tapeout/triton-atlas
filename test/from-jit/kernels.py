@@ -40,7 +40,7 @@ def mm32(A, Bm, C, K: tl.constexpr):
     tl.store(C + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
-# Ours: a K loop whose accumulator starts from a bias, so pass 2 moves the bias after the whole chain.
+# Ours: a K loop whose accumulator starts from a bias, which pass 7 pushes into the MXU before the chain.
 @triton.jit
 def bias_seeded_k_loop(A, Bm, Bias, C, K: tl.constexpr):
     r = tl.arange(0, 32)
@@ -89,7 +89,7 @@ def row_reduce(X, Y):
 
 
 # From the team's ttir2linalg repo, kernels/atlas_jit_kernels.py lines 32-43 @ 3db3b518: two FP8 layers, packing
-# the hidden layer back to FP8 in the kernel.
+# the hidden layer back to FP8 in the kernel (an in-kernel activation quantize).
 @triton.jit
 def fp8_two_layer(X, W0, W1, Out):
     r = tl.arange(0, 32)[:, None]

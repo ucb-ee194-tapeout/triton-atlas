@@ -159,20 +159,24 @@ def S_hw_vadd_bf16_result : Source<"hw/vadd.bf16.result", Auth_hw,
          [{add and sub are an FP32 sum, truncated to the upper 16 bits; NaN becomes 0x7FC0}]>]>;
 
 def S_torch_arith_addf_bf16_result_by_atlas_mlir : Source<"torch/arith.addf:bf16.result#atlas-mlir", Auth_atlas_mlir,
-    [{source add becomes one device add under an exact-FP32-sum domain; exact RNE add from the truncating add plus correction; admitted domain; FP32 RNE then BF16 chop is a different operation.}],
+    [{source add becomes one device add under an exact-FP32-sum domain; exact RNE add from the truncating add plus correction; the correction's VPU sequence; admitted domain; FP32 RNE then BF16 chop is a different operation.}],
     [Ref<Repo_atlas_mlir, "python/atlas_mlir_native/graph_precision.py", "375-390",
          [{source add becomes one device add under an exact-FP32-sum domain}]>,
      Ref<Repo_atlas_mlir, "python/atlas_mlir_native/qualified_rne_add.py", "1-31",
          "exact RNE add from the truncating add plus correction">,
+     Ref<Repo_atlas_mlir, "python/atlas_mlir_native/qualified_rne_add.py", "171-216",
+         "the correction's VPU sequence">,
      Ref<Repo_atlas_mlir, "python/atlas_mlir_native/qualified_rne_add.py", "49-58",
          "admitted domain">,
      Ref<Repo_atlas_mlir, "python/atlas_mlir_native/numerical_contracts.py", "307",
          "FP32 RNE then BF16 chop is a different operation">]>;
 
 def S_torch_arith_subf_bf16_result_by_atlas_mlir : Source<"torch/arith.subf:bf16.result#atlas-mlir", Auth_atlas_mlir,
-    [{exact RNE add from the truncating add plus correction; admitted domain; FP32 RNE then BF16 chop is a different operation.}],
+    [{exact RNE add from the truncating add plus correction; the correction's VPU sequence; admitted domain; FP32 RNE then BF16 chop is a different operation.}],
     [Ref<Repo_atlas_mlir, "python/atlas_mlir_native/qualified_rne_add.py", "1-31",
          "exact RNE add from the truncating add plus correction">,
+     Ref<Repo_atlas_mlir, "python/atlas_mlir_native/qualified_rne_add.py", "171-216",
+         "the correction's VPU sequence">,
      Ref<Repo_atlas_mlir, "python/atlas_mlir_native/qualified_rne_add.py", "49-58",
          "admitted domain">,
      Ref<Repo_atlas_mlir, "python/atlas_mlir_native/numerical_contracts.py", "307",
@@ -700,8 +704,13 @@ def S_triton_atlas_dot_scaled_form : Source<"triton-atlas/dot-scaled-form", Auth
   let Reason = "One authored form for per-dot scales keeps the scale handling in a single lowering.";
 }
 
+def S_triton_atlas_fp8_activation_cast_form : Source<"triton-atlas/fp8-activation-cast-form", Auth_triton_atlas,
+    [{An in-kernel activation quantize is tt.fp_to_fp from BF16 to E4M3 (rounding rtne) used only as tt.dot operands, directly; it lowers to one PACK with scale code 127, and a static scale is the kernel's own multiply by a power of two before the cast. Any other FP8 value in the kernel is refused.}]> {
+  let Reason = "The scale stays an ordinary VPU multiply the author can see, so the cast needs no scale-code rule of its own.";
+}
+
 def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-fold-option", Auth_triton_atlas,
-    [{A bias is a separate add after the K chain, rounded per add_rounding; seeding the accumulator with the bias is the option fold_bias_into_dot, off by default.}]> {
+    [{A separate bias add after the K chain is rounded per add_rounding; folding it into the accumulator is the option fold_bias_into_dot, off by default. A bias Triton already folded is lowered as given.}]> {
   let Reason = "Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.";
 }
 

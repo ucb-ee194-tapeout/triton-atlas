@@ -35,6 +35,11 @@ constexpr unsigned kNone = ~0u;
 // or -0), max (-inf) and min (+inf).
 constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
                    kNegZero = 0x8000, kNegInf = 0xFF80, kPosInf = 0x7F80;
+// The exact add's constants (qualified_rne_add.py:177-181 at atlas-mlir
+// integration/refactor@65c8d22c): -1, 1/2, 2, 1/128, 128, 2^-40 and 2^50.
+constexpr uint16_t kMinusOne = 0xBF80, kHalf = 0x3F00, kTwo = 0x4000,
+                   kOneOver128 = 0x3C00, kOneTwentyEight = 0x4300,
+                   kTwoToMinus40 = 0x2B80, kSignScale = 0x5880;
 // A lower bound of the words a virtual op lowers to, measured on atlas-mlir's
 // lowering of small kernels: a BF16 input 16, an FP8 input 11 (half the bytes),
 // an output 15, every other op at least one. Checked on four of the lit tests'
@@ -316,6 +321,100 @@ struct Emitter {
     if (failed(reciprocal))
       return failure();
     return binary(op, "mul", a, *reciprocal);
+  }
+
+  // a + b rounded once to nearest even, from VPU ops only (add_rounding=rne,
+  // rule torch/arith.addf:bf16.result@add_rounding=rne). The VPU add
+  // truncates its FP32 sum (atlas-hw: penguin-perfmodel@bb2d5cd
+  // rtl-math/src/lib.rs:31-38); this sequence recovers the bits the
+  // truncation dropped and adds one ulp when they pass half an ulp, ties to
+  // even. 55 VPU ops. Exact when each input is +-0 or has magnitude in
+  // [2^-32, 2^32]; the rule flags that domain (assumes_domain).
+  //
+  // Ported op for op, in the same order, from ucb-bar/atlas-mlir
+  // python/atlas_mlir_native/qualified_rne_add.py:171-216 at
+  // integration/refactor@65c8d22c, whose header comment proves it; the
+  // comments name its nodes.
+  FailureOr<unsigned> exactAdd(Operation *op, unsigned a, unsigned b) {
+    // The operands decide the layout and are the only ops that can fail;
+    // every other operand below is one of their results or a splat.
+    Cell layout;
+    if (failed(bf16Value(op, a)) || failed(bf16Value(op, b)) ||
+        failed(unify(op, cells[a], cells[b], layout)))
+      return failure();
+    auto vpu = [&](StringRef kind, unsigned x, unsigned y) {
+      return *binary(op, kind, x, y);
+    };
+    auto constant = [&](uint16_t bits) { return addCell(splat(bits)); };
+    // 2^50: every nonzero argument of sign() reaches magnitude 4 or more,
+    // where tanh is exactly +-1; tanh keeps a signed zero.
+    auto sign = [&](unsigned x) {
+      return *unary(op, "tanh", vpu("mul", x, constant(kSignScale)));
+    };
+    auto absolute = [&](unsigned x) {
+      return vpu("max", x, vpu("mul", x, constant(kMinusOne)));
+    };
+    unsigned left = vpu("mul", a, constant(kOne));
+    unsigned right = vpu("mul", b, constant(kOne));
+    unsigned sum = vpu("add", left, right); // truncated_sum
+    unsigned sumSign = sign(sum);
+    unsigned absLeft = absolute(left), absRight = absolute(right);
+    unsigned larger = vpu("max", absLeft, absRight);
+    unsigned negLeft = vpu("mul", absLeft, constant(kMinusOne));
+    unsigned negRight = vpu("mul", absRight, constant(kMinusOne));
+    unsigned smaller =
+        vpu("mul", vpu("max", negLeft, negRight), constant(kMinusOne));
+    unsigned largerOperand = vpu("mul", larger, sumSign);
+    unsigned leftSign = sign(left);
+    unsigned signProduct = vpu("mul", leftSign, sign(right));
+    unsigned smallerOperand =
+        vpu("mul", smaller, vpu("mul", sumSign, signProduct));
+    // Sterbenz: s - larger is the smaller operand as the sum kept it, exactly.
+    unsigned recovered = vpu("sub", sum, largerOperand);
+    unsigned residual = vpu("sub", smallerOperand, recovered);
+    unsigned remainder = vpu("mul", residual, sumSign);
+    // The ulp of |s| (a positive proxy for zero), its integer significand in
+    // [128, 255] and that significand's parity.
+    unsigned magnitude = absolute(sum);
+    unsigned proxy = vpu("max", magnitude, constant(kTwoToMinus40));
+    unsigned next = vpu("add", proxy, vpu("mul", proxy, constant(kOneOver128)));
+    unsigned ulp = vpu("sub", next, proxy);
+    unsigned significand = vpu("mul", proxy, *unary(op, "recip", ulp));
+    unsigned biased = vpu("add", constant(kOneTwentyEight),
+                          vpu("mul", significand, constant(kHalf)));
+    unsigned halfFloor = vpu("sub", biased, constant(kOneTwentyEight));
+    unsigned parity =
+        vpu("sub", significand, vpu("mul", halfFloor, constant(kTwo)));
+    // Compare the residual with half an ulp; on a tie round to even, or
+    // outward when the smaller magnitude is below half an ulp (the truncation
+    // lost a bit of the residual).
+    unsigned halfUlp = vpu("mul", ulp, constant(kHalf));
+    unsigned comparison = sign(vpu("sub", remainder, halfUlp));
+    unsigned nonzero = vpu("mul", comparison, comparison);
+    unsigned above =
+        vpu("mul", vpu("add", comparison, nonzero), constant(kHalf));
+    unsigned equal = vpu("sub", constant(kOne), nonzero);
+    unsigned tieDirection =
+        vpu("max", parity, sign(vpu("sub", halfUlp, smaller)));
+    unsigned increment = vpu("add", above, vpu("mul", equal, tieDirection));
+    unsigned rounded = vpu("add", magnitude, vpu("mul", increment, ulp));
+    return binary(op, "mul", rounded, sumSign);
+  }
+
+  // a - b under add_rounding=rne is a + (-b); the negation is exact.
+  FailureOr<unsigned> exactSub(Operation *op, unsigned a, unsigned b) {
+    if (failed(bf16Value(op, a)))
+      return failure();
+    FailureOr<unsigned> negated =
+        binary(op, "mul", b, addCell(splat(kMinusOne)));
+    if (failed(negated))
+      return failure();
+    return exactAdd(op, a, *negated);
+  }
+
+  bool exactAdds(Operation *op) {
+    return ttatlas::numericsOption(op->getParentOfType<ModuleOp>(),
+                                   "add_rounding") == "rne";
   }
 
   // One VPU exp or exp2 table lookup. With exp_clamp (on by default), exp first
@@ -737,7 +836,8 @@ struct Emitter {
       // for a max and a min. A sum starts from a +0 seed tile, as atlas-mlir's
       // reduce_sum does (atlas-mlir@65c8d22c reduction.py:201-211): the first
       // tile's sum is added to +0, so an all -0 row gives +0. Rule
-      // triton-atlas/tt.reduce:addf:bf16.result.
+      // triton-atlas/tt.reduce:addf:bf16.result@add_rounding=*. Adding +0 is
+      // exact, so this add is one VPU add under either add_rounding.
       if (kind == "row_sum") {
         FailureOr<unsigned> seeded =
             binary(op, "add", reduced, addCell(splat(kZero)));
@@ -752,7 +852,10 @@ struct Emitter {
       StringRef combine = kind == "row_max"   ? "max"
                           : kind == "row_min" ? "min"
                                               : "add";
-      FailureOr<unsigned> merged = binary(op, combine, reduced, *start);
+      // Under add_rounding = rne a sum's add across tiles is the exact add.
+      FailureOr<unsigned> merged = combine == "add" && exactAdds(op)
+                                       ? exactAdd(op, reduced, *start)
+                                       : binary(op, combine, reduced, *start);
       if (failed(merged))
         return failure();
       cells[*merged].reduction = kind;
@@ -824,6 +927,13 @@ struct Emitter {
     switch (fn) {
     case Fn::Add:
     case Fn::Sub:
+      // Also the f32 adds pass 5 retyped to BF16: by now every add is BF16.
+      if (exactAdds(op)) {
+        out = fn == Fn::Add ? exactAdd(op, in[0], in[1])
+                            : exactSub(op, in[0], in[1]);
+        break;
+      }
+      [[fallthrough]];
     case Fn::Mul:
     case Fn::Min:
     case Fn::Max:
@@ -1127,8 +1237,12 @@ struct Emitter {
       return success();
     }
 
+    // The chain starts from a zero fill (an MXU reset) or from any other BF16
+    // tile, which is pushed into the accumulator first (VMATPUSH.ABF16;
+    // numerics rule triton-atlas/tt.dot:f8.seed).
     SmallVector<linalg::MatmulOp> chain{op};
     Value accumulator = op.getOutputs()[0];
+    std::optional<unsigned> seed;
     while (true) {
       FailureOr<unsigned> id = tile(op, accumulator);
       if (failed(id))
@@ -1136,13 +1250,14 @@ struct Emitter {
       if (cells[*id].kind != Cell::ChainMid) {
         if (cells[*id].kind != Cell::Splat ||
             (cells[*id].bits != kZero && cells[*id].bits != kNegZero))
-          return reject(op, "a matmul's accumulator must be a zero fill or the "
-                            "previous matmul of the same K chain");
+          seed = *id;
         break;
       }
       chain.push_back(cast<linalg::MatmulOp>(cells[*id].matmul));
       accumulator = chain.back().getOutputs()[0];
     }
+    if (seed && cells[*seed].fp8)
+      return reject(op, "a matmul's accumulator must be a BF16 tile");
     std::reverse(chain.begin(), chain.end());
     // The rule first, so a refused unit stops before any MXU op.
     if (failed(recordMatmulRule(op)))
@@ -1180,6 +1295,13 @@ struct Emitter {
       activations.push_back(*activation);
       weights.push_back(tileValue);
     }
+    Value seedValue;
+    if (seed) {
+      FailureOr<Value> value = materialize(op, *seed);
+      if (failed(value))
+        return failure();
+      seedValue = *value;
+    }
 
     int32_t unit = mxuUnit(chain.front());
     Type weightType = atlas::VirtualMXUWeightType::get(context, unit),
@@ -1192,15 +1314,24 @@ struct Emitter {
                             {state, weights[index]}, {named("unit", unit)})
                             .getOperation();
       state = load->getResult(0);
+      if (index == 0 && seedValue) {
+        Operation *push = make<atlas::VirtualMXULoadAccBF16Op>(
+                              loc, {stateType, accType}, {state, seedValue},
+                              {named("unit", unit)})
+                              .getOperation();
+        state = push->getResult(0);
+        acc = push->getResult(1);
+      }
       Operation *mxu =
-          index == 0 ? make<atlas::VirtualMXUResetOp>(
-                           loc, {stateType, accType},
-                           {state, activations[index], load->getResult(1)})
-                           .getOperation()
-                     : make<atlas::VirtualMXUAccumulateOp>(
-                           loc, {stateType, accType},
-                           {state, activations[index], load->getResult(1), acc})
-                           .getOperation();
+          index == 0 && !seedValue
+              ? make<atlas::VirtualMXUResetOp>(
+                    loc, {stateType, accType},
+                    {state, activations[index], load->getResult(1)})
+                    .getOperation()
+              : make<atlas::VirtualMXUAccumulateOp>(
+                    loc, {stateType, accType},
+                    {state, activations[index], load->getResult(1), acc})
+                    .getOperation();
       state = mxu->getResult(0);
       acc = mxu->getResult(1);
     }

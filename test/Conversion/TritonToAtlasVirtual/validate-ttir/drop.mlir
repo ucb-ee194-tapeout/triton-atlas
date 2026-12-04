@@ -4,14 +4,13 @@
 // is only a hint. tl.assume(pid >= 0) builds its condition with arith.cmpi; that cmpi is kept (dead, for the cleanup
 // after pass 2), not rejected as a mask. The rest of the kernel is kept.
 
-// add_rounding = truncate picks the VPU add; the default (rne) add is not lowered yet.
 // CHECK-LABEL: tt.func @dropped
 // CHECK: arith.cmpi sge
 // CHECK-NOT: gpu.barrier
 // CHECK-NOT: llvm.intr.assume
 // CHECK: arith.addf
 // CHECK: tt.return
-module attributes {ttatlas.add_rounding = "truncate"} {
+module {
   tt.func @dropped(%x: tensor<32x32xf32>) {
     %c0 = arith.constant 0 : i32
     %pid = tt.get_program_id x : i32

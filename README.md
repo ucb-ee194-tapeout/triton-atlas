@@ -43,8 +43,7 @@ def add_tile(x_ptr, y_ptr, BLOCK: tl.constexpr):
 
 src = triton.compiler.ASTSource(fn=add_tile, signature={"x_ptr": "*bf16", "y_ptr": "*bf16", "BLOCK": "constexpr"},
                                 constexprs={"BLOCK": 32})
-# add_rounding="truncate": the default, rne, has no lowering yet for the add.
-kernel = triton.compile(src, target=GPUTarget("atlas", "virtual", 1), options={"add_rounding": "truncate"})
+kernel = triton.compile(src, target=GPUTarget("atlas", "virtual", 1))
 print(kernel.asm["atlas_virtual"].decode())
 ```
 
@@ -55,18 +54,24 @@ To dump each stage: `TRITON_KERNEL_DUMP=1 TRITON_DUMP_DIR=$PWD/dump TRITON_ALWAY
 An op means what its Atlas instruction sequence computes. `exp` is a hardware lookup table, `max` orders raw bits (so
 -0 < +0), and a BF16 add either truncates its FP32 sum, as the vector unit does, or rounds it to nearest even, as PyTorch
 does. One option picks the add: `add_rounding`. It covers a BF16 `arith.addf` or `subf`, including the bias add after a
-matmul and f32 adds retyped to BF16. A `tl.sum` row reduction is not covered: its adds across tiles always truncate,
-even under `rne`, and its rule reports that as a difference from PyTorch. Differences from PyTorch, atlas-mlir and
-atlascc are written down per rule and reported in the kernel's manifest; nothing is approximated without saying so.
-Here atlascc means what [atlascc](https://github.com/ucb-bar/atlascc) deploys for a model, at commit
+matmul, f32 adds retyped to BF16 and the adds across tiles of a `tl.sum` row reduction. Differences from PyTorch,
+atlas-mlir and atlascc are written down per rule and reported in the kernel's manifest; nothing is approximated without
+saying so. Here atlascc means what [atlascc](https://github.com/ucb-bar/atlascc) deploys for a model, at commit
 [`113e38a6d`](https://github.com/ucb-bar/atlascc/tree/113e38a6dcb97bb55ade1502786b4f4a9a79ac42) with the atlas-mlir and
 merlin commits it pins.
 
 The compiler refuses only what it has no lowering for: either the chip cannot do it (for example a branch on runtime
 data), or it could only do it slowly and we have not built that emulation (for example a precise `tanh`). It never
 refuses an op because PyTorch, atlas-mlir or atlascc computes it differently. There is no host fallback: a refused
-op is a compile error that names it. The default, `add_rounding="rne"`, is not lowered yet, so a kernel with a BF16 add
-or subtract (a bias after a matmul too) compiles only with `add_rounding="truncate"` today.
+op is a compile error that names it.
+
+The default, `add_rounding="rne"`, rounds each BF16 add or subtract once to the nearest BF16, ties to even, as PyTorch
+does. The vector unit's add truncates, so each such add becomes a 55-instruction exact add (from atlas-mlir's
+`qualified_rne_add.py`), about 1.7 times the cycles of a one-add kernel on the performance model. It is exact when each
+input is a signed zero or has magnitude in [2^-32, 2^32]; the manifest marks a constant outside that range.
+`add_rounding="truncate"` keeps the one vector add. At the pinned atlas-mlir, a few kernels under `rne` (such as
+a 16x16 softmax) stop in its register allocation with "needs MREG bank N twice in one cycle": its coloring can give
+two operands of one instruction the same register bank.
 
 The numerics spec, `include/triton-atlas/Target/Numerics/Numerics.td`, states each op's meaning as TableGen rule
 records. A rule id names who decides it, the op site and what it fixes: `hw/math.exp:bf16.result@exp_clamp=false` is the
@@ -104,13 +109,13 @@ generates the tables that the compiler checks options against.
 
 | Option | Values (default first) | What it changes |
 |---|---|---|
-| `add_rounding` | `"rne"`, `"truncate"` | how a BF16 add or subtract rounds (not the adds inside `tl.sum`); `"rne"` is not lowered yet |
+| `add_rounding` | `"rne"`, `"truncate"` | how a BF16 add or subtract rounds |
 | `matmul_unit` | `"mxu1"`, `"mxu0"` | which MXU runs each K chain |
 | `exp_clamp` | `True`, `False` | computes `exp(max(x, -200))`, because the table is wrong below -336 |
 | `f32_arithmetic` | `"bf16"`, `"refuse"` | f32 element-wise work runs in BF16 and is reported, or is refused |
 | `dot_bf16_operands` | `"refuse"`, `"quantize_fp8"` | BF16 `tl.dot` operands are refused, or packed to FP8 with the per-dot exponents in `dot_fp8_scales` |
 | `dot_fp8_scales` | `()`, or one `(loc, s_x, s_w)` per `tt.dot` | the dot's source location (`file:line:col`, as the manifest writes it) and the power-of-two exponents of its operands; required with `"quantize_fp8"`, and used only with it |
-| `fold_bias_into_dot` | `False`, `True` | seeds the MXU with the bias |
+| `fold_bias_into_dot` | `False`, `True` | folds a bias add after a matmul into the MXU's accumulator |
 
 A conflicting combination, such as `dot_bf16_operands="quantize_fp8"` without `dot_fp8_scales`, is an error when the
 kernel is compiled. An op the compiler refuses raises `AtlasUnsupportedError`, which carries the op, its source location
@@ -119,13 +124,18 @@ and the reason.
 **Status:** the options are checked and recorded, and so is the rule every op follows. A rule is `implemented` when a
 pass lowers the op that way and a test shows it; that now covers matmuls on either MXU, the element-wise ops, the row
 reductions, softmax, the table ops (`exp`, `exp2`, divide, `sqrt`, `rsqrt`, `tanh`), `libdevice.exp` and
-`libdevice.rsqrt`, BF16 dots under `dot_bf16_operands="quantize_fp8"`, and `tl.dot_scaled`. A `planned` rule that gives
-an op its value, such as the `rne` add, is refused as not lowered yet.
+`libdevice.rsqrt`, BF16 dots under `dot_bf16_operands="quantize_fp8"`, `tl.dot_scaled` and the `rne` add. A `planned`
+rule that gives an op its value is refused as not lowered yet.
 
 **FP8 dots.** The MXU multiplies FP8 E4M3 codes and reads out BF16.
 - `dot_bf16_operands="quantize_fp8"` packs each BF16 operand to FP8 with the exponent `dot_fp8_scales` gives its dot,
-  then multiplies the result by `2^(s_x+s_w)`. atlas-mlir's machine lowering packs with exponents -5 to 1 only, so an
-  exponent outside that range costs one exact power-of-two multiply before the pack.
+  then multiplies the result by `2^(s_x+s_w)`. A bias in the accumulator is refused, and Triton folds an f32 `acc +
+  bias` there, so add the bias after a BF16 cast: `acc.to(tl.bfloat16) + bias`. atlas-mlir's machine lowering packs with
+  exponents -5 to 1 only, so an exponent outside that range costs one exact power-of-two multiply before the pack.
+- `x.to(tl.float8e4nv)` of a BF16 value (rounding `rtne`) is accepted when every use is a `tl.dot` operand, directly
+  (not through a transpose). It is one PACK with scale code 127: round to nearest even, values below 2^-6 become +0,
+  saturate at +-448. A static activation scale is the kernel's own multiply by a constant power of two before the cast.
+  An FP8 store, an f32 source and e5m2 are refused.
 - `tl.dot_scaled` takes e4m3 operands and uint8 E8M0 scales, one per row of `a` and one per column of `b` (constant along
   K). The scales must be loaded straight from a kernel argument: the host packer turns them into BF16 tiles, and the
   kernel multiplies the result by the row tile, then the column tile. Other formats, `fast_math`, a nonzero `acc`, a
@@ -137,16 +147,16 @@ an op its value, such as the `rne` add, is refused as not lowered yet.
   `tl.where` with a compile-time mask is fine;
 - `abs` (the vector unit has no bitwise instruction); `-x` compiles as `x * -1`;
 - `log`, `log2`, `sin` and `cos`;
-- casts other than BF16 and f32, and `libdevice` calls other than `exp` and `rsqrt`.
+- casts other than BF16 and f32 (except BF16 to e4m3 for a `tl.dot` operand, above), and `libdevice` calls other than
+  `exp` and `rsqrt`.
 
 A clamp compiles as `max` then `min`, also with runtime bounds. `exp2` compiles as the hardware table, which is exact
 only on integer inputs.
 
-**Inductor.** Kernels generated by `torch.compile` compile with the default options, except that a kernel with an add or
-subtract needs `add_rounding="truncate"` today. Inductor's f32 upcasts run in BF16 (the manifest records the f32 rule at
-each such op), so its f32 adds are BF16 adds and the default `rne` refuses them too. `libdevice.exp` and
-`libdevice.rsqrt` map to the BF16 sequences (the backend returns Triton's CUDA `libdevice` module, so the calls resolve
-unchanged), and its -inf mask values follow the hardware's stated behaviour.
+**Inductor.** Kernels generated by `torch.compile` compile with the default options. Inductor's f32 upcasts run in BF16
+(the manifest records the f32 rule at each such op), so its f32 adds are BF16 adds and take the exact add under `rne`.
+`libdevice.exp` and `libdevice.rsqrt` map to the BF16 sequences (the backend returns Triton's CUDA `libdevice` module,
+so the calls resolve unchanged), and its -inf mask values follow the hardware's stated behaviour.
 
 ## Developing the backend
 

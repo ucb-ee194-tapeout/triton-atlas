@@ -1,7 +1,7 @@
 // RUN: triton-atlas-opt %s --split-input-file --verify-diagnostics --ttatlas-verify-contract=stage=2
 
-// Pass 2's contract: every tt.dot accumulator is zero, except a later step of a ttatlas.k_chain, which takes the
-// previous step's result; no scf.for with a constant trip count.
+// Pass 2's contract: a later step of a ttatlas.k_chain takes the previous step's result (a chain's first dot may
+// start from any accumulator, which pass 7 pushes); no scf.for with a constant trip count.
 
 tt.func @ok(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
   %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
@@ -12,8 +12,8 @@ tt.func @ok(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
 
 // -----
 
+// A bias as the first dot's accumulator is accepted.
 tt.func @bias_in_dot(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %c: tensor<32x32xf32>) {
-  // expected-error @below {{contract of pass 2 broken: tt.dot accumulator is neither zero nor the previous step of its ttatlas.k_chain}}
   %d = tt.dot %a, %b, %c : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
   tt.return
 }

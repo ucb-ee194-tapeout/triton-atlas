@@ -79,9 +79,7 @@ ROWS = [
         constexprs={"K": 128}),
     row("dot_plus_dot", kernels.dot_plus_dot, {"A": FP8, "Bm": FP8, "C": BF16}),
     row("row_reduce", kernels.row_reduce, {"X": BF16, "Y": BF16}),
-    # Pass 1 rejects packing BF16 back to FP8 in the kernel: no FP8 scale-code rule yet.
-    row("fp8_two_layer", kernels.fp8_two_layer, {"X": FP8, "W0": FP8, "W1": FP8, "Out": BF16}, passes_ok=0,
-        first_error=r"unsupported tt\.fp_to_fp: converts bf16 to f8E4M3FN"),
+    row("fp8_two_layer", kernels.fp8_two_layer, {"X": FP8, "W0": FP8, "W1": FP8, "Out": BF16}),
     # Pass 1 rejects the BF16 transpose of K (Atlas transposes FP8 only), before it reaches the BF16 dots.
     row("bf16_simple_attention", kernels.bf16_simple_attention, {"Q": BF16, "K": BF16, "V": BF16, "Out": BF16},
         passes_ok=0, first_error=r"unsupported tt\.trans: transposes bf16"),
@@ -103,16 +101,14 @@ ROWS = [
 def make_ttir(r):
     """Triton's front end plus our backend's ttir stage, as text."""
     backend = make_backend(TARGET)
-    options = backend.parse_options({"add_rounding": "truncate"})
+    options = backend.parse_options({})
     context = ir.context()
     ir.load_dialects(context)
     backend.load_dialects(context)
     src = ASTSource(fn=r["fn"], signature=r["signature"], constexprs=r["constexprs"])
     mod = src.make_ir(TARGET, options, backend.get_codegen_implementation(options), backend.get_module_map(), context)
     mod = backend.make_ttir(mod, {}, options)
-    text = mod.str_nodebug() if hasattr(mod, "str_nodebug") else str(mod)
-    # The opt tool takes the option as a module attribute; the default (rne) add is not lowered yet.
-    return text.replace("module {", 'module attributes {ttatlas.add_rounding = "truncate"} {', 1)
+    return mod.str_nodebug() if hasattr(mod, "str_nodebug") else str(mod)
 
 
 def run_stage(opt, path, k):
@@ -154,7 +150,7 @@ def check_row(opt, r, tmp):
             os.dup2(log.fileno(), 2)
             try:
                 compiled = triton.compile(ASTSource(fn=r["fn"], signature=r["signature"], constexprs=r["constexprs"]),
-                                          target=TARGET, options={"add_rounding": "truncate"})
+                                          target=TARGET)
                 error = None
             except Exception as e:  # noqa: BLE001 (any compile failure is a test failure)
                 error = f"{type(e).__name__}: {str(e).splitlines()[0]}"

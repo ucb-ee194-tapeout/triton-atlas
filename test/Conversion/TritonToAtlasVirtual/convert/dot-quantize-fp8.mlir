@@ -265,3 +265,39 @@ module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_s
     tt.return
   }
 }
+
+// -----
+
+// An in-kernel activation quantize (rule triton-atlas/tt.fp_to_fp:bf16->f8.result): the kernel's own multiply by a
+// constant power of two (a VPU multiply, not folded into the PACK), then one PACK with scale code 127 (exponent 0).
+// CHECK-LABEL: func.func @activation_cast
+// CHECK: "atlas.virtual_vpu_binary"({{.*}}) <{kind = "mul"}>
+// CHECK-NEXT: "atlas.virtual_pack_fp8"({{.*}}) <{scale_code = 127 : i32}>
+module {
+  tt.func public @activation_cast(%a: !tt.ptr<bf16>, %b: !tt.ptr<f8E4M3FN>, %c: !tt.ptr<bf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %scale = arith.constant dense<1.250000e-01> : tensor<32x32xbf16>
+    %row = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %r = tt.expand_dims %row {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %w = arith.constant dense<32> : tensor<32x1xi32>
+    %rw = arith.muli %r, %w : tensor<32x1xi32>
+    %rb = tt.broadcast %rw : tensor<32x1xi32> -> tensor<32x32xi32>
+    %cc = tt.expand_dims %row {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %cb = tt.broadcast %cc : tensor<1x32xi32> -> tensor<32x32xi32>
+    %off = arith.addi %rb, %cb : tensor<32x32xi32>
+    %pas = tt.splat %a : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+    %pa = tt.addptr %pas, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    %x = tt.load %pa : tensor<32x32x!tt.ptr<bf16>>
+    %pbs = tt.splat %b : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pb = tt.addptr %pbs, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %wt = tt.load %pb : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %scaled = arith.mulf %x, %scale : tensor<32x32xbf16>
+    %q = tt.fp_to_fp %scaled, rounding = rtne : tensor<32x32xbf16> -> tensor<32x32xf8E4M3FN>
+    %d = tt.dot %q, %wt, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %o = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %pcs = tt.splat %c : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+    %pc = tt.addptr %pcs, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    tt.store %pc, %o : tensor<32x32x!tt.ptr<bf16>>
+    tt.return
+  }
+}
