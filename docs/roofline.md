@@ -78,3 +78,39 @@ The initial roofline work is complete when:
 The reports are accounting baselines. They do not claim that FX operator bytes
 equal post-fusion DRAM traffic; that gap is precisely what the second report
 measures.
+
+## atlascc perf for the representative runs
+
+With the reviewed `ucb-bar/atlascc` checkout at
+`a720c6c9de360406139b8eebeb10b51030c70d10` on `PYTHONPATH`, use the matrix
+report and provenance from the same simulator run. The optional plot uses
+atlascc's matplotlib extra.
+
+```sh
+PYTHONPATH="$ATLASCC_ROOT/src" python tools/demo/atlascc_perf.py \
+  build/roofline-alignment/representative-matrix.json \
+  --provenance build/roofline-alignment/provenance.json \
+  --atlas-mlir "$ATLAS_MLIR_ROOT" --npu-model "$ATLAS_MODEL_ROOT" \
+  --model-macs attention_qk32=32768 --model-macs residual32=0 \
+  --out build/roofline-alignment/atlascc --plot
+```
+
+Each attention variant has one logical 32 × 32 × 32 contraction. The residual
+variants have no logical MXU work. Supply the logical MAC count independently
+of the emitted instruction count. Without it, the adapter can still report
+executed work and HFU.
+
+Each candidate directory contains an atlascc binary input, its ISA view and
+compile receipt, normalized npu_model input, compiled accounting, and metrics.
+The adapter checks the program against the pinned decoder and supports the
+instruction modes in the representative streams. It refuses other modes until
+their operand mapping is available. DMA bytes come from atlascc's decoded
+program accounting. Simulator cycles come from the saved runs, whose statistics
+do not include DMA byte counters. Roofline efficiency uses the
+`program@dram_model` runtime bound, with the read and write mix for each
+program. The plot's DRAM line uses the faster direction as an upper envelope.
+
+The pinned simulator's DRAM curve matches the atlascc platform source digest.
+Other platform facts can use atlascc's recorded values when their RTL sources
+are absent. The output `inputs.json` records the facts used that way. The
+result applies to the saved simulation windows and structural checks.
