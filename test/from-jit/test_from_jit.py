@@ -271,33 +271,65 @@ def check_overlap_refused():
 def check_autotune():
     """@triton.autotune over a block size (BM) and matmul_unit, ranked by model cycles. One config sets
     f32_arithmetic="refuse", which the kernel's f32 scale makes the compiler refuse: it must rank last, not abort the
-    tuning, while a plain call of that config still raises."""
+    tuning, while a plain call of that config still raises. One config (SCALE=0.25) computes wrong values with the
+    cycles of a good one: a post_hook that checks the output must rank it last, and runs once per config."""
     import warnings
     import torch
     from triton.runtime import driver
     from triton_atlas_backend.compiler import AtlasUnsupportedError
+    from triton_atlas_backend.driver import AtlasValueMismatch
     torch.manual_seed(0)
     a, b = fp8(64, 32), fp8(32, 32)
     refused = dict(BM=32, f32_arithmetic="refuse")
     good = [dict(BM=bm, matmul_unit=unit) for bm in (32, 64) for unit in ("mxu0", "mxu1")]
-    tuned = triton.autotune([triton.Config(kw) for kw in [*good, refused]], key=[])(kernels.matmul_scaled)
+    wrong = dict(BM=64, matmul_unit="mxu0", SCALE=0.25)
+    configs = [wrong, *good, refused]
     out = torch.zeros(64, 32, dtype=torch.bfloat16)
+
+    # The expected output: a good config's plain run, itself checked once against torch.
+    expected = torch.zeros_like(out)
+    kernels.matmul_scaled[(2, )](a, b, expected, **good[0])
+    failures = []
+    torch_ref = (a.float() @ b.float()) * 0.5
+    atol = 0.05 * torch_ref.abs().max().item()
+    if (expected.float() - torch_ref).abs().max().item() > atol:
+        failures.append("autotune: the good config's output is not within 5% of torch's")
+    calls = [0]
+
+    def check(nargs, exception=None):
+        calls[0] += 1
+        if exception is not None:  # a refused or stopped config: its own error is the answer
+            return
+        if not torch.allclose(nargs["C"].float(), expected.float(), rtol=0.05, atol=atol):
+            raise AtlasValueMismatch(
+                f"output differs from the expected values (BM={nargs['BM']}, SCALE={nargs.get('SCALE', 0.5)})")
+
+    tuned = triton.autotune([triton.Config(kw) for kw in configs], key=[], reset_to_zero=["C"],
+                            post_hook=check)(kernels.matmul_scaled)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         tuned[lambda meta: (64 // meta["BM"], )](a, b, out)
     best = tuned.best_config.kwargs
     bench = driver.active.get_benchmarker()
     cycles = [
-        bench(lambda kw=kw: kernels.matmul_scaled[(64 // kw["BM"], )](a, b, torch.zeros_like(out), **kw)) for kw in good
+        bench(lambda kw=kw: kernels.matmul_scaled[(64 // kw["BM"], )](a, b, torch.zeros_like(out), **kw))
+        for kw in [*good, wrong]
     ]
-    print(f"     cycles {dict(zip(map(str, good), cycles))}, picked {best}")
-    failures = []
-    if best not in good or cycles[good.index(best)] != min(cycles):
-        failures.append(f"autotune picked {best}, not the config with the fewest cycles ({min(cycles)})")
-    if len(set(cycles)) == 1:
+    good_cycles, wrong_cycles = cycles[:-1], cycles[-1]
+    print(f"     cycles {dict(zip(map(str, good), good_cycles))}, wrong {wrong_cycles}, picked {best}")
+    if best not in good or good_cycles[good.index(best)] != min(good_cycles):
+        failures.append(f"autotune picked {best}, not the good config with the fewest cycles ({min(good_cycles)})")
+    if len(set(good_cycles)) == 1:
         failures.append("autotune: every config has the same cycles, so the test shows nothing")
-    if not any("config ranked last" in str(w.message) for w in caught):
+    if wrong_cycles > min(good_cycles):
+        failures.append(f"autotune: the wrong config ({wrong_cycles} cycles) is slower than the best good one "
+                        f"({min(good_cycles)}), so the check is not what keeps it from winning")
+    if not any("AtlasValueMismatch" in str(w.message) for w in caught):
+        failures.append("autotune: no warning for the config that fails the check")
+    if not any("AtlasUnsupportedError" in str(w.message) for w in caught):
         failures.append("autotune: no warning for the refused config")
+    if calls[0] != len(configs):
+        failures.append(f"autotune: the post_hook ran {calls[0]} times for {len(configs)} configs")
     try:
         kernels.matmul_scaled[(2, )](a, b, out, **refused)
     except AtlasUnsupportedError:

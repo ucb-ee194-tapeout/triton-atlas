@@ -66,6 +66,24 @@ def matmul(A, B, C, N: tl.constexpr, BM: tl.constexpr): ...
 - Do not pass `warmup`, `rep` or `use_cuda_graph`: they switch Triton to wall-clock timing.
 - A config the compiler refuses, or that stops the model, ranks last with a warning that names the reason. If every
   config is refused, Triton reruns the first and raises its error. A plain call of a refused config still raises.
+- To drop a config whose values are wrong, pass a `post_hook` that raises `AtlasValueMismatch` (from
+  `triton_atlas_backend.driver`); that config ranks last with a warning. `full_nargs` holds the arguments and the
+  config's constexprs. Return at once when `exception` is set (the config was refused or stopped), and add
+  `reset_to_zero` for the output so a config that writes nothing cannot pass on the last config's values:
+
+  ```python
+  def check(full_nargs, exception=None):
+      # expected: a reference output, e.g. torch's result; pick a tolerance that fits the output type
+      if exception is None and not torch.allclose(full_nargs["C"].float(), expected.float(), rtol=0.05, atol=0.05):
+          raise AtlasValueMismatch(f"BM={full_nargs['BM']}")
+
+  @triton.autotune(configs=[...], key=[], reset_to_zero=["C"], post_hook=check)
+  ```
+
+  A hook that raises while `exception` is set replaces the real error. `restore_value` does not combine with a user
+  `post_hook`. If every config fails the check, nothing raises: Triton runs the first config unchecked. Guard after
+  tuning with `assert min(t[0] for t in kernel.configs_timings.values()) != float("inf")`. The check covers only
+  the inputs seen while tuning, not the final run, and a later call with the same key reuses the tuned config.
 - The model runs without `--interlocked` and stops a config whose DMA load writes a busy memory bank; the chip
   stalls there instead. Set `TRITON_ATLAS_PERFMODEL_INTERLOCKED=1` to stall too (cycles come out slightly above the
   chip's), for example to tune such configs or to compare with atlascc's tile images.

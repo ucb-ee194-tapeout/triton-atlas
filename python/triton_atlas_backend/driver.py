@@ -116,6 +116,10 @@ class AtlasDriver(DriverBase):
         return launch
 
 
+class AtlasValueMismatch(RuntimeError):
+    """A kernel author's autotune post_hook raises this when a config's output fails their check."""
+
+
 # The cycles of every launch so far, summed, for do_bench.
 _cycles = [0]
 
@@ -127,8 +131,9 @@ def do_bench(fn, warmup=None, rep=None, grad_to_none=None, quantiles=None, retur
     that number per quantile, as Triton's autotuner expects.
 
     Triton's autotuner (triton v3.9.0 python/triton/runtime/autotuner.py:184) passes `quantiles` and stops on any
-    error but its own few, so with `quantiles` a config the compiler refuses or the model stops on costs `inf` (ranked
-    last, with a warning) instead of aborting the whole tuning. A plain call still raises. The idea is the earlier
+    error but its own few, so with `quantiles` a config the compiler refuses, the model stops on, or whose post_hook
+    raises AtlasValueMismatch costs `inf` (ranked last, with a warning) instead of aborting the whole tuning. A plain
+    call still raises. The idea is the earlier
     autotune branch's per-candidate try/except (ucb-ee194-tapeout/triton-atlas feature/atlas-autotune-cycle-only
     dffed62, python/triton_atlas_backend/autotune.py)."""
     from .compiler import AtlasUnsupportedError
@@ -137,7 +142,7 @@ def do_bench(fn, warmup=None, rep=None, grad_to_none=None, quantiles=None, retur
     if quantiles is not None:
         try:
             fn()
-        except (AtlasUnsupportedError, AtlasModelStop) as error:
+        except (AtlasUnsupportedError, AtlasModelStop, AtlasValueMismatch) as error:
             warnings.warn(f"autotune: config ranked last, {type(error).__name__}: {error}", stacklevel=2)
             return [float("inf")] * len(quantiles)
     else:
