@@ -305,7 +305,7 @@ Identical:
 
 ## A.2 The Triton kernel, step by step through triton-atlas
 
-Version used: `ucb-ee194-tapeout/triton-atlas` `main` at `d799bbd`. Some kits were built at `b31fbf6` (A.2.8).
+Version used: `ucb-ee194-tapeout/triton-atlas` `main` at `d799bbd`. Some kits were built at `b31fbf6` (A.2.8). The fused 256×256×32 tuned program (`l256-triton-tuned*`, 1,524,533 Atlas cycles) is older: built at `53180ad` (atlas-mlir `79fd101`) [relayed: G3 regenerated md5 `414449a9` there; G2].
 
 ### A.2.1 The input: a `@triton.jit` function
 
@@ -606,7 +606,7 @@ Not gains (stated so nobody counts them):
 - **Placement costs us.** Putting the epilogue on Atlas adds Atlas time: K32, same block and launch count, matmul-only 51,792 vs fused 105,863 Atlas cycles (2.04×, suite M; suite L agrees, 51,964 vs 106,793). At the headline shape the cost is smaller: perf_kernels fused 2,323,737 vs matmul-only 2,001,159 Atlas cycles, +16.1 % (32 VPU commands, 2,080 VPU-active cycles, plus 32 KiB of scale tiles read; suite R). So the fused 2.58× is conservative; at the same placement it is 3.00×.
 - **Host fixes 1 and 2** remove overhead route B added; parity only.
 - **Default blocks take more Atlas cycles:** perf_kernels 0.92× ‡, 256² 0.45×, K=32 0.48× (suites M/N). These Triton kernels also carry the epilogue on Atlas (‡). At K=32 the same block without the epilogue is 0.97×, so most of that gap is placement. Triton without tuning is not a gain. k_proj default blocks tie at 1.00× (suite M, ‡).
-- **Bias on MXU1** costs 11 % more Atlas time than bias on the VPU (1,692,271 vs 1,524,533, same 256×128×32 block, suite M).
+- **Bias on MXU1** costs 11 % more Atlas time than bias on the VPU (1,692,271 vs 1,524,533, same 256×128×32 block, suite M). The 1,524,533 program is not a `d799bbd` build: it is the earlier autotune kernel bm256-bn128-bk32-mxu1 built at triton-atlas `53180ad` (same atlas-mlir pin `79fd101`; regenerated there to the same md5 `414449a9`), with the scale, exact BF16 bias add and ReLU on Atlas (1,672 vloads, 1,824 VPU ops vs 32 matmuls), so its Atlas time is mostly that epilogue (‡). The 11 % therefore spans two compiler builds as well as the bias placement.
 - **Softmax** 0.51× Atlas time is against a different reference; not like-for-like, kept out of gains.
 - **Whole-run ratios** (3.18×, 1.42×, 1.29×) mix W1, W5 and a placement difference; they are shown labelled, not as a gain. 256² matmul-only at the same placement is **0.88× whole run** (26,783,350 vs 23,478,913, suite M): route B's host path (element-loop packer, suite M, before suite P's row-copy fix) costs more host cycles than atlascc's; both sides run the epilogue on the host.
 
@@ -942,7 +942,7 @@ What the scorecard shows:
 - **256x256x32 matmul-only reads as on the DRAM roof.** `perf` reports efficiency 100.1% and flags the window: the PMU span differs from the run by 1,121 cycles (allowed under 1,024). This is a different cause from 2.6; we do not correct or plot it.
 - **Looped k_proj kits** (`keep_k_loop`) cannot get a census: `perf` refuses programs with control flow (`word 8: JAL`; `src/atlascc/perf/compiled.py:355, 371` at `feat/atlas-perf@8c7b151`). Only PMU-only values are scored (`mfu_atlas` 0.0794% for the 64x64x32 loop).
 - **Compute utilization with data on chip** (`kernel_utilization_resident`) comes from separate resident runs of the perf_kernels matmul pair (below): every compute window has zero DMA commands, zero DMA beats and zero host writes to instruction memory, checked on all 32 + 2 windows.
-- **Bias on MXU1** (triton-atlas `d799bbd`, 256x256x32 autotuned): Atlas time +11.0% (1,692,271 vs 1,524,533 cycles, same 256x128x32 block). The whole-run difference (9,598,997 vs 9,976,334 cycles) comes from different host builds, not from where the bias is added [measured on FireSim].
+- **Bias on MXU1** (triton-atlas `d799bbd`, 256x256x32 autotuned): Atlas time +11.0% (1,692,271 vs 1,524,533 cycles, same 256x128x32 block). The whole-run difference (9,598,997 vs 9,976,334 cycles) comes from different host builds, not from where the bias is added [measured on FireSim]. The 1,524,533 program is not a `d799bbd` build: it is the earlier autotune kernel bm256-bn128-bk32-mxu1 built at triton-atlas `53180ad` (same atlas-mlir pin `79fd101`; regenerated there to the same md5 `414449a9`), with the scale, exact BF16 bias add and ReLU on Atlas (1,672 vloads, 1,824 VPU ops vs 32 matmuls), so its Atlas time is mostly that epilogue (‡). The 11 % therefore spans two compiler builds as well as the bias placement.
 
 atlascc's own measured TinyLlama run, for context (whole deployment window, TL100 PMU image) (source: ucb-bar/atlascc feat/atlas-perf@8c7b151 docs/perf/results/summary.md:174-182, 250-266):
 
