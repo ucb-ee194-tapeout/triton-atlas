@@ -28,7 +28,7 @@ def check_case(output, atlas_bin, model_python, model_root, dram_base, inputs, e
     output.mkdir()
     probe(output, atlas_bin, dram_base, triton_atlas_opt=triton_atlas_opt)
     manifest = json.loads((output / "kernel.json").read_text())
-    if (manifest["grid"] != [1, 1, 1] or len(manifest["inputs"]) != 2 or len(manifest["outputs"]) != 1):
+    if len(manifest["inputs"]) != 2 or len(manifest["outputs"]) != 1:
         raise ValueError("expected the one-tile matmul_relu boundary")
     for slot in manifest["inputs"] + manifest["outputs"]:
         if slot["valid"] != [0, 0, 32, 32] or slot["vector_layout"] != "none":

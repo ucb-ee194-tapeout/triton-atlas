@@ -46,7 +46,9 @@ LogicalResult SlotAttr::verify(function_ref<InFlightDiagnostic()> emitError,
                                int32_t index, SlotKind kind, int32_t arg,
                                SlotRole, int64_t offset, int64_t rowStride,
                                int64_t colStride, ArrayRef<int64_t> block,
-                               ArrayRef<int64_t> valid, FloatAttr other,
+                               ArrayRef<int64_t> valid,
+                               ArrayRef<int64_t> offsetPid,
+                               ArrayRef<int64_t> validPid, FloatAttr other,
                                DenseIntElementsAttr pattern, VectorLayout, bool,
                                Type hostDtype, Type tileDtype) {
   if (index < 0 || arg < 0 || offset < 0)
@@ -55,11 +57,22 @@ LogicalResult SlotAttr::verify(function_ref<InFlightDiagnostic()> emitError,
       !isa<IntegerType, FloatType>(tileDtype))
     return emitError() << "slot host_dtype and tile_dtype must be scalar "
                           "integer or float types";
-  if (!isTileBox(block, false) || !isTileBox(valid, true))
+  // Coefficients of the program IDs: absent, or all three (four times three
+  // for valid) with at least one not zero, so a slot has one spelling.
+  auto coefficients = [](ArrayRef<int64_t> values, size_t size) {
+    return values.empty() ||
+           (values.size() == size &&
+            llvm::any_of(values, [](int64_t c) { return c; }));
+  };
+  if (!coefficients(offsetPid, 3) || !coefficients(validPid, 12))
+    return emitError() << "slot offset_pid needs 3 and valid_pid 12 "
+                          "coefficients, not all zero";
+  if (!isTileBox(block, false) ||
+      (validPid.empty() ? !isTileBox(valid, true) : valid.size() != 4))
     return emitError() << "slot block must be a non-empty and valid a "
                           "possibly empty [lo_row, lo_col, hi_row, hi_col] "
                           "box inside the 32x32 tile";
-  for (int axis = 0; axis < 2; ++axis)
+  for (int axis = 0; axis < 2 && validPid.empty(); ++axis)
     if (valid[axis] < block[axis] || valid[axis + 2] > block[axis + 2])
       return emitError() << "slot valid box must lie inside its block";
   if (kind == SlotKind::memory) {
@@ -67,9 +80,10 @@ LogicalResult SlotAttr::verify(function_ref<InFlightDiagnostic()> emitError,
       return emitError() << "slot other must have the host or tile dtype";
     return success();
   }
-  if (arg != 0 || offset != 0 || rowStride != 0 || colStride != 0 || other)
-    return emitError()
-           << "a constant slot has no arg, offset, strides or other";
+  if (arg != 0 || offset != 0 || rowStride != 0 || colStride != 0 || other ||
+      !offsetPid.empty() || !validPid.empty())
+    return emitError() << "a constant slot has no arg, offset, strides, "
+                          "program ID coefficients or other";
   auto type = pattern ? dyn_cast<RankedTensorType>(pattern.getType())
                       : RankedTensorType();
   if (!type || type.getShape() != ArrayRef<int64_t>{32, 32} ||
@@ -140,6 +154,7 @@ Attribute SlotAttr::parse(AsmParser &parser, Type) {
   SlotRole role;
   VectorLayout layout;
   SmallVector<int64_t, 4> block, valid;
+  SmallVector<int64_t, 12> offsetPid, validPid;
   FloatAttr other;
   DenseIntElementsAttr pattern;
   Type hostDtype, tileDtype;
@@ -161,6 +176,19 @@ Attribute SlotAttr::parse(AsmParser &parser, Type) {
   if (parseBox(parser, "block", block) || comma() ||
       parseBox(parser, "valid", valid) || comma())
     return {};
+  for (auto [name, list] :
+       {std::pair{"offset_pid", &offsetPid}, std::pair{"valid_pid", &validPid}})
+    if (kind == SlotKind::memory &&
+        succeeded(parser.parseOptionalKeyword(name)) &&
+        (parser.parseEqual() ||
+         parser.parseCommaSeparatedList(AsmParser::Delimiter::Square,
+                                        [&] {
+                                          list->emplace_back();
+                                          return parser.parseInteger(
+                                              list->back());
+                                        }) ||
+         comma()))
+      return {};
   if (kind == SlotKind::constant) {
     if (parseField(parser, "pattern") || parser.parseAttribute(pattern) ||
         comma())
@@ -186,8 +214,8 @@ Attribute SlotAttr::parse(AsmParser &parser, Type) {
   return parser.getChecked<SlotAttr>(
       parser.getContext(), static_cast<int32_t>(index), kind,
       static_cast<int32_t>(arg), role, offset, rowStride, colStride, block,
-      valid, other, pattern, layout, transposed == "true", hostDtype,
-      tileDtype);
+      valid, offsetPid, validPid, other, pattern, layout, transposed == "true",
+      hostDtype, tileDtype);
 }
 
 void SlotAttr::print(AsmPrinter &printer) const {
@@ -202,6 +230,10 @@ void SlotAttr::print(AsmPrinter &printer) const {
             << ", row_stride = " << getRowStride()
             << ", col_stride = " << getColStride();
   printer << ", block = [" << getBlock() << "], valid = [" << getValid() << "]";
+  if (!getOffsetPid().empty())
+    printer << ", offset_pid = [" << getOffsetPid() << "]";
+  if (!getValidPid().empty())
+    printer << ", valid_pid = [" << getValidPid() << "]";
   if (FloatAttr other = getOther()) {
     APFloat value = other.getValue();
     printer << ", other = ";
@@ -240,9 +272,9 @@ static LogicalResult verifyKernelJson(Operation *op, Attribute value) {
            << kKernel
            << " is not valid JSON: " << llvm::toString(parsed.takeError());
   const llvm::json::Object *object = parsed->getAsObject();
-  if (!object || object->getInteger("version") != 4)
+  if (!object || object->getInteger("version") != 5)
     return op->emitOpError()
-           << kKernel << " must be a JSON object with \"version\": 4";
+           << kKernel << " must be a JSON object with \"version\": 5";
   return success();
 }
 

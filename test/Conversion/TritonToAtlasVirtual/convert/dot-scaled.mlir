@@ -10,23 +10,23 @@
 // value 1) needs no multiply; the other constant (code 130, the value 8) is one multiply by the splat. Refusals:
 // validate-ttir/reject-dot-scaled.mlir.
 
-// MANIFEST: "host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"rows"
-// MANIFEST-SAME: "host_dtype":"e8m0","index":3,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"cols"
+// MANIFEST: "host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"rows"
+// MANIFEST-SAME: "host_dtype":"e8m0","index":3,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"cols"
 // MANIFEST: "name":"runtime_scales"
 // MANIFEST-SAME: "id":"triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1"
 // MANIFEST-SAME: "id":"triton-atlas/tt.load:u8.result"
 // MANIFEST: "name":"no_scales"
 // MANIFEST-NOT: "id":"triton-atlas/tt.load:u8.result"
-// MANIFEST: "host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"rows"
-// MANIFEST-SAME: "host_dtype":"e8m0","index":3,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"cols"
+// MANIFEST: "host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"rows"
+// MANIFEST-SAME: "host_dtype":"e8m0","index":3,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"cols"
 // MANIFEST: "name":"transposed_rhs"
-// MANIFEST: "host_dtype":"e8m0","index":4,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"cols"
+// MANIFEST: "host_dtype":"e8m0","index":4,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"cols"
 // MANIFEST: "name":"k64_scales_constant_along_k"
-// MANIFEST: "host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"cols"
+// MANIFEST: "host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"cols"
 // MANIFEST: "name":"constant_splat_scale"
-// MANIFEST: "arg":1,"block":[0,0,32,32],"col_stride":1,"host_dtype":"f8E4M3FN","index":1,"kind":"memory","offset":0,"other":null,"role":"weight_fp8_nk"
-// MANIFEST: "arg":2,"block":[0,0,32,1],"col_stride":1,"host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"rows"
-// MANIFEST-SAME: "arg":3,"block":[0,0,32,1],"col_stride":1,"host_dtype":"e8m0","index":3,"kind":"memory","offset":0,"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"vector_layout":"cols"
+// MANIFEST: "arg":1,"block":[0,0,32,32],"col_stride":1,"host_dtype":"f8E4M3FN","index":1,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"weight_fp8_nk"
+// MANIFEST: "arg":2,"block":[0,0,32,1],"col_stride":1,"host_dtype":"e8m0","index":2,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"rows"
+// MANIFEST-SAME: "arg":3,"block":[0,0,32,1],"col_stride":1,"host_dtype":"e8m0","index":3,"kind":"memory","offset":0,"offset_pid":[0,0,0],"other":null,"role":"scale_bf16","row_stride":1,"tile_dtype":"bf16","transposed":false,"valid":[0,0,32,1],"valid_pid":{{\[\[}}0,0,0],[0,0,0],[0,0,0],[0,0,0]],"vector_layout":"cols"
 // MANIFEST: "name":"transposed_u8_rhs"
 
 // CHECK-LABEL: func.func @runtime_scales

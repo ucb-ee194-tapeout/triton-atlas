@@ -288,8 +288,9 @@ struct Assigner {
         llvm::function_ref<InFlightDiagnostic()>(emitError), at->getContext(),
         int32_t(0), SlotKind::memory, int32_t(access.arg.getArgNumber()), role,
         offset, access.rowStride, access.colStride, ArrayRef<int64_t>(block),
-        ArrayRef<int64_t>(valid), access.other, DenseIntElementsAttr(), layout,
-        transposed, access.hostDtype, tileDtype);
+        ArrayRef<int64_t>(valid), ArrayRef<int64_t>(), ArrayRef<int64_t>(),
+        access.other, DenseIntElementsAttr(), layout, transposed,
+        access.hostDtype, tileDtype);
   }
 
   // Numbers a slot: identical input slots (one tile read the same way twice)
@@ -300,8 +301,9 @@ struct Assigner {
           slot.getContext(), index, slot.getKind(), slot.getArg(),
           slot.getRole(), slot.getOffset(), slot.getRowStride(),
           slot.getColStride(), slot.getBlock(), slot.getValid(),
-          slot.getOther(), slot.getPattern(), slot.getVectorLayout(),
-          slot.getTransposed(), slot.getHostDtype(), slot.getTileDtype());
+          slot.getOffsetPid(), slot.getValidPid(), slot.getOther(),
+          slot.getPattern(), slot.getVectorLayout(), slot.getTransposed(),
+          slot.getHostDtype(), slot.getTileDtype());
     };
     if (!input)
       return withIndex(nextOutput++);
@@ -588,9 +590,9 @@ struct Assigner {
             llvm::function_ref<InFlightDiagnostic()>(emitError),
             constant->getContext(), int32_t(0), SlotKind::constant, int32_t(0),
             SlotRole::mask_bf16, int64_t(0), int64_t(0), int64_t(0),
-            ArrayRef<int64_t>(box), ArrayRef<int64_t>(box), FloatAttr(),
-            pattern, VectorLayout::none, false, Type(builder.getBF16Type()),
-            Type(builder.getBF16Type()));
+            ArrayRef<int64_t>(box), ArrayRef<int64_t>(box), ArrayRef<int64_t>(),
+            ArrayRef<int64_t>(), FloatAttr(), pattern, VectorLayout::none,
+            false, Type(builder.getBF16Type()), Type(builder.getBF16Type()));
         if (!slot)
           return false;
         slots.push_back(number(slot, /*input=*/true));

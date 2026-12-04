@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://triton-atlas.org/schemas/ttatlas.kernel.v4.schema.json",
-  "title": "ttatlas.kernel v4",
+  "$id": "https://triton-atlas.org/schemas/ttatlas.kernel.v5.schema.json",
+  "title": "ttatlas.kernel v5",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,12 +10,11 @@
     "dram_base",
     "inputs",
     "outputs",
-    "grid",
     "numerics"
   ],
   "properties": {
     "version": {
-      "const": 4
+      "const": 5
     },
     "name": {
       "type": "string",
@@ -86,13 +85,6 @@
           }
         ]
       }
-    },
-    "grid": {
-      "const": [
-        1,
-        1,
-        1
-      ]
     },
     "numerics": {
       "description": "How the kernel's numbers were computed (the numerics spec, Numerics.td): each option's value and whether the user set it, the options whose value differs from the option's default, the type changes, and the rules the lowering applied with what each reports about its numerics.",
@@ -498,6 +490,8 @@
             "col_stride",
             "block",
             "valid",
+            "offset_pid",
+            "valid_pid",
             "other",
             "vector_layout",
             "transposed",
@@ -521,11 +515,10 @@
               "maxItems": 4
             },
             "valid": {
+              "description": "At grid cell (0, 0, 0); with valid_pid it may lie outside the tile, and the host clamps each field to block.",
               "type": "array",
               "items": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 32
+                "type": "integer"
               },
               "minItems": 4,
               "maxItems": 4
@@ -581,6 +574,29 @@
               ],
               "minimum": 0,
               "maximum": 65535
+            },
+            "offset_pid": {
+              "description": "The coefficients of program IDs x, y, z in offset: offset + x * offset_pid[0] + y * offset_pid[1] + z * offset_pid[2].",
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "valid_pid": {
+              "description": "One offset_pid-like triple per field of valid, in valid's order.",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 4,
+              "maxItems": 4
             }
           }
         },

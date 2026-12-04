@@ -29,12 +29,17 @@ def TTAtlas_SlotAttr : TTAtlas_Attr<"Slot", "slot"> {
     Constant slots only: pattern, the tile as raw BF16 bits (tensor<32x32xi16>).
     role: what the tile is for. vector_layout: rows or cols for a vector tile, none for a matrix. transposed: the
     host transposes the tile. host_dtype: the pointer's element type; tile_dtype: the tile's.
-    Offset, strides, block and valid are plain integers; affine forms in the program IDs come later.
+    Program IDs (memory slots only; empty when the slot doesn't depend on them): offset and valid are those of the
+    program at grid cell (0, 0, 0), and move affinely with the cell's program IDs (x, y, z). offset_pid holds offset's
+    three coefficients: offset + offset_pid[0] * x + offset_pid[1] * y + offset_pid[2] * z. valid_pid holds three
+    coefficients for each of valid's four fields, in valid's order; the host clamps each moved field to block, and
+    a box left empty is no memory. With valid_pid, valid itself may lie outside the tile (a bound of 48 at cell 0).
   }];
   let parameters = (ins "int32_t":$index, "::mlir::ttatlas::SlotKind":$kind, "int32_t":$arg,
                         "::mlir::ttatlas::SlotRole":$role, "int64_t":$offset, "int64_t":$row_stride,
                         "int64_t":$col_stride, ArrayRefParameter<"int64_t">:$block,
-                        ArrayRefParameter<"int64_t">:$valid, OptionalParameter<"::mlir::FloatAttr">:$other,
+                        ArrayRefParameter<"int64_t">:$valid, ArrayRefParameter<"int64_t">:$offset_pid,
+                        ArrayRefParameter<"int64_t">:$valid_pid, OptionalParameter<"::mlir::FloatAttr">:$other,
                         OptionalParameter<"::mlir::DenseIntElementsAttr">:$pattern,
                         "::mlir::ttatlas::VectorLayout":$vector_layout, "bool":$transposed,
                         "::mlir::Type":$host_dtype, "::mlir::Type":$tile_dtype);

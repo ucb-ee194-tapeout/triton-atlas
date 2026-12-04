@@ -28,15 +28,15 @@ from . import PACKAGE_DIR, PLUGIN_LIBRARY, npu
 
 @lru_cache(maxsize=1)
 def _kernel_validator():
-    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v4.schema.json").read_text())
+    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v5.schema.json").read_text())
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
 def _validate_kernel_metadata(manifest, name):
     parsed = json.loads(manifest)
-    if not isinstance(parsed, dict) or parsed.get("version") != 4 or parsed.get("name") != name:
-        raise ValueError("ttatlas.kernel must be a version-4 manifest matching the Atlas function name")
+    if not isinstance(parsed, dict) or parsed.get("version") != 5 or parsed.get("name") != name:
+        raise ValueError("ttatlas.kernel must be a version-5 manifest matching the Atlas function name")
     _kernel_validator().validate(parsed)
     for table in (parsed["inputs"], parsed["outputs"]):
         if [entry["index"] for entry in table] != list(range(len(table))):

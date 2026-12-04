@@ -65,7 +65,7 @@ module {
 class MetadataExportTest(unittest.TestCase):
 
     def manifest(self):
-        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v4.json").read_text())
+        golden = json.loads((ROOT / "docs/examples/ttatlas.kernel.v5.json").read_text())
         golden["name"] = "copy"
         return json.dumps(golden)
 
@@ -126,7 +126,7 @@ class MetadataExportTest(unittest.TestCase):
             expected = tuple(option["default"]) if option["type"] == "dot_scales" else option["default"]
             self.assertEqual(getattr(defaults, name), expected, name)
         # The manifest schema writes the option values out; they must equal the spec's.
-        schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v4.schema.json").read_text())
+        schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v5.schema.json").read_text())
         written = schema["properties"]["numerics"]["properties"]["options"]["properties"]
         self.assertEqual(set(written), set(spec["options"]))
         for name, option in spec["options"].items():
@@ -270,7 +270,7 @@ class MetadataExportTest(unittest.TestCase):
             compiler._export_kernel_metadata(module, {})
 
     def test_mismatched_name(self):
-        context, module = self.parse(self.function('{"version":4,"name":"other"}'))
+        context, module = self.parse(self.function('{"version":5,"name":"other"}'))
         with self.assertRaisesRegex(ValueError, "matching the Atlas function name"):
             compiler._export_kernel_metadata(module, {})
 

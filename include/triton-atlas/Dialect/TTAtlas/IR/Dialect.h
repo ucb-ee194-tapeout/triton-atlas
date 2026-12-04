@@ -74,7 +74,7 @@ inline constexpr llvm::StringLiteral kNumericsRules =
     "ttatlas.numerics_rules"; // [{id, site, count, loc, domain?}] sorted by
                               // id, site; on the module
 inline constexpr llvm::StringLiteral kKernel =
-    "ttatlas.kernel"; // JSON string (schema v4), on the function (pass 7)
+    "ttatlas.kernel"; // JSON string (schema v5), on the function (pass 7)
 // Precision policies the passes know. Names are versioned, so changing what a
 // policy does means a new name.
 inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};

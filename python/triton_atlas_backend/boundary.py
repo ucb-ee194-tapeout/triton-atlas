@@ -16,7 +16,7 @@ inputs are rejected by the compiler), e8m0 to bf16 on input, BF16 to f32 on outp
 An e8m0 code c is the value 2^(c - 127), so its BF16 bits are c << 7 for c in 1..254, which is exact; c = 0 is 2^-127,
 a BF16 subnormal (0x0040), and c = 255 is the E8M0 NaN (0x7FC0). Every code converts exactly.
 """
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SLOT_BYTES = 2048
 _SIZE = {"bf16": 2, "f8E4M3FN": 1, "f32": 4, "e8m0": 1}
 _E8M0_ZERO_BF16, _E8M0_NAN_BF16 = 0x0040, 0x7FC0

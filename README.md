@@ -96,7 +96,7 @@ NVIDIA the default is `"tf32"`, triton v3.9.0 `third_party/nvidia/backend/compil
 cover the whole kernel: adds, `exp` and f32 arithmetic, not only the dots.
 
 **Options.** Pass them per launch (`kernel[grid](..., add_rounding="truncate")`) or in `triton.compile`'s `options`.
-Each option, and whether it was set or left at its default, goes into the kernel's manifest (version 4, `numerics`
+Each option, and whether it was set or left at its default, goes into the kernel's manifest (version 5, `numerics`
 block). The manifest also says, for each op's rule, its status, its authority, five flags and the bound on the
 difference from torch. The flags are: differs from torch, differs from atlas-mlir, differs from atlascc,
 approximation, and assumes an input domain. The approximation flag marks a table sequence that atlas-mlir declares as an

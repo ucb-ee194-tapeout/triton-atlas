@@ -57,7 +57,7 @@ module attributes {ttatlas.precision_policy = "fp32"} {}
 
 // -----
 
-// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 4}}
+// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 5}}
 func.func @k() attributes {ttatlas.kernel = "{\22version\22: 1}"} {
   return
 }
@@ -174,3 +174,13 @@ module attributes {ttatlas.numerics_rules = [{id = "x", site = "math.exp:bf16", 
 
 // expected-error @below {{ttatlas.numerics_rules must be a list of {id, site, count, loc} records with an optional domain = true}}
 module attributes {ttatlas.numerics_rules = [{id = "x", site = "math.exp:bf16", count = 1 : i64, loc = "k.py:1:1", domain = "yes"}]} {}
+
+// -----
+
+// expected-error @below {{slot offset_pid needs 3 and valid_pid 12 coefficients, not all zero}}
+%a = tt.get_program_id x {ttatlas.slot = #ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], offset_pid = [32, 0], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>} : i32
+
+// -----
+
+// expected-error @below {{slot offset_pid needs 3 and valid_pid 12 coefficients, not all zero}}
+%a = tt.get_program_id x {ttatlas.slot = #ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], offset_pid = [0, 0, 0], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>} : i32
