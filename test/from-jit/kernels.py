@@ -70,6 +70,30 @@ def bias_seeded_k_loop(A, Bm, Bias, C, K: tl.constexpr):
     tl.store(C + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
+# Ours: a K loop whose accumulator starts from a BF16 tile loaded from memory, as a K-segment chain continues from the
+# previous segment's BF16 partial.
+@triton.jit
+def acc_seeded_k_loop(A, Bm, Seed, C, K: tl.constexpr):
+    r = tl.arange(0, 32)
+    a = A + r[:, None] * K + r[None, :]
+    b = Bm + r[:, None] * 32 + r[None, :]
+    acc = tl.load(Seed + r[:, None] * 32 + r[None, :]).to(tl.float32)
+    for _ in range(0, K // 32):
+        acc = tl.dot(tl.load(a), tl.load(b), acc)
+        a += 32
+        b += 32 * 32
+    tl.store(C + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
+
+
+# Ours: dot(x, w) + loaded, which Triton's combine folds into a dot seeded with the loaded tile.
+@triton.jit
+def dot_plus_loaded(A, Bm, Seed, C):
+    r = tl.arange(0, 32)
+    off = r[:, None] * 32 + r[None, :]
+    seed = tl.load(Seed + off).to(tl.float32)
+    tl.store(C + off, (tl.dot(tl.load(A + off), tl.load(Bm + off)) + seed).to(tl.bfloat16))
+
+
 # Ours: a K loop Triton unrolls itself (loop_unroll_factor=2), so its chain reaches pass 2 with no loop.
 @triton.jit
 def unrolled_by_triton(A, Bm, C, K: tl.constexpr):

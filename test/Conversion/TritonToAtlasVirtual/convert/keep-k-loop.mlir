@@ -156,6 +156,63 @@ module attributes {ttatlas.keep_k_loop = true} {
 
 // -----
 
+// A K chain of three steps seeded by a BF16 tile loaded from memory (a continuation of an earlier chain): the seed is an
+// ordinary BF16 input numbered after the A and W tiles, so those keep one fixed step per K step. It is read once before the
+// loop and carried into it as the partial: the loop body loads no input, and pushes the partial each step.
+// BLOCK-LABEL: func.func @loaded_seed
+// BLOCK: "atlas.virtual_input_bf16"
+// BLOCK: cf.br ^bb1({{.*}} : !atlas.virtual_state, i32, i32, !atlas.virtual_bf16)
+// BLOCK: ^bb2(
+// BLOCK-NOT: "atlas.virtual_input_bf16"
+// BLOCK: "atlas.virtual_mxu_load_acc_bf16"
+// BLOCK: "atlas.virtual_mxu_readout_bf16"
+// BLOCK: ^bb3(
+// BLOCK: "atlas.virtual_output_bf16"
+module attributes {ttatlas.keep_k_loop = true} {
+  tt.func public @loaded_seed(%a: !tt.ptr<f8E4M3FN>, %w: !tt.ptr<f8E4M3FN>, %a1: !tt.ptr<f8E4M3FN>, %w1: !tt.ptr<f8E4M3FN>, %a2: !tt.ptr<f8E4M3FN>, %w2: !tt.ptr<f8E4M3FN>, %s: !tt.ptr<bf16>, %c: !tt.ptr<bf16>) {
+    %row = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %r = tt.expand_dims %row {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %c32 = arith.constant dense<32> : tensor<32x1xi32>
+    %rw = arith.muli %r, %c32 : tensor<32x1xi32>
+    %rb = tt.broadcast %rw : tensor<32x1xi32> -> tensor<32x32xi32>
+    %cc = tt.expand_dims %row {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %cb = tt.broadcast %cc : tensor<1x32xi32> -> tensor<32x32xi32>
+    %off = arith.addi %rb, %cb : tensor<32x32xi32>
+    %pas = tt.splat %a : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pa = tt.addptr %pas, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %la = tt.load %pa : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pws = tt.splat %w : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pw = tt.addptr %pws, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %lw = tt.load %pw : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pss = tt.splat %s : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+    %ps = tt.addptr %pss, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    %ls = tt.load %ps : tensor<32x32x!tt.ptr<bf16>>
+    %seed = arith.extf %ls : tensor<32x32xbf16> to tensor<32x32xf32>
+    %pa1s = tt.splat %a1 : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pa1 = tt.addptr %pa1s, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %la1 = tt.load %pa1 : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pw1s = tt.splat %w1 : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pw1 = tt.addptr %pw1s, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %lw1 = tt.load %pw1 : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pa2s = tt.splat %a2 : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pa2 = tt.addptr %pa2s, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %la2 = tt.load %pa2 : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pw2s = tt.splat %w2 : !tt.ptr<f8E4M3FN> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %pw2 = tt.addptr %pw2s, %off : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %lw2 = tt.load %pw2 : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %d0 = tt.dot %la, %lw, %seed : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %d1 = tt.dot %la1, %lw1, %d0 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %d = tt.dot %la2, %lw2, %d1 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %o = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %pcs = tt.splat %c : !tt.ptr<bf16> -> tensor<32x32x!tt.ptr<bf16>>
+    %pc = tt.addptr %pcs, %off : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    tt.store %pc, %o : tensor<32x32x!tt.ptr<bf16>>
+    tt.return
+  }
+}
+
+// -----
+
 // A K chain whose operand is computed on the device (a PACK of relu(b + bias) under dot_bf16_operands = quantize_fp8)
 // has no input slot to load by address, so the loop is refused by name instead of emitting a wrong address.
 // REFUSE: error: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand is computed on the device, not an input tile, so the loop can't load it by address

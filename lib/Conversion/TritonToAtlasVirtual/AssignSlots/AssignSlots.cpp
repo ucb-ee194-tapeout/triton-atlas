@@ -630,6 +630,22 @@ struct Assigner {
 
   // ---- roles ---------------------------------------------------------------
 
+  // Whether a pack or unpack turns each tile (inner_dims_pos [1, 0]).
+  template <typename PackOrUnpack> static bool turnsTiles(PackOrUnpack op) {
+    return op.getInnerDimsPos().size() == 2 && op.getInnerDimsPos()[0] == 1;
+  }
+
+  // The accumulator (DPS init) of a contraction is pushed as the BF16 seed of
+  // the chain, so a loaded, plain (not vector, not transposed) BF16 tile read
+  // that way is an ordinary BF16 tile input, with no activation or weight role.
+  static bool isAccumulatorUse(OpOperand &use, bool vector, bool transposed,
+                               Type tileDtype) {
+    auto generic = dyn_cast<linalg::GenericOp>(use.getOwner());
+    return generic && linalg::isaContractionOpInterface(generic) &&
+           generic.isDpsInit(&use) && !vector && !transposed &&
+           tileDtype.isBF16();
+  }
+
   // What a tile that a pack yields is for, from the contraction that reads it
   // (operand 0 an activation, operand 1 a weight, host NK or KN from the maps
   // and the pack's transpose); any other FP8 reader is rejected.
@@ -646,6 +662,8 @@ struct Assigner {
     for (OpOperand &use : tileOp->getResult(0).getUses()) {
       auto generic = dyn_cast<linalg::GenericOp>(use.getOwner());
       if (!generic || !linalg::isaContractionOpInterface(generic))
+        continue;
+      if (isAccumulatorUse(use, vector, transposed, tileDtype))
         continue;
       if (use.getOperandNumber() == 0) {
         if (!note(SlotRole::activation_fp8))
@@ -733,8 +751,7 @@ struct Assigner {
     Type tileDtype = pack.getDestType().getElementType();
     if (!tileDtype.isBF16() && !isa<Float8E4M3FNType>(tileDtype))
       return reject(load, "expected BF16 or FP8 E4M3FN tiles");
-    bool transposed =
-        pack.getInnerDimsPos().size() == 2 && pack.getInnerDimsPos()[0] == 1;
+    bool transposed = turnsTiles(pack);
     std::optional<SmallVector<PackTile>> tiles = inputTiles(pack);
     if (!tiles)
       return false;
@@ -803,8 +820,7 @@ struct Assigner {
     if (!tileDtype.isBF16())
       return reject(store, "FP8 stores have no Atlas virtual output "
                            "boundary operation");
-    bool transposed = unpack.getInnerDimsPos().size() == 2 &&
-                      unpack.getInnerDimsPos()[0] == 1;
+    bool transposed = turnsTiles(unpack);
     std::optional<SmallVector<PackTile>> tiles = outputTiles(unpack);
     if (!tiles)
       return false;
@@ -955,6 +971,28 @@ struct Assigner {
     for (linalg::PackOp pack : packs)
       for (Operation *user : pack->getUsers())
         loadedTiles.insert(user);
+    // A loaded accumulator is numbered after the chain's operands, as atlascc
+    // places its seed, so the operand slots keep one fixed step per K step
+    // (keep_k_loop loads them by address from that step).
+    auto isSeed = [&](linalg::PackOp pack) {
+      auto load = dyn_cast_or_null<LoadOp>(sourceBehindCasts(pack.getSource()));
+      if (!load || !accesses.contains(load) || pack->use_empty())
+        return false;
+      bool vector = accesses.at(load).vector();
+      bool transposed = turnsTiles(pack);
+      Type tileDtype = pack.getDestType().getElementType();
+      // Every tile op is read, and only as an accumulator. A user that is no
+      // tile op makes the pack no seed; assignInputs reports it.
+      return llvm::all_of(pack->getUsers(), [&](Operation *tile) {
+        return isa<tensor::ExtractSliceOp, tensor::CollapseShapeOp>(tile) &&
+               !tile->getResult(0).use_empty() &&
+               llvm::all_of(tile->getResult(0).getUses(), [&](OpOperand &use) {
+                 return isAccumulatorUse(use, vector, transposed, tileDtype);
+               });
+      });
+    };
+    std::stable_partition(packs.begin(), packs.end(),
+                          [&](linalg::PackOp pack) { return !isSeed(pack); });
     layouts = computeVectorLayouts(func, [&](Value value) {
       return loadedTiles.contains(value.getDefiningOp());
     });

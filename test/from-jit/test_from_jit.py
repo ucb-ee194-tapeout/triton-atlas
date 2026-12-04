@@ -86,6 +86,9 @@ ROWS = [
     row("mm32", kernels.mm32, {"A": FP8, "Bm": FP8, "C": BF16, "K": "constexpr"}, constexprs={"K": 128}),
     row("bias_seeded_k_loop", kernels.bias_seeded_k_loop,
         {"A": FP8, "Bm": FP8, "Bias": BF16, "C": BF16, "K": "constexpr"}, constexprs={"K": 128}),
+    row("acc_seeded_k_loop", kernels.acc_seeded_k_loop,
+        {"A": FP8, "Bm": FP8, "Seed": BF16, "C": BF16, "K": "constexpr"}, constexprs={"K": 128}),
+    row("dot_plus_loaded", kernels.dot_plus_loaded, {"A": FP8, "Bm": FP8, "Seed": BF16, "C": BF16}),
     row("unrolled_by_triton", kernels.unrolled_by_triton, {"A": FP8, "Bm": FP8, "C": BF16, "K": "constexpr"},
         constexprs={"K": 128}),
     row("dot_plus_dot", kernels.dot_plus_dot, {"A": FP8, "Bm": FP8, "C": BF16}),
@@ -158,13 +161,15 @@ def bf16(*shape):
     return torch.randn(*shape).to(torch.bfloat16)
 
 
-def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, twin=False, **constexprs):
+def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, twin=False, interlocked=False, **constexprs):
     """A launch: run fn[grid](*inputs, output, **constexprs) and compare the output with reference(*inputs).
     `tolerance` is the largest error allowed, as a fraction of the reference's largest magnitude: the MXU rounds its
     BF16 accumulator after every multiply-add, so a dot differs from torch's f32 one by about 1-2% of that.
-    A `twin` launch runs twice, with keep_k_loop off and on, and the two outputs must be bit-equal."""
+    A `twin` launch runs twice, with keep_k_loop off and on, and the two outputs must be bit-equal.
+    An `interlocked` launch runs the model with --interlocked: two of the program's DMA loads meet in one VMEM bank,
+    which the model stops on unless it stalls the second load's issue (see npu.py)."""
     return dict(name=name, fn=fn, grid=grid, inputs=inputs, reference=reference, out=out, tolerance=tolerance,
-                twin=twin, constexprs=constexprs)
+                twin=twin, interlocked=interlocked, constexprs=constexprs)
 
 
 def _dot(a, b):
@@ -211,6 +216,15 @@ LAUNCHES = [
     launch("mm32 K=224 twin on mxu0", kernels.mm32, (1, ), lambda: (fp8(32, 224), fp8(224, 32)), _dot,
            lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.06, twin=True, K=224,
            matmul_unit="mxu0"),
+    # A chain seeded with a loaded BF16 tile: the seed joins the chain before its roundings (triton-atlas/tt.dot:f8.seed),
+    # so the error against torch's seed-plus-f32-product is the chain's, as for mm32.
+    launch("acc_seeded_k_loop K=128 twin on mxu1", kernels.acc_seeded_k_loop, (1, ), lambda:
+           (fp8(32, 128), fp8(128, 32), bf16(32, 32)), lambda a, b, s: _dot(a, b) + s.float(),
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03, twin=True, interlocked=True, K=128,
+           matmul_unit="mxu1"),
+    launch("dot_plus_loaded on mxu1", kernels.dot_plus_loaded, (1, ), lambda: (fp8(32, 32), fp8(32, 32), bf16(32, 32)),
+           lambda a, b, s: _dot(a, b) + s.float(), lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16),
+           tolerance=0.03, interlocked=True, matmul_unit="mxu1"),
     launch("mm_block 64x64 K=128 twin on mxu1", kernels.mm_block, (1, ), lambda: (fp8(64, 128), fp8(128, 64)), _dot,
            lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, twin=True, BM=64, BN=64, K=128,
            matmul_unit="mxu1"),
@@ -243,6 +257,17 @@ def compare(name, cycles, out, expected, tolerance):
 
 def check_launch(r):
     """Returns a list of failure messages for the launch."""
+    if r["interlocked"]:
+        os.environ["TRITON_ATLAS_PERFMODEL_INTERLOCKED"] = "1"
+        try:
+            return check_launch_run(r)
+        finally:
+            del os.environ["TRITON_ATLAS_PERFMODEL_INTERLOCKED"]
+    return check_launch_run(r)
+
+
+def check_launch_run(r):
+    """check_launch's body: the failure messages for the launch."""
     import torch
     from triton.runtime import driver
     torch.manual_seed(0)
