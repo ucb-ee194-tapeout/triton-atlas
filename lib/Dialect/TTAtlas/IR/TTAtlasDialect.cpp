@@ -272,9 +272,11 @@ static LogicalResult verifyKernelJson(Operation *op, Attribute value) {
            << kKernel
            << " is not valid JSON: " << llvm::toString(parsed.takeError());
   const llvm::json::Object *object = parsed->getAsObject();
-  if (!object || object->getInteger("version") != 6)
+  std::optional<int64_t> version =
+      object ? object->getInteger("version") : std::nullopt;
+  if (version != 6 && version != 7)
     return op->emitOpError()
-           << kKernel << " must be a JSON object with \"version\": 6";
+           << kKernel << " must be a JSON object with \"version\": 6 or 7";
   return success();
 }
 
@@ -487,6 +489,16 @@ static LogicalResult verifyTag(Operation *op, NamedAttribute attr) {
   }
   if (name == kKeepKLoop)
     return isa<BoolAttr>(value) ? success() : fail("a bool");
+  if (name == kPanelDramBase) {
+    auto base = dyn_cast<IntegerAttr>(value);
+    return base && base.getType().isSignlessInteger(64) &&
+                   base.getInt() >= target::kDramWindowBegin &&
+                   base.getInt() < target::kDramWindowEnd &&
+                   base.getInt() % target::kDramAlignment == 0
+               ? success()
+               : fail("an i64 address in 0x80000000 to 0xffffffff, "
+                      "1024-aligned");
+  }
   if (name == kPrecisionPolicy) {
     auto policy = dyn_cast<StringAttr>(value);
     if (policy && llvm::is_contained(kPrecisionPolicies, policy.getValue()))

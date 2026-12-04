@@ -52,10 +52,10 @@ log = logging.getLogger(__name__)
 # Atlas's tile is 32x32 (include/triton-atlas/Target/AtlasTarget.h, kTileSize).
 TILE = 32
 
-# The options a caller may pass: the numerics options, which come from the spec (fold_bias_into_dot is one), and
-# keep_k_loop, which changes the program but not its bits. Everything else in AtlasOptions is either Triton's own or
-# something Inductor sets itself.
-OPTIONS = tuple(_NUMERICS_OPTIONS) + ("keep_k_loop", )
+# The options a caller may pass: the numerics options, which come from the spec (fold_bias_into_dot is one),
+# keep_k_loop, which changes the program but not its bits, and its panel_dram_base, which moves the loop's tiles out of
+# the slot window. Everything else in AtlasOptions is either Triton's own or something Inductor sets itself.
+OPTIONS = tuple(_NUMERICS_OPTIONS) + ("keep_k_loop", "panel_dram_base")
 
 
 class AtlasChoices(InductorChoices):

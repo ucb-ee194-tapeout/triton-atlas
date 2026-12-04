@@ -101,23 +101,29 @@ def words(program):
     return b"".join(row["word_u32"].to_bytes(4, "little") for row in program["instructions"])
 
 
-def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES):
+def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES, panel=None):
     """Run `program` (atlas-emit's program JSON, parsed or text) on penguin-perfmodel with the bytes `initial` at DRAM
     address `dram_base`. Returns (cycles, the same DRAM range after the run). Refuses a run that doesn't halt cleanly
-    or a binary built without RTL numerics."""
+    or a binary built without RTL numerics. `panel` is (address, bytes): a second, read-only DRAM range, which the run
+    must leave as it was."""
     if isinstance(program, (str, bytes)):
         program = json.loads(program)
     with tempfile.TemporaryDirectory(prefix="ttatlas-run-") as scratch:
         work = Path(scratch)
         (work / "program.bin").write_bytes(words(program))
         (work / "dram.bin").write_bytes(initial)
+        ranges, dumps = [], []
+        if panel:
+            (work / "panel.bin").write_bytes(panel[1])
+            ranges = ["--dram", f"{work / 'panel.bin'}@{panel[0]:#x}"]
+            dumps = ["--dump-dram", f"{work / 'panel_after.bin'}@{panel[0]:#x}:{len(panel[1])}"]
         # atlas-hw: the chip stalls a DMA load's VMEM write while the bank is busy (sp26-atlas-acc 2ae0bef
         # VMEM.scala:49-54, DMA.scala:293). penguin-perfmodel (bb2d5cd) stops on that hazard unless --interlocked,
         # which stalls the load's issue instead: cycles slightly above the chip's. Opt-in, so default cycles stay put.
         interlocked = ["--interlocked"] if os.environ.get("TRITON_ATLAS_PERFMODEL_INTERLOCKED") == "1" else []
         result = subprocess.run([
             str(perfmodel()), work / "program.bin", "--dram", f"{work / 'dram.bin'}@{dram_base:#x}", "--dump-dram",
-            f"{work / 'memory.bin'}@{dram_base:#x}:{len(initial)}", "--max-cycles",
+            f"{work / 'memory.bin'}@{dram_base:#x}:{len(initial)}", *ranges, *dumps, "--max-cycles",
             str(max_cycles), "--json", work / "stats.json", *interlocked
         ], capture_output=True, text=True, check=False)
         if result.returncode:
@@ -130,6 +136,8 @@ def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES):
             raise AtlasModelStop(f"the program did not halt cleanly: stop={stats['stop']}, halt={stats['halt']}, "
                                  f"error={stats['error']}")
         memory = (work / "memory.bin").read_bytes()
+        if panel and (work / "panel_after.bin").read_bytes() != panel[1]:
+            raise RuntimeError("the program wrote into its panel")
     if len(memory) != len(initial):
         raise RuntimeError("penguin-perfmodel returned an incomplete DRAM image")
     return stats["cycles"], memory
@@ -176,7 +184,7 @@ def _check_overlap(name, cells, args):
 
     written, read = {}, {}
     for pid, cell in cells:
-        for slot in cell["inputs"]:
+        for slot in cell["inputs"] + cell.get("panel", []):
             if slot["kind"] == "memory":
                 for index in boundary.elements(slot):
                     for byte in where(slot, index):
@@ -199,7 +207,10 @@ def launch(name, manifest, program, grid, args):
     in place. Returns the cycles summed over the programs, which run one after another."""
     cells = [((x, y, z), boundary.for_cell(manifest, (x, y, z)))
              for z, y, x in itertools.product(*(range(n) for n in reversed(tuple(grid))))]
-    memory_slots = [slot for slot in manifest["inputs"] + manifest["outputs"] if slot["kind"] == "memory"]
+    memory_slots = [
+        slot for slot in manifest["inputs"] + manifest.get("panel", []) + manifest["outputs"]
+        if slot["kind"] == "memory"
+    ]
     used = sorted({slot["arg"] for slot in memory_slots})
     host = {arg: _host_buffer(args[arg], arg, [s for s in memory_slots if s["arg"] == arg]) for arg in used}
     _check_overlap(name, cells, args)
@@ -224,8 +235,13 @@ def _run_cell(name, cell, program, inputs, host):
     initial[input_base - base:input_base - base + len(window)] = window
     lo, hi = output_base - base, output_base - base + out_bytes
     initial[lo:hi] = b"\xcd" * out_bytes
+    panel = (cell["dram_base"]["panel"], boundary.pack_panel(cell, inputs)) if "panel" in cell else None
+    if panel and panel[0] < base + len(initial) and base < panel[0] + len(panel[1]):
+        raise RuntimeError(f"kernel {name}: the panel at {panel[0]:#x} overlaps the launcher's DRAM image "
+                           f"({base:#x} to {base + len(initial):#x}, which includes {GUARD_BYTES} guard bytes "
+                           "on each side); put it at least that far from the slot windows")
     try:
-        cycles, memory = run(program, bytes(initial), base)
+        cycles, memory = run(program, bytes(initial), base, panel=panel)
     except RuntimeError as error:
         # Keep AtlasModelStop's class so the autotuner can rank the config last (driver.do_bench).
         wrapped = AtlasModelStop if isinstance(error, AtlasModelStop) else RuntimeError

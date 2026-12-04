@@ -10,7 +10,9 @@
 // after. Slices and reshapes only move cells around. A K chain's matmuls are
 // emitted together at its last matmul, so the MXU ops stay contiguous. With
 // keep_k_loop, K chains of input tiles become run-time loops instead (KLoops.h
-// plans them; emitLoop builds them).
+// plans them; emitLoop builds them). With a panel base the walk runs twice: the
+// first walk shows which input slots only the loops read, planPanel moves those
+// to a DRAM panel, and the second walk emits the loops against it.
 #include "Emitter.h"
 #include "KLoops.h"
 
@@ -151,10 +153,28 @@ struct Emitter {
   bool keepKLoop;
   KLoopPlan plan;
   DenseMap<Operation *, unsigned> loopedCell;
+  // The numerics rules the walk followed, recorded by commitRules.
+  struct RuleUse {
+    ttatlas::numerics::Rule rule;
+    std::string site;
+    Location loc;
+  };
+  SmallVector<RuleUse> rules;
+  // The panel the second walk emits against; null in the first walk.
+  const PanelPlan *panel;
+  // The slot streams the loops load by address, in first-use order: the slot
+  // index of the first tile, the step and the count (the first walk's record
+  // for planPanel).
+  struct LoopStream {
+    int64_t first, stride, steps;
+    int64_t slot(int64_t k) const { return first + k * stride; }
+  };
+  SmallVector<LoopStream> loopStreams;
 
-  Emitter(FuncOp source, SlotTables &tables, bool keepKLoop)
+  Emitter(FuncOp source, SlotTables &tables, bool keepKLoop,
+          const PanelPlan *panel)
       : source(source), tables(tables), builder(source),
-        context(source.getContext()), keepKLoop(keepKLoop) {
+        context(source.getContext()), keepKLoop(keepKLoop), panel(panel) {
     stateType = atlas::VirtualStateType::get(context);
     bf16Type = atlas::VirtualBF16Type::get(context);
     fp8Type = atlas::VirtualFP8Type::get(context);
@@ -239,6 +259,17 @@ struct Emitter {
     return success();
   }
 
+  // Where a slot sits in a loop stream's index sequence: its dense window index
+  // once a panel has taken some slots out of the window, else its pass-6 index.
+  // A panel slot keeps its pass-6 index, which only the stream's `first` uses
+  // (to look up its panel offset).
+  int64_t windowPosition(int32_t index) {
+    if (panel)
+      if (auto it = panel->window.find(index); it != panel->window.end())
+        return it->second;
+    return index;
+  }
+
   // The Atlas value of a cell, emitting its input or splat the first time.
   FailureOr<Value> materialize(Operation *user, unsigned id) {
     Cell cell = cells[id];
@@ -266,14 +297,16 @@ struct Emitter {
         return failure();
       Value &known = inputValues[index];
       if (!known) {
-        Operation *input = cell.fp8 ? make<atlas::VirtualInputFP8Op>(
-                                          user->getLoc(), {stateType, fp8Type},
-                                          {state}, {named("index", index)})
-                                          .getOperation()
-                                    : make<atlas::VirtualInputBF16Op>(
-                                          user->getLoc(), {stateType, bf16Type},
-                                          {state}, {named("index", index)})
-                                          .getOperation();
+        int64_t windowIndex = windowPosition(index);
+        Operation *input = cell.fp8
+                               ? make<atlas::VirtualInputFP8Op>(
+                                     user->getLoc(), {stateType, fp8Type},
+                                     {state}, {named("index", windowIndex)})
+                                     .getOperation()
+                               : make<atlas::VirtualInputBF16Op>(
+                                     user->getLoc(), {stateType, bf16Type},
+                                     {state}, {named("index", windowIndex)})
+                                     .getOperation();
         words += (cell.fp8 ? kFP8InputWords : kBF16InputWords) - 1;
         state = input->getResult(0);
         known = input->getResult(1);
@@ -517,9 +550,16 @@ struct Emitter {
                         ttatlas::numericsOption(module, "matmul_unit"));
     if (std::string why = ttatlas::ruleRefusal(*chosen.rule); !why.empty())
       return reject(op, why, num::ruleInfo(*chosen.rule).id);
-    ttatlas::recordRule(module, *chosen.rule, num::siteInfo(*site).key,
-                        op->getLoc());
+    rules.push_back(
+        {*chosen.rule, num::siteInfo(*site).key.str(), op->getLoc()});
     return success();
+  }
+
+  // The rules of the walk that is kept go on the module (a discarded walk
+  // would double the counts).
+  void commitRules(ModuleOp module) {
+    for (const RuleUse &use : rules)
+      ttatlas::recordRule(module, use.rule, use.site, use.loc);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -1414,9 +1454,14 @@ struct Emitter {
   }
 
   // An operand's slot indices over the steps: first index and the step.
+  // `panel`: the stream's tiles are panel slots (`first` is then a pass-6 index
+  // and the panel holds the tiles); `address` and `step` (bytes per K step) are
+  // where emitLoop places a stream that moves.
   struct Stream {
     int64_t first = 0, stride = 0;
     unsigned firstCell = 0;
+    bool panel = false;
+    int64_t address = 0, step = 0;
   };
   struct ChainInfo {
     bool weightNK = true;
@@ -1457,10 +1502,15 @@ struct Emitter {
                                 "can't load it by address");
           if (failed(registerInput(step, cell)))
             return failure();
-          int64_t slot = cell.slot.getIndex();
+          int64_t slot = windowPosition(cell.slot.getIndex());
+          bool inPanel = panel && panel->offset.count(cell.slot.getIndex());
           if (index == 0) {
             stream->first = slot;
             stream->firstCell = *id;
+            stream->panel = inPanel;
+          } else if (inPanel != stream->panel) {
+            return reject(step, "keep_k_loop: a K-chain operand mixes panel "
+                                "and window slots");
           } else if (index == 1) {
             stream->stride = slot - stream->first;
           } else if (slot != stream->first + index * stream->stride) {
@@ -1476,11 +1526,12 @@ struct Emitter {
   // One keep_k_loop group as a loop over K: the T chains of `loop` (K steps
   // each) run one K step per iteration, as in unrolling: weight load, push of
   // the carried BF16 partial, accumulate, readout. The loop carries the
-  // counter, one byte offset per distinct slot stride and the T partials; no
+  // counter, one byte offset per distinct byte step and the T partials; no
   // MXU handle crosses a block edge. Each operand tile is DMA-loaded from its
-  // slot (slot i of the inputs is at input base + i * kSlotBytes), so an
+  // slot (window slot i of the inputs is at input base + i * kSlotBytes), so an
   // operand must be an input tile whose slot index moves by a fixed step per K
-  // step.
+  // step. A stream of panel slots (PanelPlan) is loaded from the panel instead,
+  // kPanelTileBytes per K step, so every panel stream shares one offset.
   //
   // Address form. atlas-hw: atlas-mlir@79fd101, measured with hand-written
   // virtual-IR loops (not in this repo). Carrying one i32 pointer per operand
@@ -1489,7 +1540,8 @@ struct Emitter {
   // per distinct slot stride, with each address rebuilt in the body as
   // constant + offset, compiled 16 streams x 16 carried tiles. 28 carried BF16
   // tiles per loop compiled (kMaxLoopTiles) and matched the unrolled form on
-  // penguin-perfmodel@bb2d5cd --features rtl-numerics.
+  // penguin-perfmodel@bb2d5cd --features rtl-numerics. The panel streams use
+  // the same form with a constant inside the panel.
   LogicalResult emitLoop(const KLoop &loop) {
     const auto &chains = loop.chains;
     Operation *at = chains.front().back();
@@ -1503,6 +1555,20 @@ struct Emitter {
     if (failed(analyzed))
       return failure();
     SmallVector<ChainInfo> info = std::move(*analyzed);
+    for (ChainInfo &entry : info)
+      for (Stream *stream : {&entry.a, &entry.w}) {
+        if (stream->stride == 0)
+          continue;
+        if (!panel)
+          loopStreams.push_back({stream->first, stream->stride, steps});
+        if (stream->panel) {
+          stream->address = panel->base + panel->offset.at(stream->first);
+          stream->step = kPanelTileBytes;
+        } else {
+          stream->address = *base + stream->first * ttatlas::target::kSlotBytes;
+          stream->step = stream->stride * ttatlas::target::kSlotBytes;
+        }
+      }
 
     // Everything stateful or shared that the loop reads is emitted before it:
     // loop-invariant operands (stride 0) and the seeds.
@@ -1535,16 +1601,17 @@ struct Emitter {
         return failure();
       entry.seed = *value;
     }
-    SmallVector<int64_t> strides;
+    // The distinct byte steps, one carried offset each.
+    SmallVector<int64_t> byteSteps;
     for (ChainInfo &entry : info)
-      for (int64_t stride : {entry.a.stride, entry.w.stride})
-        if (stride != 0 && !llvm::is_contained(strides, stride))
-          strides.push_back(stride);
+      for (const Stream &stream : {entry.a, entry.w})
+        if (stream.stride != 0 && !llvm::is_contained(byteSteps, stream.step))
+          byteSteps.push_back(stream.step);
 
     // Blocks: entry -> header -> (body -> header | exit).
     Type i32 = builder.getI32Type();
     SmallVector<Type> carried{stateType, i32};
-    carried.append(strides.size(), i32);
+    carried.append(byteSteps.size(), i32);
     carried.append(chains.size(), bf16Type);
     SmallVector<Type> exitTypes{stateType};
     exitTypes.append(chains.size(), bf16Type);
@@ -1577,7 +1644,7 @@ struct Emitter {
 
     builder.setInsertionPointToEnd(entry);
     SmallVector<Value> initial{state, constant(0)};
-    for (size_t i = 0; i < strides.size(); ++i)
+    for (size_t i = 0; i < byteSteps.size(); ++i)
       initial.push_back(constant(0));
     for (ChainInfo &entryInfo : info)
       initial.push_back(entryInfo.seed);
@@ -1591,7 +1658,7 @@ struct Emitter {
     ++words;
     SmallVector<Value> done{headerState};
     for (size_t i = 0; i < chains.size(); ++i)
-      done.push_back(header->getArgument(2 + strides.size() + i));
+      done.push_back(header->getArgument(2 + byteSteps.size() + i));
     ++words;
     cf::CondBranchOp::create(builder, loc, more, body, ValueRange{headerState},
                              exit, done);
@@ -1605,11 +1672,10 @@ struct Emitter {
     auto stream = [&](const Stream &s) -> Value {
       if (s.stride == 0)
         return invariant[s.first];
-      Value &known = loaded[{s.first, s.stride}];
+      Value &known = loaded[{s.address, s.step}];
       if (!known) {
-        unsigned slot = llvm::find(strides, s.stride) - strides.begin();
-        int64_t address = *base + s.first * ttatlas::target::kSlotBytes;
-        Value where = add(constant(address), header->getArgument(2 + slot));
+        unsigned slot = llvm::find(byteSteps, s.step) - byteSteps.begin();
+        Value where = add(constant(s.address), header->getArgument(2 + slot));
         Operation *load = make<atlas::VirtualDMALoadFP8Op>(
                               loc, {stateType, fp8Type}, {state, where, bytes})
                               .getOperation();
@@ -1635,7 +1701,7 @@ struct Emitter {
       Operation *push = make<atlas::VirtualMXULoadAccBF16Op>(
                             loc, {stateType, accType},
                             {loadWeight->getResult(0),
-                             header->getArgument(2 + strides.size() + index)},
+                             header->getArgument(2 + byteSteps.size() + index)},
                             {named("unit", unit)})
                             .getOperation();
       Operation *mxu = make<atlas::VirtualMXUAccumulateOp>(
@@ -1651,9 +1717,8 @@ struct Emitter {
       partials.push_back(readout->getResult(1));
     }
     SmallVector<Value> next{state, add(counter, constant(1))};
-    for (auto [slot, stride] : llvm::enumerate(strides))
-      next.push_back(add(header->getArgument(2 + slot),
-                         constant(stride * ttatlas::target::kSlotBytes)));
+    for (auto [slot, step] : llvm::enumerate(byteSteps))
+      next.push_back(add(header->getArgument(2 + slot), constant(step)));
     next.append(partials);
     branch(header, next);
 
@@ -1665,6 +1730,93 @@ struct Emitter {
     for (auto [index, chain] : llvm::enumerate(chains))
       cells[loopedCell[chain.back()]] = ready(exit->getArgument(1 + index));
     return success();
+  }
+
+  // After a walk with no panel: moves to a panel at `base` the input slots that
+  // only the loops read. A slot is a panel slot when no tile outside a loop
+  // read it (it has no virtual_input) and every stream that loads it has only
+  // such slots; a stream with a window slot stays in the window whole. Taking
+  // slots out of the window renumbers it, and a window stream must keep a
+  // fixed slot step: if panel slots between its slots break that, they go back
+  // to the window (with their streams) and the plan is made again. So a kernel
+  // the loops accept without a panel is never refused with one. Each distinct
+  // panel stream gets a contiguous run, tile k at start + k * kPanelTileBytes,
+  // in first-use order. Streams that share slots share their run; a slot at
+  // different places in two streams is refused.
+  FailureOr<PanelPlan> planPanel(int64_t base) {
+    DenseSet<int32_t> windowSlots;
+    for (auto &entry : inputValues)
+      windowSlots.insert(entry.first);
+    auto anyWindow = [&](const LoopStream &stream) {
+      return llvm::any_of(llvm::seq<int64_t>(0, stream.steps), [&](int64_t k) {
+        return windowSlots.contains(stream.slot(k));
+      });
+    };
+    for (;;) {
+      for (bool changed = true; changed;) {
+        changed = false;
+        for (const LoopStream &stream : loopStreams)
+          if (anyWindow(stream))
+            for (int64_t k = 0; k < stream.steps; ++k)
+              changed |= windowSlots.insert(stream.slot(k)).second;
+      }
+      PanelPlan plan;
+      plan.base = base;
+      for (const LoopStream &stream : loopStreams) {
+        if (anyWindow(stream))
+          continue;
+        int64_t placed =
+            llvm::count_if(llvm::seq<int64_t>(0, stream.steps), [&](int64_t k) {
+              return plan.offset.count(stream.slot(k));
+            });
+        if (placed == 0) {
+          for (int64_t k = 0; k < stream.steps; ++k)
+            plan.offset[stream.slot(k)] = plan.bytes + k * kPanelTileBytes;
+          plan.bytes += stream.steps * kPanelTileBytes;
+          continue;
+        }
+        int64_t start = plan.offset.count(stream.slot(0))
+                            ? plan.offset[stream.slot(0)]
+                            : -1;
+        for (int64_t k = 0; k < stream.steps; ++k)
+          if (placed != stream.steps ||
+              plan.offset[stream.slot(k)] != start + k * kPanelTileBytes)
+            return reject(source,
+                          "keep_k_loop: a slot sits at different places in two "
+                          "K-loop streams, so the panel cannot hold it once");
+      }
+      for (auto &entry : tables.inputs)
+        if (!plan.offset.count(entry.first)) {
+          int32_t next = plan.window.size();
+          plan.window[entry.first] = next;
+        }
+      bool stable = true;
+      for (const LoopStream &stream : loopStreams) {
+        if (!anyWindow(stream))
+          continue;
+        auto position = [&](int64_t k) {
+          return plan.window.at(stream.slot(k));
+        };
+        int64_t step = position(1) - position(0);
+        for (int64_t k = 2; k < stream.steps && stable; ++k)
+          stable = position(k) - position(k - 1) == step;
+        if (stable)
+          continue;
+        // Panel slots among the stream's slots break its step.
+        int64_t lo = std::min(stream.slot(0), stream.slot(stream.steps - 1)),
+                hi = std::max(stream.slot(0), stream.slot(stream.steps - 1));
+        size_t before = windowSlots.size();
+        for (int64_t slot = lo; slot <= hi; ++slot)
+          if (tables.inputs.count(slot))
+            windowSlots.insert(slot);
+        // Each retry moves at least one slot to the window, so this ends.
+        if (windowSlots.size() == before)
+          return reject(source, "keep_k_loop: the panel plan does not settle");
+        break;
+      }
+      if (stable)
+        return plan;
+    }
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -1916,7 +2068,31 @@ struct Emitter {
 
 FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables,
                                           bool keepKLoop) {
-  return Emitter(source, tables, keepKLoop).run();
+  ModuleOp module = source->getParentOfType<ModuleOp>();
+  Emitter first(source, tables, keepKLoop, nullptr);
+  FailureOr<func::FuncOp> function = first.run();
+  std::optional<int64_t> base = panelDramBase(module);
+  if (succeeded(function) && keepKLoop && base && !first.loopStreams.empty()) {
+    FailureOr<PanelPlan> plan = first.planPanel(*base);
+    if (failed(plan)) {
+      function->erase();
+      return failure();
+    }
+    if (!plan->offset.empty()) {
+      function->erase();
+      tables = SlotTables();
+      Emitter second(source, tables, keepKLoop, &*plan);
+      function = second.run();
+      if (succeeded(function)) {
+        second.commitRules(module);
+        tables.panel = std::move(*plan);
+      }
+      return function;
+    }
+  }
+  if (succeeded(function))
+    first.commitRules(module);
+  return function;
 }
 
 } // namespace mlir::triton

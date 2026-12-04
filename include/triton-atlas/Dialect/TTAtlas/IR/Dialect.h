@@ -51,6 +51,10 @@ inline constexpr llvm::StringLiteral kLayout =
     "ttatlas.layout"; // #ttatlas<layout ...>, on the module
 inline constexpr llvm::StringLiteral kDramBase =
     "ttatlas.dram_base"; // i64 input base address, on the module
+inline constexpr llvm::StringLiteral kPanelDramBase =
+    "ttatlas.panel_dram_base"; // i64 address of the K-loop panel, on the module
+                               // (backend option panel_dram_base; read by pass
+                               // 7 under keep_k_loop)
 inline constexpr llvm::StringLiteral kFoldBiasIntoDot =
     "ttatlas.fold_bias_into_dot"; // bool, on the module (backend option; pass
                                   // 2)
@@ -81,7 +85,7 @@ inline constexpr llvm::StringLiteral kNumericsRules =
     "ttatlas.numerics_rules"; // [{id, site, count, loc, domain?}] sorted by
                               // id, site; on the module
 inline constexpr llvm::StringLiteral kKernel =
-    "ttatlas.kernel"; // JSON string (schema v6), on the function (pass 7)
+    "ttatlas.kernel"; // JSON string (schema v6 or v7), on the function (pass 7)
 // Precision policies the passes know. Names are versioned, so changing what a
 // policy does means a new name.
 inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};

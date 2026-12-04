@@ -161,6 +161,7 @@ generates the tables that the compiler checks options against.
 | `fold_bias_into_dot` | `False`, `True` | folds a bias add after a matmul into the MXU's accumulator |
 | `bias_on_mxu` | `True`, `False` | with `matmul_unit="mxu1"` and `add_rounding="rne"`, adds a per-column bias after a scaled matmul with one more MXU1 instruction instead of the 59-op exact add; same bits except `-0 + -0` gives `+0`; the host packer raises, and names this option, when a scale or bias is out of the exact range; no effect otherwise |
 | `keep_k_loop` | `False`, `True` | keeps a K chain of tile loads as a run-time loop instead of unrolling it; same bits, a smaller program; a K chain whose operands are not input tiles (computed on the device, e.g. under `quantize_fp8`) or whose partial sum is used before the chain ends is refused by name |
+| `panel_dram_base` | `None`, or an aligned DRAM address | with `keep_k_loop`, the loop's tiles come from a panel at this address (1 KiB per tile, in the manifest as version 7) instead of one input slot each, so a long K stays within the host packer's 128 slots; `None` keeps them in the slot window; the panel must not overlap the slot windows |
 
 A conflicting combination, such as `dot_bf16_operands="quantize_fp8"` without `dot_fp8_scales`, is an error when the
 kernel is compiled. An op the compiler refuses raises `AtlasUnsupportedError`, which carries the op, its source location

@@ -17,6 +17,7 @@ import uuid
 import warnings
 from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 
 from jsonschema import Draft202012Validator
 
@@ -26,24 +27,62 @@ from triton.backends.compiler import BaseBackend, GPUTarget, Language
 from . import PACKAGE_DIR, PLUGIN_LIBRARY, npu
 
 
-@lru_cache(maxsize=1)
-def _kernel_validator():
+def _kernel_schema(version):
+    """The manifest schema: version 6 is the file; version 7 is version 6 plus the panel (an empty window is allowed,
+    `panel` lists FP8 slots with a panel_offset in place of an index), derived here so the slot and numerics
+    definitions have one copy."""
     schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v6.schema.json").read_text())
+    if version == 6:
+        return schema
+    schema["$id"], schema["title"] = schema["$id"].replace("v6", "v7"), "ttatlas.kernel v7"
+    properties = schema["properties"]
+    properties["version"]["const"] = 7
+    schema["required"].append("panel")
+    bases = properties["dram_base"]
+    bases["required"] += ["panel", "panel_bytes"]
+    bases["properties"]["panel"] = {**bases["properties"]["input"], "description": "The panel's DRAM address."}
+    bases["properties"]["panel_bytes"] = {"type": "integer", "minimum": 1024, "multipleOf": 1024}
+    properties["inputs"]["minItems"] = 0
+    memory = json.loads(json.dumps(schema["$defs"]["slot"]["oneOf"][0]))
+    memory["required"] = [name for name in memory["required"] if name != "index"] + ["panel_offset"]
+    for name in ("index", "companion", "k"):
+        del memory["properties"][name]
+    memory["properties"]["panel_offset"] = {"type": "integer", "minimum": 0, "multipleOf": 1024}
+    schema["$defs"]["panel_slot"] = memory
+    properties["panel"] = {
+        "type": "array", "minItems": 1, "items": {
+            "allOf": [{"$ref": "#/$defs/panel_slot"}, {
+                "properties": {
+                    "role": {"enum": ["activation_fp8", "weight_fp8_nk", "weight_fp8_kn"]}, "tile_dtype":
+                    {"const": "f8E4M3FN"}
+                }
+            }]
+        }
+    }
+    return schema
+
+
+@lru_cache(maxsize=None)
+def _kernel_validator(version):
+    schema = _kernel_schema(version)
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
 def _validate_kernel_metadata(manifest, name):
     parsed = json.loads(manifest)
-    if not isinstance(parsed, dict) or parsed.get("version") != 6 or parsed.get("name") != name:
-        raise ValueError("ttatlas.kernel must be a version-6 manifest matching the Atlas function name")
-    _kernel_validator().validate(parsed)
+    if not isinstance(parsed, dict) or parsed.get("version") not in (6, 7) or parsed.get("name") != name:
+        raise ValueError("ttatlas.kernel must be a version-6 or version-7 manifest matching the Atlas function name")
+    _kernel_validator(parsed["version"]).validate(parsed)
     for table in (parsed["inputs"], parsed["outputs"]):
         if [entry["index"] for entry in table] != list(range(len(table))):
             raise ValueError("ttatlas.kernel slot indices must be dense and sorted")
     bases = parsed["dram_base"]
-    if bases["output"] != bases["input"] + len(parsed["inputs"]) * 2048:
+    # An empty window (every input in the panel) still leaves one slot, so the output base never equals the input base.
+    if bases["output"] != bases["input"] + max(len(parsed["inputs"]), 1) * 2048:
         raise ValueError("ttatlas.kernel output base must follow the input slot region")
+    if any(slot["panel_offset"] + 1024 > bases["panel_bytes"] for slot in parsed.get("panel", [])):
+        raise ValueError("ttatlas.kernel panel slots must lie inside the panel")
     if bases["output"] + len(parsed["outputs"]) * 2048 > 1 << 32:
         raise ValueError("ttatlas.kernel slot windows exceed 32-bit DRAM")
     return parsed
@@ -275,6 +314,12 @@ class AtlasOptions:
     # under quantize_fp8) or whose partial sum is used before the chain ends is refused by name. Off by default until
     # the loop has run on the chip. Set on the module as ttatlas.keep_k_loop, which passes 2 and 7 read.
     keep_k_loop: bool = False
+    # panel_dram_base: with keep_k_loop, the DRAM address of a panel that holds the tiles only the K loops read (1 KiB
+    # per K step of each loaded stream), so a long K needs no input slot per tile and fits the host packer's 128 slots.
+    # Used only with keep_k_loop; ignored when no loop tile qualifies (the manifest then stays version 6). No default:
+    # each kit's DRAM map differs, and the DRAM past the output window is the caller's data. The address must be
+    # 1024-aligned and the panel must not overlap the slot windows. Set on the module as ttatlas.panel_dram_base.
+    panel_dram_base: Optional[int] = None
     # Numerics options (the Option records of include/triton-atlas/Target/Numerics/Numerics.td, which say what each
     # value means; the README shows them in use). Each is written on the module as ttatlas.<name>. The defaults here
     # must equal the spec's (a test checks it); values, requires and used_with are read from the generated
@@ -309,6 +354,10 @@ class AtlasOptions:
             raise ValueError("unsupported Atlas layout")
         if type(self.dram_base) is not int or not 0x80000000 <= self.dram_base < 1 << 32 or self.dram_base % 1024:
             raise ValueError("Atlas DRAM base must be an aligned address in selected 32-bit DRAM")
+        if self.panel_dram_base is not None and (type(self.panel_dram_base) is not int
+                                                 or not 0x80000000 <= self.panel_dram_base < 1 << 32
+                                                 or self.panel_dram_base % 1024):
+            raise ValueError("Atlas panel_dram_base must be an aligned address in selected 32-bit DRAM")
 
     def hash(self):
         return hashlib.sha256(str(self).encode()).hexdigest()
@@ -418,10 +467,10 @@ class AtlasBackend(BaseBackend):
             # Triton's Python IR bindings cannot build i64 or custom enum
             # attributes. This private handoff is normalized by our metadata
             # producer; shared typed encodings remain unchanged.
-            mod.set_attr(
-                "atlas_backend.options",
-                builder.get_string_attr(
-                    json.dumps({"dram_base": options.dram_base, "layout": options.layout}, sort_keys=True)))
+            placement = {"dram_base": options.dram_base, "layout": options.layout}
+            if options.panel_dram_base is not None:  # only when set, so the IR with the option off is unchanged
+                placement["panel_dram_base"] = options.panel_dram_base
+            mod.set_attr("atlas_backend.options", builder.get_string_attr(json.dumps(placement, sort_keys=True)))
         pm = ir.pass_manager(mod.context)
         pm.enable_debug()
         # The id keeps this compile's rejections apart from those of compiles running on other threads.
