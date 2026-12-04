@@ -46,11 +46,7 @@ LogicalResult checkConditions(Operation *op, EmitFn emit);
 // Like EmitFn, with the id of the numerics rule the refusal is about.
 using RuleEmitFn = function_ref<void(const Twine &reason, StringRef rule)>;
 
-// Pass 1's checks that need the numerics profile (ProfileChecks.cpp).
-// numerics_profile = reference accepts a tt.dot only when its accumulator is a
-// +0 constant or the iter_arg of a K loop that starts from +0; a link from
-// another dot, or a bias, is refused naming the rule that is not lowered yet.
-LogicalResult checkReferenceDot(DotOp dot, RuleEmitFn emit);
+// Pass 1's checks that depend on the chosen rule (RuleChecks.cpp).
 
 // Whether `value` is produced by a tt.dot: directly, or as the result of a loop
 // whose yield is (a K loop's final sum).
@@ -63,27 +59,21 @@ std::optional<std::pair<scf::ForOp, BlockArgument>> asIterArg(Value value);
 // outer K loop that starts from +0 (a nested K loop).
 bool startsFromZero(Value init, scf::ForOp inner);
 
-// Whether `op` is the one f32 add, sub, mul or div that numerics_profile =
-// reference defines: both operands come from BF16 (a widening cast or a
-// constant BF16 holds exactly) and its only user rounds the result to BF16.
-// Pass 2 rewrites it to the BF16 op.
-bool isRoundedOnce(Operation *op);
-
 // Whether any element of a float constant (a number or a dense tensor of
 // them) satisfies `test`.
 bool anyFloat(Attribute constant, function_ref<bool(const APFloat &)> test);
 
 // Whether every user of `value`, through tt.splat and tt.broadcast, is a max or
 // min (arith.maximumf, minimumf, maxnumf, minnumf, or a tt.reduce combining
-// with one): the ops whose reference rules admit an infinity.
+// with one): the ops for which an infinity is inside the domain.
 bool onlyMaxMinUsers(Value value);
 
-// Checks the domain of the rule chosen for `op`, when that rule has a check
-// that Conditions.cpp can't make: an f32 to BF16 cast must read a matmul
-// result or a rounded-once op, an f32 constant must be exactly a BF16 value, a
-// max or min under the reference profile must not read a -0 constant. Success
-// for every other rule.
-LogicalResult checkRuleDomain(Operation *op, StringRef rule, RuleEmitFn emit);
+// Whether a compile-time constant at `op` is outside the domain of the rule
+// chosen for it: a -0 at a max or min, a value outside the rule's Input ranges,
+// or a cast to BF16 of an f32 value the f32 policy did not produce. Data is not
+// checked. Failure: the spec is wrong about the op, and `emit` said so.
+FailureOr<bool> outsideRuleDomain(Operation *op, StringRef rule,
+                                  RuleEmitFn emit);
 
 // The element type a load or store moves in host memory: the pointee of its
 // pointer operand (one pointer or a tensor of them). Triton's type verifier

@@ -122,10 +122,9 @@ class MetadataExportTest(unittest.TestCase):
     def test_numerics_options_follow_the_spec(self):
         spec = json.loads((PLUGIN.parent / "numerics.json").read_text())
         defaults = compiler.AtlasOptions()
-        isa_defaults = spec["profile_defaults"].get("isa", {})
         for name, option in spec["options"].items():
             expected = tuple(option["default"]) if option["type"] == "dot_scales" else option["default"]
-            self.assertEqual(getattr(defaults, name), isa_defaults.get(name, expected), name)
+            self.assertEqual(getattr(defaults, name), expected, name)
         # The manifest schema writes the option values out; they must equal the spec's.
         schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v4.schema.json").read_text())
         written = schema["properties"]["numerics"]["properties"]["options"]["properties"]
@@ -133,16 +132,12 @@ class MetadataExportTest(unittest.TestCase):
         for name, option in spec["options"].items():
             if option["type"] != "dot_scales":
                 self.assertEqual(written[name]["properties"]["value"]["enum"], option["values"], name)
-        # An option left unset takes the profile's default; set, a forbidden value is an error.
-        self.assertEqual(compiler.AtlasOptions(numerics_profile="reference").f32_arithmetic, "refuse")
-        self.assertIs(compiler.AtlasOptions(numerics_profile="reference").exp_clamp, False)
+        # An option left unset takes its default.
+        self.assertEqual(defaults.add_rounding, "rne")
         self.assertIs(defaults.exp_clamp, True)
-        for assignment in spec["profile_forbids"]["reference"]:
-            name, _, text = assignment.partition("=")
-            value = {"true": True, "false": False}.get(text, text)
-            with self.assertRaisesRegex(ValueError, "not available with numerics_profile='reference'"):
-                compiler.AtlasOptions(numerics_profile="reference", **{name: value})
-        for kwargs in ({"matmul_unit": "mxu2"}, {"exp_clamp": 1}, {"dot_bf16_operands": "quantize_fp8"},
+        self.assertEqual(defaults.f32_arithmetic, "bf16")
+        for kwargs in ({"add_rounding": "nearest"}, {"matmul_unit": "mxu2"}, {"exp_clamp":
+                                                                              1}, {"dot_bf16_operands": "quantize_fp8"},
                        {"dot_fp8_scales": (("k.py:1:1", 0, 0), )}, {"numerics_explicit": ("layout", )}):
             with self.assertRaises(ValueError):
                 compiler.AtlasOptions(**kwargs)
@@ -175,13 +170,27 @@ class MetadataExportTest(unittest.TestCase):
         self.assertIsNone(caught.exception.rule)
         copied = pickle.loads(pickle.dumps(caught.exception))
         self.assertEqual((copied.op, copied.refusals), (caught.exception.op, caught.exception.refusals))
-        # A numerics rule that refuses the op is named: the reference profile refuses exp2.
+        # A numerics rule that stops the kernel is named: the default add_rounding, rne, is not lowered yet.
+        context, module = self.parse(
+            COPY_BF16_TILE.replace("tt.store %q, %x",
+                                   "%y = arith.addf %x, %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
+        module.context = context
+        with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
+            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions())
+        self.assertIn("not lowered yet", caught.exception.reason)
+        self.assertEqual(caught.exception.rule, "torch/arith.addf:bf16.result@add_rounding=rne")
+
+    def test_reported_domain(self):
+        # exp2 compiles; its manifest record says it assumes an input domain.
         context, module = self.parse(
             COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.exp2 %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
         module.context = context
-        with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
-            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions(numerics_profile="reference"))
-        self.assertEqual(caught.exception.rule, "triton-atlas/math.exp2:bf16.support")
+        metadata = {"num_warps": 1}
+        compiler.AtlasBackend.make_atlas_virtual(module, metadata, compiler.AtlasOptions())
+        (rule, ) = [
+            r for r in json.loads(metadata["ttatlas_kernel"])["numerics"]["rules"] if r["site"] == "math.exp2:bf16"
+        ]
+        self.assertTrue(rule["flags"]["assumes_domain"])
 
     def test_one_numerics_warning_per_kernel(self):
         manifest = json.loads(self.manifest())
@@ -190,9 +199,8 @@ class MetadataExportTest(unittest.TestCase):
                        flags=dict.fromkeys(planned["flags"], False))
         retyped = {"site": "arith.addf:f32", "loc": "k.py:3:4", "count": 5, "change": "f32->bf16"}
 
-        def report(profile, rules, type_changes=()):
+        def report(rules, type_changes=()):
             parsed = copy.deepcopy(manifest)
-            parsed["numerics"]["options"]["numerics_profile"]["value"] = profile
             parsed["numerics"]["rules"] = copy.deepcopy(rules)
             parsed["numerics"]["type_changes"] = list(type_changes)
             with warnings.catch_warnings(record=True) as caught:
@@ -200,17 +208,14 @@ class MetadataExportTest(unittest.TestCase):
                 compiler._warn_numerics(parsed)
             return [str(w.message) for w in caught if issubclass(w.category, compiler.AtlasNumericsWarning)]
 
-        # Under isa only planned rules and type changes are reported, in one warning; the dot's flags are not.
-        self.assertEqual(report("isa", manifest["numerics"]["rules"]), [])
-        (isa, ) = report("isa", manifest["numerics"]["rules"] + [planned], [retyped])
-        self.assertIn("2 planned: tt.dot:f8", isa)
-        self.assertIn("5 ops retyped f32->bf16", isa)
-        self.assertNotIn("differing from torch", isa)
-        # Under reference the dot's differs_torch and assumes_domain flags count as well.
-        (reference, ) = report("reference", manifest["numerics"]["rules"] + [planned])
-        self.assertIn("1 op differing from torch: tt.dot:f8", reference)
-        self.assertIn("1 op assuming an input domain", reference)
-        self.assertEqual(report("reference", []), [])
+        # Only planned rules and type changes are reported, in one warning; the dot's flags are in the manifest.
+        self.assertEqual(report(manifest["numerics"]["rules"]), [])
+        (text, ) = report(manifest["numerics"]["rules"] + [planned], [retyped])
+        self.assertIn("2 planned: tt.dot:f8", text)
+        self.assertIn("5 ops retyped f32->bf16", text)
+        self.assertNotIn("differing from torch", text)
+        self.assertTrue(text.endswith("(flags per rule: numerics.rules in the kernel's manifest)"), text)
+        self.assertEqual(report([]), [])
         # A caller can turn the warning into an error.
         with warnings.catch_warnings():
             warnings.simplefilter("error", compiler.AtlasNumericsWarning)

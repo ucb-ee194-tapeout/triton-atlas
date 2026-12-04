@@ -8,25 +8,25 @@
 # RUN: numerics-tblgen %t/ok/triton-atlas/Target/Numerics/Numerics.td -I %t/ok -o %t/ok.inc
 #
 # A missing rule: torch's arith.addf:bf16 rule removed.
-# RUN: sed '/^def R_torch_arith_addf_bf16_result /,/^}/d' %t/ok/triton-atlas/Target/Numerics/Numerics.td > %t/missing.td
+# RUN: sed '/^def R_torch_arith_addf_bf16_result_add_rounding_rne /,/^}/d' %t/ok/triton-atlas/Target/Numerics/Numerics.td > %t/missing.td
 # RUN: not numerics-tblgen %t/missing.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=MISSING
-# MISSING: error: missing rule: arith.addf:bf16 (value) has no rule under reference
+# MISSING: error: missing rule: arith.addf:bf16 (value) has no rule under add_rounding=rne
 #
-# A duplicate rule: a second record with the id hw/arith.addf:bf16.result.
+# A duplicate rule: a second record with the id hw/arith.addf:bf16.result@add_rounding=truncate.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/dup.td
-# RUN: echo 'def R_dup : Rule { let Subject = Site_arith_addf_bf16; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_hw_vadd_bf16_result]; }' >> %t/dup.td
+# RUN: echo 'def R_dup : Rule { let Subject = Site_arith_addf_bf16; let When = [Setting<add_rounding, "truncate">]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_hw_vadd_bf16_result]; }' >> %t/dup.td
 # RUN: not numerics-tblgen %t/dup.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=DUP
-# DUP: error: duplicate rule: hw/arith.addf:bf16.result is also R_{{dup|hw_arith_addf_bf16_result}}
+# DUP: error: duplicate rule: hw/arith.addf:bf16.result@add_rounding=truncate is also R_{{dup|hw_arith_addf_bf16_result_add_rounding_truncate}}
 #
 # Sources check 1: a rule with no source.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c1.td
-# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = []; }' >> %t/c1.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Because = []; }' >> %t/c1.td
 # RUN: not numerics-tblgen %t/c1.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK1
 # CHECK1: error: assertion failed: a rule names no source in Because
 #
 # Check 2: a source that does not exist.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c2.td
-# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_no_such_source]; }' >> %t/c2.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_no_such_source]; }' >> %t/c2.td
 # RUN: not numerics-tblgen %t/c2.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK2
 # CHECK2: error: Variable not defined: 'S_no_such_source'
 #
@@ -38,7 +38,7 @@
 #
 # Check 4: a hw rule whose only source is atlas-mlir's.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c4.td
-# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_hw_vpu_tables_result_by_atlas_mlir]; }' >> %t/c4.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_hw_vpu_tables_result_by_atlas_mlir]; }' >> %t/c4.td
 # RUN: not numerics-tblgen %t/c4.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK4
 # CHECK4: error: assertion failed: the rule's authority is hw, but none of its sources is: cite a hw source
 #
@@ -52,12 +52,30 @@
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/c6.td
 # RUN: echo 'def Repo_npu_model : Repo<"https://github.com/ucb-ee194-tapeout/npu_model", "b97b2f5a97e432141c4ef8504bec396651d77a8f", "branch main">;' >> %t/c6.td
 # RUN: echo 'def S_npu : Source<"hw/npu", Auth_hw, "x", [Ref<Repo_npu_model, "a", "", "b">]>;' >> %t/c6.td
-# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_npu]; }' >> %t/c6.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Because = [S_npu]; }' >> %t/c6.td
 # RUN: not numerics-tblgen %t/c6.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CHECK6
 # CHECK6: error: hardware source hw/npu cites https://github.com/ucb-ee194-tapeout/npu_model: hardware facts come from the taped-out RTL or penguin-perfmodel (rtl-numerics), never npu_model
 #
 # A retired id: a live rule's id is also listed in a Replaces.
 # RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/replaces.td
-# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Profiles = [Profile_isa]; let Authority = Auth_hw; let Meaning = "x"; let Replaces = ["hw/arith.addf:bf16.result"]; let Because = [S_hw_vadd_bf16_result]; }' >> %t/replaces.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Replaces = ["hw/arith.addf:bf16.result@add_rounding=truncate"]; let Because = [S_hw_vadd_bf16_result]; }' >> %t/replaces.td
 # RUN: not numerics-tblgen %t/replaces.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=REPLACES
-# REPLACES: error: rule hw/arith.addf:bf16.test: Replaces names 'hw/arith.addf:bf16.result', which is a live rule
+# REPLACES: error: rule hw/arith.addf:bf16.test: Replaces names 'hw/arith.addf:bf16.result@add_rounding=truncate', which is a live rule
+#
+# A meaning is a rule no option selects: one with a Lowering is not a meaning.
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/meaning.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "meaning"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let Lowering = "y"; let Because = [S_hw_vadd_bf16_result]; }' >> %t/meaning.td
+# RUN: not numerics-tblgen %t/meaning.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=MEANING
+# MEANING: error: rule hw/arith.addf:bf16.test: a meaning has no When, Sets or Lowering and is not refused
+#
+# An authority with only meanings: an atlas-mlir lowering rule.
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/lowers.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_atlas_mlir; let Meaning = "x"; let Because = [S_hw_vpu_tables_result_by_atlas_mlir]; }' >> %t/lowers.td
+# RUN: not numerics-tblgen %t/lowers.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=LOWERS
+# LOWERS: error: rule atlas-mlir/arith.addf:bf16.test: authority atlas-mlir defines only meanings
+#
+# A citation of a lowering rule where a meaning belongs.
+# RUN: cp %t/ok/triton-atlas/Target/Numerics/Numerics.td %t/cite.td
+# RUN: echo 'def R_t : Rule { let Subject = Site_arith_addf_bf16; let Role = "refines"; let Aspect = "test"; let Authority = Auth_hw; let Meaning = "x"; let DiffersFromTorch = "differs (torch/arith.addf:bf16.result@add_rounding=rne)."; let Because = [S_hw_vadd_bf16_result]; }' >> %t/cite.td
+# RUN: not numerics-tblgen %t/cite.td -I %t/ok -o %t/x.inc 2>&1 | FileCheck %s --check-prefix=CITE
+# CITE: error: rule hw/arith.addf:bf16.test: DiffersFromTorch cites 'torch/arith.addf:bf16.result@add_rounding=rne', which is no meaning it may cite

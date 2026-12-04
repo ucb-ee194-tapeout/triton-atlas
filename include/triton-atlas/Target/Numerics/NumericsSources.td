@@ -7,8 +7,8 @@
 //   2. a rule cites a source that is not here;
 //   3. a source here is cited by no rule;
 //   4. none of a rule's sources has the rule's authority (a torch rule cites a torch source, and so on);
-//   5. a repo is not pinned to a full 40-character commit; a triton-atlas source (our own choice) instead names the
-//      decision that made it and the reason;
+//   5. a repo is not pinned to a full 40-character commit; a triton-atlas source (our own choice) instead states the
+//      reason;
 //   6. a hardware source (authority hw) cites anything but the taped-out RTL or a model built with the rtl-numerics
 //      feature, never npu_model.
 // The build cannot check that a rule's text says what its sources say. That is the reviewer's job: the generated
@@ -42,17 +42,15 @@ class Ref<Repo repo, string path, string lines, string claim> {
 
 // One piece of evidence or one choice. Id is how the rules table and the manifest name it: facts keep the spec id
 // they had (hw/vpu.tables.result); evidence split from one rule is <rule id>#<authority>. A triton-atlas source sets
-// Decision (the title of the decision that made the choice) and Reason (why, in one sentence); every other source has
-// refs.
+// Reason (why, in one sentence); every other source has refs.
 class Source<string id, Authority authority, string statement, list<Ref> refs = []> {
   string Id = id;
   Authority Authority = authority;
   string Statement = statement;
   list<Ref> Refs = refs;
-  string Decision = "";
   string Reason = "";
-  assert !if(!eq(authority.Name, "triton-atlas"), !and(!ne(Decision, ""), !ne(Reason, "")), !not(!empty(refs))),
-      "source " # id # ": a triton-atlas source names its Decision and Reason; any other source has refs";
+  assert !if(!eq(authority.Name, "triton-atlas"), !ne(Reason, ""), !not(!empty(refs))),
+      "source " # id # ": a triton-atlas source names its Reason; any other source has refs";
 }
 
 // ---- Repos ----
@@ -424,8 +422,7 @@ def S_triton_atlas_tt_reduce_addf_bf16_result_seed : Source<"triton-atlas/tt.red
     [{A row sum starts from a +0 seed tile, as atlas-mlir's reduce_sum does; it costs one VPU add per row, and the only result that changes is an all -0 row, which becomes +0 instead of -0.}],
     [Ref<Repo_atlas_mlir, "python/atlas_mlir_native/reduction.py", "201-211",
          "reduce_sum takes a seed tile as its second input">]> {
-  let Decision = "Numerics: row sum seed";
-  let Reason = "Both profiles follow atlas-mlir's reduce_sum, which starts every row sum from a +0 seed.";
+  let Reason = "The row sum follows atlas-mlir's reduce_sum, which starts every row sum from a +0 seed.";
 }
 
 def S_hw_float_nan_by_hw : Source<"hw/float.nan#hw", Auth_hw,
@@ -615,111 +612,93 @@ def S_torch_no_nan_ignoring_min_reduction : Source<"torch/no-nan-ignoring-min-re
          [{amin(Tensor self, int[1] dim, bool keepdim): the reduction, NaN-propagating per torch/amin.bf16}]>]>;
 
 def S_triton_atlas_refuse_no_exact_route : Source<"triton-atlas/refuse-no-exact-route", Auth_triton_atlas,
-    [{Ops with no exact device route (BF16/f32 matmul, other casts, data-dependent select and compare, clamp, exp2/log/log2/sin/cos tables) are refused with named errors; isa accepts only exp2 on integer inputs, clamp as max then min, compile-time-mask where, and f32 arithmetic as BF16.}]> {
-  let Decision = "Numerics: ops with no exact device route";
-  let Reason = "Both profiles are exact or refuse, so an op the device cannot compute exactly is an error rather than a silent approximation.";
+    [{Ops with no device route (BF16/f32 matmul, other casts, data-dependent select and compare, abs, log/log2/sin/cos tables) are refused with named errors; exp2 compiles as the table (exact on integer inputs), clamp as max then min, where with a compile-time mask, and f32 arithmetic as BF16.}]> {
+  let Reason = "There is no host fallback, so an op with no device route is an error that names it, never a silent substitute.";
 }
 
 def S_triton_atlas_authorities_strict : Source<"triton-atlas/authorities-strict", Auth_triton_atlas,
     [{An hw rule states what one Atlas instruction computes. A triton-atlas rule states which instructions the compiler chooses and in what order, and cites the hardware sources of those instructions.}]> {
-  let Decision = "Authorities are strict: hw is one instruction, triton-atlas is our instruction choice and order";
   let Reason = "an hw rule states what one instruction computes; the choice and order of instructions is the compiler's";
 }
 
-def S_triton_atlas_both_profiles_refusals : Source<"triton-atlas/both-profiles-refusals", Auth_triton_atlas,
-    [{In both profiles there is no host fallback: an op with no device route is a compile error naming the op; never-checked tables (log, log2, sin, cos), casts with no datapath, and data-dependent compare/select are refused, while tl.where with a compile-time mask stays legal.}]> {
-  let Decision = [{Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions}];
+def S_triton_atlas_no_host_fallback : Source<"triton-atlas/no-host-fallback", Auth_triton_atlas,
+    [{There is no host fallback: an op with no device route is a compile error naming the op; never-checked tables (log, log2, sin, cos), casts with no datapath, and data-dependent compare/select are refused, while tl.where with a compile-time mask stays legal.}]> {
   let Reason = "The kernel runs on bare-metal Atlas with no host to fall back to, so an op with no device route must fail at compile time.";
 }
 
 def S_triton_atlas_no_unreported_numerics : Source<"triton-atlas/no-unreported-numerics", Auth_triton_atlas,
     [{The compiler adds no arithmetic the author did not write (no reordering, no clamp unless an option asks for it); every result-changing lowering choice is an option, a stated spec entry or the author's code, reported in the metadata.}]> {
-  let Decision = [{Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions}];
   let Reason = "A reader of the manifest must be able to tell every result-changing choice the compiler made.";
 }
 
 def S_triton_atlas_f32_rounded_once : Source<"triton-atlas/f32-rounded-once", Auth_triton_atlas,
-    [{Under the reference profile, one f32 add, sub, mul or div on BF16-derived operands, rounded to BF16 before any other rounding op, is defined as the BF16 op rounded to nearest even; an f32 chain with more than one rounding op before the truncf, or f32 values not derived from BF16, is refused.}]> {
-  let Decision = "reference profile: a single f32 op rounded once to bf16 is defined";
+    [{One f32 add, sub, mul or div on BF16-derived operands, rounded to BF16 before any other rounding op, equals the BF16 op rounded to nearest even.}]> {
   let Reason = "f32 then round-to-nearest-even to bf16 equals the correctly rounded bf16 result for add, mul and div on all 2^32 bf16 input pairs, subnormals and overflow included (0 mismatches in an exhaustive check), sub is add with a negated operand, and theory agrees: double rounding is innocuous when p' >= 2p+2, here 24 >= 18.";
 }
 
 def S_triton_atlas_f32_arithmetic_policy : Source<"triton-atlas/f32-arithmetic-policy", Auth_triton_atlas,
-    [{Under isa, f32 element-wise arithmetic runs as BF16 by default with every retyped op listed in the metadata, and the option f32_arithmetic=refuse makes it an error; under the reference profile f32 arithmetic is refused, except casts at load/store and the tl.dot result with its zero-started K32 chain, which are always legal.}]> {
-  let Decision = [{Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions}];
-  let Reason = "Atlas has no f32 datapath: isa keeps today's BF16 lowering but reports it, and the reference profile cannot match f32 results, so it refuses.";
+    [{f32 element-wise arithmetic runs as BF16 by default with every retyped op listed in the metadata, and the option f32_arithmetic=refuse makes it an error; casts at load/store and the tl.dot result with its zero-started K32 chain are always legal.}]> {
+  let Reason = "Atlas has no f32 datapath, so f32 work runs in BF16 and the manifest reports it.";
 }
 
 def S_triton_atlas_exp_clamp_option : Source<"triton-atlas/exp-clamp-option", Auth_triton_atlas,
-    [{The -200 exp clamp is a named compile option (exp_clamp), for isa only, reported in the kernel metadata.}]> {
-  let Decision = [{Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions}];
-  let Reason = "The clamp changes results below -200, so it is a named option the manifest reports, and the reference profile, which uses atlas-mlir's unclamped table on a declared domain, forbids it.";
+    [{The -200 exp clamp is a named compile option (exp_clamp), reported in the kernel metadata.}]> {
+  let Reason = "The clamp changes results below -200, so it is a named option the manifest reports.";
 }
 
 def S_triton_atlas_exp_clamp_default_on : Source<"triton-atlas/exp-clamp-default-on", Auth_triton_atlas,
-    [{exp_clamp defaults to true under isa: atlas-mlir never clamps (it admits only [-80, 80]), and the clamp costs one VPU max and never makes a result worse. The reference profile keeps exp_clamp=false and forbids true.}]> {
-  let Decision = [{Numerics: adopt atlas-mlir's declared table approximations}];
-  let Reason = "The clamp costs one VPU max and only removes the table's wrong results below -336, so isa turns it on unless the author opts out.";
+    [{exp_clamp defaults to true: atlas-mlir never clamps (it admits only [-80, 80]), and the clamp costs one VPU max and never makes a result worse.}]> {
+  let Reason = "The clamp costs one VPU max and only removes the table's wrong results below -336, so it is on unless the author opts out.";
 }
 
 def S_triton_atlas_exp_clamp_wired_in_spec_pr : Source<"triton-atlas/exp-clamp-wired-in-spec-pr", Auth_triton_atlas,
     [{pass 7's exponential() clamps only when exp_clamp is true, and exp2 is never clamped; this lands in the numerics spec PR.}]> {
-  let Decision = "The numerics spec PR's plan: exp_clamp wired in this PR";
   let Reason = "The option must change the lowering it names, or the manifest would report a clamp that never ran.";
 }
 
 def S_triton_atlas_dot_bf16_operands_option : Source<"triton-atlas/dot-bf16-operands-option", Auth_triton_atlas,
     [{BF16 tl.dot operands are refused by default; the opt-in option dot_bf16_operands=quantize_fp8 packs them to FP8 with a declared static per-site power-of-two scale (dot_fp8_scales, supplied by the author, no runtime calibration), listed in the metadata.}]> {
-  let Decision = "Numerics: ops with no exact device route";
   let Reason = "The MXU multiplies only FP8, so BF16 operands need a quantization the author states, with scales known at compile time.";
 }
 
 def S_triton_atlas_libdevice_extern_map : Source<"triton-atlas/libdevice-extern-map", Auth_triton_atlas,
-    [{A small Atlas libdevice map by symbol name: __nv_expf goes to the active profile's exp entry, __nv_rsqrtf to the rsqrt sequence; every other extern is refused with an error naming the symbol.}]> {
-  let Decision = "Numerics: ops with no exact device route";
+    [{A small Atlas libdevice map by symbol name: __nv_expf goes to the active exp rule, __nv_rsqrtf to the rsqrt sequence; every other extern is refused with an error naming the symbol.}]> {
   let Reason = "Inductor and ported GPU kernels call libdevice by symbol, and only symbols with an exact Atlas meaning can be admitted.";
 }
 
 def S_triton_atlas_extern_rsqrt_torch_maps_atlas_mlir : Source<"triton-atlas/extern-rsqrt-torch-maps-atlas-mlir", Auth_triton_atlas,
-    [{Under the reference profile, __nv_rsqrtf maps to atlas-mlir's rsqrt, as __nv_expf maps to the profile's exp.}]> {
-  let Decision = "Numerics spec entry IDs and TTIR op coverage";
-  let Reason = "An extern stands for its math op, so under the reference profile it takes the same declared approximation as that op.";
+    [{__nv_rsqrtf maps to the rsqrt rule of math.rsqrt, as __nv_expf maps to the exp rule of math.exp.}]> {
+  let Reason = "An extern stands for its math op, so it takes the same rule as that op.";
 }
 
 def S_triton_atlas_extern_refines_math_op : Source<"triton-atlas/extern-refines-math-op", Auth_triton_atlas,
     [{Extern rules refine the math op they stand for, so the f32 policy applies first.}]> {
-  let Decision = "Numerics spec entry IDs and TTIR op coverage";
   let Reason = "An extern that stands for a math op must not escape the rules that op follows.";
 }
 
 def S_triton_atlas_nan_inf_policy : Source<"triton-atlas/nan-inf-policy", Auth_triton_atlas,
-    [{Under the reference profile a NaN or infinity outside an entry's stated domain is refused; under isa the hardware's behaviour per instruction is stated.}]> {
-  let Decision = "Numerics: NaN and infinity policy";
-  let Reason = "The reference profile admits a NaN or infinity only where an entry's domain states it, because the tables do not always give PyTorch's special values, while isa only describes what the hardware does.";
+    [{A NaN or infinity follows the hardware's behaviour per instruction; a constant NaN, or a constant infinity with a user other than a max or min, is reported as outside the domain.}]> {
+  let Reason = "The tables do not always give PyTorch's special values, so a constant that reaches one is reported.";
 }
 
 def S_triton_atlas_refuse_abs : Source<"triton-atlas/refuse-abs", Auth_triton_atlas,
-    [{abs is refused in both profiles because the vector ISA has no AND instruction; neg is x * -1.}]> {
-  let Decision = "Numerics: sign, compare and power ops atlas-mlir lacks";
+    [{abs is refused because the vector ISA has no AND instruction; neg is x * -1.}]> {
   let Reason = "abs needs a bitwise AND to clear the sign, and the vector ISA has none.";
 }
 
 def S_triton_atlas_masked_load_other_values : Source<"triton-atlas/masked-load-other-values", Auth_triton_atlas,
-    [{Under isa a masked-off lane holds exactly the kernel's other value; under the reference profile the pad values are the source's, with -inf refused on the export route (atlas-mlir's declared pads).}]> {
-  let Decision = [{Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions}];
-  let Reason = "A masked lane's value feeds reductions, so each profile must say exactly what it holds.";
+    [{A masked-off lane holds exactly the kernel's other value.}]> {
+  let Reason = "A masked lane's value feeds reductions, so the spec must say exactly what it holds.";
 }
 
-def S_triton_atlas_dot_scaled_both_profiles : Source<"triton-atlas/dot-scaled-both-profiles", Auth_triton_atlas,
-    [{tl.dot_scaled is the authored form for per-dot FP8 scales in both profiles: e4m3 on both operands, scales constant along K, MXU1 chain then one rescale, uint8 loads only as scale operands, anything else refused; its f32 result narrows to BF16 exactly.}]> {
-  let Decision = [{One authored form for per-dot FP8 scales: tl.dot_scaled in both profiles}];
-  let Reason = "One authored form for per-dot scales keeps the scale handling in a single lowering for both profiles.";
+def S_triton_atlas_dot_scaled_form : Source<"triton-atlas/dot-scaled-form", Auth_triton_atlas,
+    [{tl.dot_scaled is the authored form for per-dot FP8 scales: e4m3 on both operands, scales constant along K, MXU1 chain then one rescale, uint8 loads only as scale operands, anything else refused; its f32 result narrows to BF16 exactly.}]> {
+  let Reason = "One authored form for per-dot scales keeps the scale handling in a single lowering.";
 }
 
 def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-fold-option", Auth_triton_atlas,
-    [{A bias is a separate add after the K chain (rounded to nearest under the reference profile, the VPU add under isa); seeding the accumulator with the bias is the isa-only option fold_bias_into_dot, off by default.}]> {
-  let Decision = [{Numerics profiles: `reference` follows atlas-mlir's declared semantics, `isa` follows the Atlas instructions}];
-  let Reason = "Folding the bias into the accumulator changes rounding, so it is an isa-only option and the default keeps the separate add.";
+    [{A bias is a separate add after the K chain, rounded per add_rounding; seeding the accumulator with the bias is the option fold_bias_into_dot, off by default.}]> {
+  let Reason = "Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.";
 }
 
 #endif // TRITON_ATLAS_TTATLAS_NUMERICS_SOURCES

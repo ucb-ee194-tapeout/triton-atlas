@@ -252,9 +252,6 @@ namespace {
 struct NumericsOption {
   StringRef name, kind, defaultValue, values; // values joined with '|'
 };
-struct NumericsAssignment {
-  StringRef profile, name, value;
-};
 struct NumericsLink {
   StringRef name, value, other; // REQUIRES: name=value needs other non-empty
 };
@@ -264,15 +261,6 @@ struct NumericsUsedWith {
 constexpr NumericsOption kNumericsOptions[] = {
 #define TTATLAS_NUMERICS_OPTION(name, kind, def, values)                       \
   {name, #kind, def, values},
-#include "triton-atlas/Target/Numerics/numerics_options.inc"
-};
-constexpr NumericsAssignment kNumericsForbids[] = {
-#define TTATLAS_NUMERICS_FORBID(profile, name, value) {profile, name, value},
-#include "triton-atlas/Target/Numerics/numerics_options.inc"
-};
-constexpr NumericsAssignment kNumericsProfileDefaults[] = {
-#define TTATLAS_NUMERICS_PROFILE_DEFAULT(profile, name, value)                 \
-  {profile, name, value},
 #include "triton-atlas/Target/Numerics/numerics_options.inc"
 };
 constexpr NumericsLink kNumericsRequires[] = {
@@ -316,12 +304,6 @@ StringRef numericsOption(Operation *module, StringRef name) {
     return "";
   if (Attribute tag = module->getAttr((Twine(kNumericsPrefix) + name).str()))
     return optionText(tag);
-  StringRef profile = name == "numerics_profile"
-                          ? StringRef()
-                          : numericsOption(module, "numerics_profile");
-  for (const NumericsAssignment &d : kNumericsProfileDefaults)
-    if (d.profile == profile && d.name == name)
-      return d.value;
   return option->defaultValue;
 }
 
@@ -382,21 +364,16 @@ static bool lacksDotScales(Operation *module, StringRef name) {
   return succeeded(count) && *count == 0;
 }
 
-// The checks between module tags that the spec states: profile_forbids,
-// requires and used_with. Each is reported from the tag it names, so a
-// conflict is reported once; an absent tag takes its effective default.
+// The checks between module tags that the spec states: requires and used_with.
+// Each is reported from the tag it names, so a conflict is reported once; an
+// absent tag takes its effective default.
 static LogicalResult verifyNumericsConflicts(ModuleOp module,
                                              const NumericsOption &option) {
   StringRef tag = option.name;
   auto conflict = [&](const Twine &what) {
     return module.emitOpError() << kNumericsPrefix << tag << " " << what;
   };
-  StringRef profile = numericsOption(module, "numerics_profile");
   StringRef value = numericsOption(module, tag);
-  for (const NumericsAssignment &f : kNumericsForbids)
-    if (f.name == tag && f.profile == profile && f.value == value)
-      return conflict("= " + value +
-                      " is not allowed with numerics_profile = " + profile);
   for (const NumericsLink &r : kNumericsRequires)
     if (r.name == tag && r.value == value && lacksDotScales(module, r.other))
       return conflict("= " + value + " needs a non-empty " + kNumericsPrefix +
@@ -472,14 +449,18 @@ static LogicalResult verifyTag(Operation *op, NamedAttribute attr) {
     auto isRecord = [](Attribute a) {
       auto d = dyn_cast<DictionaryAttr>(a);
       auto count = d ? dyn_cast_or_null<IntegerAttr>(d.get("count")) : nullptr;
-      return d && d.size() == 4 && isa_and_nonnull<StringAttr>(d.get("id")) &&
+      auto domain = d ? dyn_cast_or_null<BoolAttr>(d.get("domain")) : nullptr;
+      return d && (d.size() == 4 || (d.size() == 5 && domain)) &&
+             isa_and_nonnull<StringAttr>(d.get("id")) &&
              isa_and_nonnull<StringAttr>(d.get("site")) &&
              isa_and_nonnull<StringAttr>(d.get("loc")) && count &&
-             count.getInt() >= 1;
+             count.getInt() >= 1 && (!domain || domain.getValue());
     };
     return list && llvm::all_of(list, isRecord)
                ? success()
-               : fail("a list of {id, site, count, loc} records");
+               : fail("a list of {id, site, count, loc} records with an "
+                      "optional "
+                      "domain = true");
   }
   if (name == kNumericsExplicit) {
     auto isOption = [](const llvm::json::Value &v) {

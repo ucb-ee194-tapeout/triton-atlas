@@ -110,8 +110,8 @@ func.func @res() -> (i32 {ttatlas.fold_bias_into_dot = 7 : i32}) {
 
 // -----
 
-// expected-error @below {{ttatlas.numerics_profile must be one of isa, reference}}
-module attributes {ttatlas.numerics_profile = "fast"} {}
+// expected-error @below {{ttatlas.add_rounding must be one of truncate, rne}}
+module attributes {ttatlas.add_rounding = "fast"} {}
 
 // -----
 
@@ -155,27 +155,7 @@ module attributes {ttatlas.numerics_explicit = "[\22layout\22]"} {}
 
 // -----
 
-// Between tags: profile_forbids, requires and used_with. An absent tag takes its default.
-
-// expected-error @below {{ttatlas.matmul_unit = mxu0 is not allowed with numerics_profile = reference}}
-module attributes {ttatlas.numerics_profile = "reference", ttatlas.matmul_unit = "mxu0"} {}
-
-// -----
-
-// expected-error @below {{ttatlas.exp_clamp = true is not allowed with numerics_profile = reference}}
-module attributes {ttatlas.numerics_profile = "reference", ttatlas.exp_clamp = true} {}
-
-// -----
-
-// expected-error @below {{ttatlas.fold_bias_into_dot = true is not allowed with numerics_profile = reference}}
-module attributes {ttatlas.numerics_profile = "reference", ttatlas.fold_bias_into_dot = true} {}
-
-// -----
-
-// expected-error @below {{ttatlas.f32_arithmetic = bf16 is not allowed with numerics_profile = reference}}
-module attributes {ttatlas.numerics_profile = "reference", ttatlas.f32_arithmetic = "bf16"} {}
-
-// -----
+// Between tags: requires and used_with. An absent tag takes its default.
 
 // expected-error @below {{ttatlas.dot_bf16_operands = quantize_fp8 needs a non-empty ttatlas.dot_fp8_scales}}
 module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[]"} {}
@@ -187,10 +167,10 @@ module attributes {ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:1:1\22, \22s_x
 
 // -----
 
-// Under reference, f32_arithmetic left unset is refuse, so nothing conflicts.
-module attributes {ttatlas.numerics_profile = "reference"} {}
+// expected-error @below {{ttatlas.numerics_rules must be a list of {id, site, count, loc} records with an optional domain = true}}
+module attributes {ttatlas.numerics_rules = [{id = "x", site = "math.exp:bf16", count = 0 : i64, loc = "k.py:1:1"}]} {}
 
 // -----
 
-// expected-error @below {{ttatlas.numerics_rules must be a list of {id, site, count, loc} records}}
-module attributes {ttatlas.numerics_rules = [{id = "x", site = "math.exp:bf16", count = 0 : i64, loc = "k.py:1:1"}]} {}
+// expected-error @below {{ttatlas.numerics_rules must be a list of {id, site, count, loc} records with an optional domain = true}}
+module attributes {ttatlas.numerics_rules = [{id = "x", site = "math.exp:bf16", count = 1 : i64, loc = "k.py:1:1", domain = "yes"}]} {}

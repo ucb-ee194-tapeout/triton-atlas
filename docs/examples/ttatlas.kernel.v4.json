@@ -94,6 +94,10 @@
   ],
   "numerics": {
     "options": {
+      "add_rounding": {
+        "value": "rne",
+        "explicit": false
+      },
       "dot_bf16_operands": {
         "value": "refuse",
         "explicit": false
@@ -116,10 +120,6 @@
       },
       "matmul_unit": {
         "value": "mxu1",
-        "explicit": false
-      },
-      "numerics_profile": {
-        "value": "isa",
         "explicit": false
       }
     },

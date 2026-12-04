@@ -5,7 +5,7 @@
 // writes them), so the max and the sum need no mask. 1 / sum is the reciprocal times a splat of 1 (atlas-mlir's divide always multiplies), and the broadcast of a row
 // reduction is no instruction: the reduction already puts each row's result across the row. The sum starts from a +0
 // seed tile, as every row sum does (an add of the reduction and a zero splat). Each exp is clamped at
-// -200 first (exp_clamp, on by default under isa: the device's exp table is wrong far below zero); with
+// -200 first (exp_clamp, on by default: the device's exp table is wrong far below zero); with
 // ttatlas.exp_clamp = false it is one table lookup (RAW).
 
 // CHECK-LABEL: func.func @softmax()

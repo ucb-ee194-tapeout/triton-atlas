@@ -95,52 +95,41 @@ std::string siteKey(Operation *op) {
   return name;
 }
 
-// A constant holding a NaN or an infinity follows the NaN rule of the profile
-// (hw/float.nan or triton-atlas/float.nan), which applies to every float site.
-// Under the reference profile a NaN is refused (its entries state NaN-free
-// domains), and so is an infinity with a user that is not a max or min: only
-// those rules admit one.
-LogicalResult
-recordFloatNan(ModuleOp module, arith::ConstantOp constant, StringRef site,
-               num::Rule rule,
-               function_ref<void(const Twine &, StringRef)> emit) {
-  StringRef id = num::ruleInfo(rule).id;
-  if (id == TTATLAS_RULE(triton_atlas_float_nan)) {
-    Attribute value = constant.getValue();
-    if (anyFloat(value, [](const APFloat &x) { return x.isNaN(); })) {
-      emit("a NaN constant; numerics_profile = reference refuses a NaN outside "
-           "an entry's stated domain, and none of them admits a NaN input",
-           id);
-      return failure();
-    }
-    if (!onlyMaxMinUsers(constant.getResult())) {
-      emit("an infinite constant with a user that is not a max or min; that "
-           "user's reference rule excludes an infinity",
-           id);
-      return failure();
-    }
-  }
-  if (std::string why = tta::ruleRefusal(module, rule); !why.empty()) {
-    tta::emitUnsupported(constant, why, id);
+// Whether BF16 holds the number exactly.
+bool exactInBf16(const APFloat &number) {
+  APFloat copy = number;
+  bool lost;
+  copy.convert(APFloat::BFloat(), APFloat::rmNearestTiesToEven, &lost);
+  return !lost;
+}
+
+// A constant holding a NaN or an infinity follows the NaN rule, hw/float.nan,
+// which applies to every float site. The check is the domain of
+// triton-atlas/float.nan: a NaN, or an infinity with a user that is not a max
+// or min, is outside it.
+LogicalResult recordFloatNan(ModuleOp module, arith::ConstantOp constant,
+                             StringRef site, num::Rule rule) {
+  bool outside = anyFloat(constant.getValue(),
+                          [](const APFloat &x) { return x.isNaN(); }) ||
+                 !onlyMaxMinUsers(constant.getResult());
+  if (std::string why = tta::ruleRefusal(rule); !why.empty()) {
+    tta::emitUnsupported(constant, why, num::ruleInfo(rule).id);
     return failure();
   }
-  tta::recordRule(module, rule, site, constant.getLoc());
+  tta::recordRule(module, rule, site, constant.getLoc(), outside);
   return success();
 }
 
 // The rules that refine a tt.dot, each recorded where it applies (the dot's own
 // rule is pass 7's):
-//   seed      every dot (isa): its K chain starts from +0;
-//   unit, accumulate, encoding   every dot (reference): the export's chain;
+//   seed      every dot: its K chain starts from +0;
 //   fusion    a dot that pass 2 chains onto the previous one (nextInChain in
 //             Normalize.cpp: the previous dot's only user, in the same block);
 //   bias      any other dot whose accumulator is not zero, or a K loop that
 //             does not start from zero: pass 2 moves it to an add after the
 //             chain, so with fold_bias_into_dot=false that add's rule is
 //             recorded too.
-// Under the reference profile a bias and a merged sum are refused before this
-// runs, unless the rule they need is implemented (checkReferenceDot). Every
-// rule goes through the gate.
+// Every rule goes through the gate.
 LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
                              const num::Options &options) {
   Value acc = dot.getC();
@@ -156,11 +145,11 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
                  (!previous || previous->getBlock() == dot->getBlock());
   bool bias = !chained && !zero;
   const std::pair<num::Slot, bool> candidates[] = {
-      {num::Slot::seed, true},       {num::Slot::unit, true},
-      {num::Slot::accumulate, true}, {num::Slot::encoding, true},
-      {num::Slot::bias, bias},       {num::Slot::fusion, chained}};
+      {num::Slot::seed, true},
+      {num::Slot::bias, bias},
+      {num::Slot::fusion, chained}};
   auto record = [&](num::Rule rule, num::Site at) {
-    if (std::string why = tta::ruleRefusal(module, rule); !why.empty()) {
+    if (std::string why = tta::ruleRefusal(rule); !why.empty()) {
       tta::emitUnsupported(dot, why, num::ruleInfo(rule).id);
       return failure();
     }
@@ -188,14 +177,14 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
 // Pass 1 picks the numerics rule of every accepted op with the generated
 // selectRule() and records it on the module (ttatlas.numerics_rules). It
 // decides here because pass 1 sees every TTIR op and the kernel options, and a
-// refusal still points at the user's op. An op is refused in four cases: it
-// has no rule; the profile forbids a setting in effect; its rule's status is
-// refused; or a check in ProfileChecks.cpp finds it outside the rule's domain.
+// refusal still points at the user's op. An op is refused when it has no rule,
+// when its rule is refused or not lowered yet (ruleRefusal), or when it is an
+// f32 constant that BF16 can't hold under f32_arithmetic = refuse. A constant
+// outside a rule's domain (RuleChecks.cpp) is not refused: its record says so.
 // Rules that depend on matmul_unit are recorded by pass 7, which emits the K
 // chains on that unit.
 LogicalResult recordRules(ModuleOp module) {
   num::Options options = tta::moduleOptions(module);
-  StringRef profile = tta::numericsOption(module, "numerics_profile");
   // The NaN rule covers every site, so any site finds it.
   num::Selection nan = num::selectRule(*num::findSite("arith.constant:f32"),
                                        num::Slot::nan, options);
@@ -211,18 +200,11 @@ LogicalResult recordRules(ModuleOp module) {
         anyFloat(
             constant.getValue(),
             [](const APFloat &x) { return x.isNaN() || x.isInfinity(); }) &&
-        failed(
-            recordFloatNan(module, constant, siteKey(op), *nan.rule, emitRule)))
+        failed(recordFloatNan(module, constant, siteKey(op), *nan.rule)))
       return WalkResult::interrupt();
     // The combiner of a tt.reduce belongs to the tt.reduce site.
     if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
       return WalkResult::advance();
-    // Before the unit check below skips every tt.dot: the reference profile
-    // takes only the accumulators its rules cover.
-    if (auto dot = dyn_cast<DotOp>(op);
-        dot && profile == "reference" &&
-        failed(checkReferenceDot(dot, emitRule)))
-      return WalkResult::interrupt();
     StringRef name = op->getName().getStringRef();
     std::string key = siteKey(op);
     std::optional<num::Site> site = num::findSite(key);
@@ -244,44 +226,24 @@ LogicalResult recordRules(ModuleOp module) {
         return WalkResult::interrupt();
       return WalkResult::advance();
     }
-    // Under the reference profile an f32 add, sub, mul or div is the one
-    // rounded-once op, or a chain that is refused: f32.chain, from the same
-    // refusal path below.
-    num::Slot slot = num::Slot::value;
-    if (profile == "reference" && key.ends_with(":f32") &&
-        isa<arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp>(op))
-      slot = isRoundedOnce(op) ? num::Slot::rounded_once : num::Slot::chain;
-    num::Selection chosen = num::selectRule(*site, slot, options);
+    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
     StringRef siteName = num::siteInfo(*site).key;
-    if (chosen.kind == num::Selection::Forbidden) {
-      tta::emitUnsupported(op, "numerics_profile = " + profile + " forbids " +
-                                   chosen.forbid.option + " = " +
-                                   chosen.forbid.value + " at " + siteName);
-      return WalkResult::interrupt();
-    }
     if (chosen.kind == num::Selection::NoRule) {
-      tta::emitUnsupported(op, "no numerics rule for " + siteName +
-                                   " under numerics_profile = " + profile);
+      tta::emitUnsupported(op, "no numerics rule for " + siteName);
       return WalkResult::interrupt();
     }
-    // A rule whose status is refused says the op has no meaning we can meet;
-    // under the reference profile, so does a planned one (ruleRefusal).
-    if (std::string why = tta::ruleRefusal(module, *chosen.rule);
-        !why.empty()) {
+    // A refused rule says the op has no lowering; a planned one, none yet.
+    if (std::string why = tta::ruleRefusal(*chosen.rule); !why.empty()) {
       tta::emitUnsupported(op, why, num::ruleInfo(*chosen.rule).id);
       return WalkResult::interrupt();
     }
-    // An f32 op retyped to BF16, or rounded once under the reference profile,
-    // has the domain of the rule its BF16 site selects: the f32 rule says "as
-    // each op's isa entry" or "as the BF16 op".
+    // An f32 op retyped to BF16 has the domain of the rule its BF16 site
+    // selects: the f32 rule says "as each op's BF16 rule".
     StringRef domainRule = num::ruleInfo(*chosen.rule).id;
-    bool roundedOnce =
-        domainRule == TTATLAS_RULE(triton_atlas_f32_arith_rounded_once);
     std::optional<num::Site> bf16Site;
     std::optional<num::Rule> bf16Rule;
-    if ((roundedOnce ||
-         domainRule ==
-             TTATLAS_RULE(triton_atlas_f32_result_f32_arithmetic_bf16)) &&
+    if (domainRule ==
+            TTATLAS_RULE(triton_atlas_f32_result_f32_arithmetic_bf16) &&
         siteName.ends_with(":f32")) {
       std::string bf16Key = siteName.drop_back(3).str() + "bf16";
       if ((bf16Site = num::findSite(bf16Key))) {
@@ -294,19 +256,33 @@ LogicalResult recordRules(ModuleOp module) {
       }
     }
     if (bf16Rule)
-      if (std::string why = tta::ruleRefusal(module, *bf16Rule); !why.empty()) {
+      if (std::string why = tta::ruleRefusal(*bf16Rule); !why.empty()) {
         tta::emitUnsupported(op, why, num::ruleInfo(*bf16Rule).id);
         return WalkResult::interrupt();
       }
-    if (failed(checkRuleDomain(op, domainRule, emitRule)))
+    // An f32 constant that BF16 can't hold is refused under
+    // f32_arithmetic = refuse: rounding it would be f32 work done in BF16.
+    if (domainRule ==
+            TTATLAS_RULE(
+                triton_atlas_arith_constant_f32_result_f32_arithmetic_refuse) &&
+        anyFloat(cast<arith::ConstantOp>(op).getValue(),
+                 [](const APFloat &x) { return !exactInBf16(x); })) {
+      emitRule("an f32 constant that BF16 can't hold exactly; Atlas has no f32 "
+               "datapath, so rounding it would change the value",
+               TTATLAS_RULE(triton_atlas_f32_support_f32_arithmetic_refuse));
       return WalkResult::interrupt();
-    tta::recordRule(module, *chosen.rule, siteName, op->getLoc());
-    // The BF16 op that pass 2 rewrites a rounded-once op to, or an f32 op
-    // retyped to BF16, is lowered by its own rule, so the manifest lists it
-    // too.
+    }
+    FailureOr<bool> outside = outsideRuleDomain(op, domainRule, emitRule);
+    if (failed(outside))
+      return WalkResult::interrupt();
+    // The domain checked is the BF16 rule's when there is one.
+    tta::recordRule(module, *chosen.rule, siteName, op->getLoc(),
+                    !bf16Rule && *outside);
+    // An f32 op retyped to BF16 is lowered by the BF16 rule, so the manifest
+    // lists it too.
     if (bf16Rule)
       tta::recordRule(module, *bf16Rule, num::siteInfo(*bf16Site).key,
-                      op->getLoc());
+                      op->getLoc(), *outside);
     return WalkResult::advance();
   });
   return failure(walked.wasInterrupted());

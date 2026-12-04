@@ -43,7 +43,8 @@ def add_tile(x_ptr, y_ptr, BLOCK: tl.constexpr):
 
 src = triton.compiler.ASTSource(fn=add_tile, signature={"x_ptr": "*bf16", "y_ptr": "*bf16", "BLOCK": "constexpr"},
                                 constexprs={"BLOCK": 32})
-kernel = triton.compile(src, target=GPUTarget("atlas", "virtual", 1))
+# add_rounding="truncate": the default, rne, has no lowering yet for the add.
+kernel = triton.compile(src, target=GPUTarget("atlas", "virtual", 1), options={"add_rounding": "truncate"})
 print(kernel.asm["atlas_virtual"].decode())
 ```
 
@@ -51,86 +52,84 @@ To dump each stage: `TRITON_KERNEL_DUMP=1 TRITON_DUMP_DIR=$PWD/dump TRITON_ALWAY
 
 ## Numerics: what an op computes
 
-Each kernel compiles under one numerics profile (`numerics_profile`), which fixes what every op in it means:
+An op means what its Atlas instruction sequence computes. `exp` is a hardware lookup table, `max` orders raw bits (so
+-0 < +0), and a BF16 add either truncates its FP32 sum, as the vector unit does, or rounds it to nearest even, as
+PyTorch does. One option picks the add: `add_rounding`. Every difference from PyTorch or atlas-mlir is written down per
+rule and reported in the kernel's manifest; nothing is approximated without saying so.
 
-- `isa` (the default): an op means what its Atlas instruction sequence computes. A BF16 add truncates its FP32 sum
-  instead of rounding it, `exp` is a hardware lookup table, and `max` orders raw bits, so -0 < +0. Every such
-  difference from PyTorch is written down; nothing is approximated without saying so.
-- `reference`: the exported model computed by atlas-mlir's declared semantics (`reference_eval`). Matmuls are K32
-  chains with BF16 partials, and quantized matmuls follow the atlas-torchao export, which defines the model flow's
-  bits. Host-style ops take PyTorch's rounding, exact or refused. Table functions are atlas-mlir's declared
-  approximations, and the manifest flags them: where the hardware cannot give PyTorch's bits (`exp`, divide, `tanh`,
-  `sqrt`), the compiler uses one on a stated input range. A constant outside that range is refused; a value that
-  arrives as data is not checked, so the range is a promise the kernel makes. BF16 add and subtract are refused until
-  the exact add lands, because the vector unit's add truncates.
+The compiler refuses only what it has no lowering for: either the chip cannot do it (for example a branch on runtime
+data), or it could only do it slowly and we have not built that emulation (for example a precise `tanh`). It never
+refuses an op because PyTorch or atlas-mlir computes it differently. There is no host fallback: a refused op is a
+compile error that names it. The default, `add_rounding="rne"`, is not lowered yet, so a kernel with a BF16 add or
+subtract (a bias after a matmul too) compiles only with `add_rounding="truncate"` today.
 
-Neither profile falls back to the host: an op the chip cannot run is a compile error that names it.
-
-The numerics spec, `include/triton-atlas/Target/Numerics/Numerics.td`, states each op's meaning per profile as TableGen
-rule records. A rule id names who decides it, the op site and what it fixes: `hw/math.exp:bf16.result@exp_clamp=false`
-is the hardware's result for a BF16 `math.exp` when `exp_clamp` is off. Each rule names its sources, which are records
-in `include/triton-atlas/Target/Numerics/NumericsSources.td`: code or docs pinned to a commit (the taped-out RTL or
-penguin-perfmodel built with `rtl-numerics` for hardware facts, PyTorch for `torch` rules), or the decision behind one
-of our own choices.
+The numerics spec, `include/triton-atlas/Target/Numerics/Numerics.td`, states each op's meaning as TableGen rule
+records. A rule id names who decides it, the op site and what it fixes: `hw/math.exp:bf16.result@exp_clamp=false` is the
+hardware's result for a BF16 `math.exp` when `exp_clamp` is off. A rule of role `meaning` is never selected: it states
+what PyTorch, atlas-mlir or the atlas-torchao export computes, so that another rule's difference text can cite it. Each
+rule names its sources, which are records in `include/triton-atlas/Target/Numerics/NumericsSources.td`: code or docs
+pinned to a commit (the taped-out RTL or penguin-perfmodel built with `rtl-numerics` for hardware facts, PyTorch for
+`torch` rules), or the stated reason for one of our own choices.
 
 The build runs our TableGen backend (`tools/numerics-tblgen`), which generates the rule selector the passes use and
-the option tables, and fails when the spec is incomplete or unbacked: an op site without exactly one rule per profile
-and value of each option its rules depend on, a duplicate rule, a rule with no source, a source no rule cites, or a
-rule whose sources don't include its own authority (a `torch/` rule must cite PyTorch). Pass 1 records the rule of
-every op it accepts on the module, and pass 7 adds the matmul rule for the unit it used; the kernel manifest lists
-each rule with its op site and count. Every rule and its sources can be read in
+the option tables, and fails when the spec is incomplete or unbacked: an op site without exactly one rule for each value
+of the options its rules depend on, a duplicate rule, a difference text citing an id that is no meaning, a rule with no
+source, a source no rule cites, or a rule whose sources don't include its own authority (a `torch/` rule must cite
+PyTorch). Pass 1 records the rule of every op it accepts on the module, and pass 7 adds the matmul rule for the unit it
+used; the kernel manifest lists each rule with its op site and count. Every rule and its sources can be read in
 [`docs/numerics.md`](docs/numerics.md), a page generated from the spec; after changing the spec, run `make spec.md`
-and commit the page with it (`make test` fails when it is stale). `make spec.refs` checks that every cited source line exists;
-it is the only target that needs network.
+and commit the page with it (`make test` fails when it is stale). `make spec.refs` checks that every cited source line
+exists; it is the only target that needs network.
 
 **How this differs from upstream Triton.** Upstream chooses precision per `tl.dot`, with `input_precision` (on
-NVIDIA the default is `"tf32"`, triton v3.9.0 `third_party/nvidia/backend/compiler.py:139`). Here the profile covers
-the whole kernel: every add, `exp` and reduction, not only the dots.
+NVIDIA the default is `"tf32"`, triton v3.9.0 `third_party/nvidia/backend/compiler.py:139`). Here the numerics options
+cover the whole kernel: adds, `exp` and f32 arithmetic, not only the dots.
 
-**Options.** Pass them per launch (`kernel[grid](..., exp_clamp=True)`) or in `triton.compile`'s `options`. Each
-option, and whether it was set or left at its default, goes into the kernel's manifest (version 4, `numerics` block).
-The manifest also says, for each op's rule, its status, its authority, four flags (differs from torch, differs from
-atlas-mlir, approximation, assumes an input domain) and the bound on the difference from torch. Each time Triton
-compiles a kernel (not on a cache hit) it raises one `AtlasNumericsWarning` that sums them (under `isa` only for
-planned rules and type changes); filter it with `warnings.simplefilter` or turn it into an error.
-The values below come from the spec; the build generates the tables that the compiler checks options against.
+**Options.** Pass them per launch (`kernel[grid](..., add_rounding="truncate")`) or in `triton.compile`'s `options`.
+Each option, and whether it was set or left at its default, goes into the kernel's manifest (version 4, `numerics`
+block). The manifest also says, for each op's rule, its status, its authority, four flags and the bound on the
+difference from torch. The flags are: differs from torch, differs from atlas-mlir, approximation, and assumes an input
+domain. The last one is also set where a compile-time constant is outside the rule's domain; such a constant is
+reported, not refused, and data is not checked. Each time Triton compiles a kernel (not on a cache hit) it raises one
+`AtlasNumericsWarning` for planned rules and type changes; filter it with `warnings.simplefilter` or turn it into an
+error. The values below come from the spec; the build generates the tables that the compiler checks options against.
 
 | Option | Values (default first) | What it changes |
 |---|---|---|
-| `numerics_profile` | `"isa"`, `"reference"` | the meaning of every op |
-| `matmul_unit` | `"mxu1"`, `"mxu0"` | which MXU runs each K chain; `"mxu0"` is `isa` only |
-| `exp_clamp` | unset, `False`, `True` | computes `exp(max(x, -200))`, because the table is wrong below -336; unset means `True` under `isa` and `False` under `reference`, which allows only `False` |
-| `f32_arithmetic` | unset, `"bf16"`, `"refuse"` | `isa` runs f32 element-wise work in BF16, or refuses it; unset means `"bf16"` under `isa` and `"refuse"` under `reference`, which allows only `"refuse"` |
+| `add_rounding` | `"rne"`, `"truncate"` | how a BF16 add or subtract rounds; `"rne"` is not lowered yet |
+| `matmul_unit` | `"mxu1"`, `"mxu0"` | which MXU runs each K chain |
+| `exp_clamp` | `True`, `False` | computes `exp(max(x, -200))`, because the table is wrong below -336 |
+| `f32_arithmetic` | `"bf16"`, `"refuse"` | f32 element-wise work runs in BF16 and is reported, or is refused |
 | `dot_bf16_operands` | `"refuse"`, `"quantize_fp8"` | BF16 `tl.dot` operands are refused, or packed to FP8 with the per-dot exponents in `dot_fp8_scales` |
 | `dot_fp8_scales` | `()`, or one `(loc, s_x, s_w)` per `tt.dot` | the dot's source location (`file:line:col`, as the manifest writes it) and the power-of-two exponents of its operands; required with `"quantize_fp8"`, and used only with it |
-| `fold_bias_into_dot` | `False`, `True` | seeds the MXU with the bias; `isa` only |
+| `fold_bias_into_dot` | `False`, `True` | seeds the MXU with the bias |
 
-A conflicting combination, such as `exp_clamp=True` with `numerics_profile="reference"`, is an error when the kernel is
-compiled. An op the compiler refuses raises `AtlasUnsupportedError`, which carries the op, its source location and
-the reason.
+A conflicting combination, such as `dot_bf16_operands="quantize_fp8"` without `dot_fp8_scales`, is an error when the
+kernel is compiled. An op the compiler refuses raises `AtlasUnsupportedError`, which carries the op, its source location
+and the reason.
 
 **Status:** the options are checked and recorded, and so is the rule every op follows. A rule is `implemented` when a
 pass lowers the op that way and a test shows it; that now covers matmuls on either MXU, the element-wise ops, the row
-reductions, softmax and the table ops (`exp`, `exp2`, divide, `sqrt`, `rsqrt`, `tanh`). Under `reference`, an op whose
-rule is still `planned` is refused; under `isa` it compiles and the manifest flags it.
+reductions, softmax and the table ops (`exp`, `exp2`, divide, `sqrt`, `rsqrt`, `tanh`). A `planned` rule that gives an
+op its value, such as the `rne` add, is refused as not lowered yet.
 `dot_bf16_operands="quantize_fp8"` is recorded, but a BF16 `tl.dot` is still refused until a pass quantizes it. The
 `libdevice` behaviour below is what the spec states, not yet what the passes do.
 
-**Porting a GPU Triton kernel.** These are refused in both profiles (except the clamp, below), each with an error naming the op:
+**Porting a GPU Triton kernel.** These are refused, each with an error naming the op:
 - a `tl.dot` with BF16 or f32 operands, unless `dot_bf16_operands="quantize_fp8"` (the MXU takes only FP8);
 - a `tl.where` or comparison that depends on runtime data (the vector unit has no compare or select);
   `tl.where` with a compile-time mask is fine;
-- a clamp, under `reference` only; under `isa` it compiles as `max` then `min`, also with runtime bounds;
 - `abs` (the vector unit has no bitwise instruction); `-x` compiles as `x * -1`;
-- `log`, `log2`, `sin` and `cos`, and `exp2` except on integer inputs under `isa`;
+- `log`, `log2`, `sin` and `cos`;
 - casts other than BF16 and f32, and `libdevice` calls other than `exp` and `rsqrt`.
 
-**Inductor.** Kernels generated by `torch.compile` compile under `isa`, the default. There, Inductor's f32 upcasts run
-in BF16 (the manifest records the f32 rule at each such op), `libdevice.exp` and `libdevice.rsqrt` map to the `isa`
-sequences, and its -inf mask values follow the hardware's stated behaviour. Under `reference`, the spec defines one f32
-add, subtract, multiply or divide on BF16 values rounded straight back to BF16 (it equals the BF16 op rounded to nearest
-even), and refuses longer f32 chains. The multiply and divide forms compile; the add and subtract forms are refused
-until the exact add lands.
+A clamp compiles as `max` then `min`, also with runtime bounds. `exp2` compiles as the hardware table, which is exact
+only on integer inputs.
+
+**Inductor.** Kernels generated by `torch.compile` compile with the default options, except that a kernel with a BF16 add
+or subtract needs `add_rounding="truncate"` today. Inductor's f32 upcasts run in BF16 (the manifest records the f32 rule
+at each such op), `libdevice.exp` and `libdevice.rsqrt` map to the BF16 sequences, and its -inf mask values follow the
+hardware's stated behaviour.
 
 ## Developing the backend
 

@@ -49,12 +49,10 @@ inline constexpr llvm::StringLiteral kFoldBiasIntoDot =
 // writes each one the user can set on the module as ttatlas.<name> (compiler.py
 // make_atlas_virtual): a string for a choice, a bool for a bool, and for
 // dot_fp8_scales a JSON string [{"loc", "s_x", "s_w"}, ...], since Python's IR
-// bindings build no arrays. The verifier checks values, profile_forbids,
-// requires and used_with from the generated table (numerics_options.inc), so
-// this file lists only the names passes read.
+// bindings build no arrays. The verifier checks values, requires and used_with
+// from the generated table (numerics_options.inc), so this file lists only the
+// names passes read.
 inline constexpr llvm::StringLiteral kNumericsPrefix = "ttatlas.";
-inline constexpr llvm::StringLiteral kNumericsProfile =
-    "ttatlas.numerics_profile"; // string, on the module
 inline constexpr llvm::StringLiteral kDotFp8Scales =
     "ttatlas.dot_fp8_scales"; // JSON string, on the module
 inline constexpr llvm::StringLiteral kNumericsExplicit =
@@ -68,8 +66,8 @@ inline constexpr int kE8m0MaxExponent = 127;
 // The numerics rules the lowering applied (recordRule below),
 // which pass 7 copies into each function's manifest.
 inline constexpr llvm::StringLiteral kNumericsRules =
-    "ttatlas.numerics_rules"; // [{id, site, count, loc}] sorted by id,
-                              // site; on the module
+    "ttatlas.numerics_rules"; // [{id, site, count, loc, domain?}] sorted by
+                              // id, site; on the module
 inline constexpr llvm::StringLiteral kKernel =
     "ttatlas.kernel"; // JSON string (schema v4), on the function (pass 7)
 // Precision policies the passes know. Names are versioned, so changing what a
@@ -96,16 +94,15 @@ std::string locationKey(Location loc);
 
 // The effective value of numerics option `name` (without the ttatlas. prefix)
 // on `module`, as the spec writes it ("true"/"false" for a bool): the module's
-// tag, else the profile's default, else the option's default. Empty for an
+// tag, else the option's default. Empty for an
 // unknown name or for dot_fp8_scales.
 llvm::StringRef numericsOption(Operation *module, llvm::StringRef name);
 
 // Whether `tag` is ttatlas.<option> for a numerics option.
 bool isNumericsOptionTag(llvm::StringRef tag);
 
-// The options in effect for `module`: profile defaults, then the module's
-// ttatlas.<option> tags (the kernel options compiler.py writes). A rule's own
-// Sets are applied by selectRule.
+// The options in effect for `module`: the option defaults, then the module's
+// ttatlas.<option> tags (the kernel options compiler.py writes).
 numerics::Options moduleOptions(ModuleOp module);
 
 // Records that the op at `loc` follows rule `rule` at site `site`. The module
@@ -113,17 +110,16 @@ numerics::Options moduleOptions(ModuleOp module);
 // ops; loc: the first one), sorted, so the manifest doesn't depend on the order
 // ops were visited. The manifest lists the value rules the kernel's lowering
 // used (pass 1 for each op, pass 7 for the matmul unit), and the refines and
-// modifies rules that apply to it (seed, bias, fusion, NaN, rounded once).
+// modifies rules that apply to it (seed, bias, fusion, NaN). outsideDomain: a
+// compile-time constant at this op is outside the rule's domain; the record
+// then carries domain = true.
 void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
-                Location loc);
+                Location loc, bool outsideDomain = false);
 
-// Why `rule` cannot be followed under the module's profile, or "" when it can:
-// its status is refused, or it is planned and the profile is reference (that
-// profile is exact or refused, so an op whose rule has no lowering yet is
-// refused by name; isa compiles it, and the manifest and the Python warning
-// report the rule as planned). Pass 1 and pass 7 both ask this before they
-// record a rule.
-std::string ruleRefusal(ModuleOp module, numerics::Rule rule);
+// Why `rule` cannot be followed, or "" when it can: its status is refused, or
+// it is a planned rule that gives its site a value (nothing lowers it yet).
+// Pass 1 and pass 7 both ask this before they record a rule.
+std::string ruleRefusal(numerics::Rule rule);
 
 } // namespace mlir::ttatlas
 

@@ -2,8 +2,8 @@
 // include/triton-atlas/Target/Numerics/Numerics.td and the sources it includes
 // (NumericsSources.td).
 //
-// Reads the spec's records (Option, Profile, Authority, Site, Group, NeutralOp,
-// Rule, Repo, Source) and writes:
+// Reads the spec's records (Option, Authority, Site, Group, NeutralOp, Rule,
+// Repo, Source) and writes:
 //   -o FILE               C++: options, sites, the rule table, selectRule()
 //   (included by Numerics.h)
 //   --options-inc=FILE    the option tables as X-macros (the ttatlas dialect's
@@ -15,23 +15,22 @@
 // rebuilds nothing that includes them.
 //
 // The options a site's meaning depends on are the options named in the When of
-// its rules (per slot: "value" for defines rules, else the aspect). The build
-// fails (exit 1, each error at its record's file:line) when:
-//   - a site lacks a defines rule under some profile and allowed values of
-//   those options, or has two (a missing or
-//     duplicate rule); a refines or modifies slot has two rules for one case,
-//     or, once one of its rules names an option, misses one for some value
-//     under a profile it covers;
-//   - a rule binds a profile its authority may not, names numerics_profile in
-//   When, sets or selects a setting its
-//     profile forbids, or two rules get the same id;
-//   - a profile or forbid disagrees with the options (numerics_profile's values
-//   are exactly the profiles);
+// its rules (per slot: "value" for defines rules, else the aspect). A meaning
+// is a rule no option selects. The build fails (exit 1, each error at its
+// record's file:line) when:
+//   - a site lacks a defines rule for some values of those options, or has two
+//     (a missing or duplicate rule); a refines or modifies slot has two rules
+//     for one case, or, once one of its rules names an option, misses one for
+//     some value;
+//   - a meaning has a When, Sets or Lowering, or is refused; another rule's
+//     authority has only meanings; two rules get the same id;
+//   - a DiffersFrom* text cites a torch, atlas-mlir or export id that is no
+//     meaning of an authority the text may cite;
 // and when the sources don't decide the spec (checks 1, 2 and 4 are asserts and
 // types in the .td files):
 //   3. a source is cited by no rule;
-//   5. a repo is not pinned to a full commit (a triton-atlas source names its
-//   decision instead, a .td assert);
+//   5. a repo is not pinned to a full commit (a triton-atlas source states its
+//   reason instead, a .td assert);
 //   6. a hardware source cites something other than the RTL or a model built
 //   with rtl-numerics (never npu_model).
 // What it cannot check: that a rule's prose says what its sources say. That is
@@ -138,9 +137,8 @@ void checkSources(const Recs &repos, const Recs &sources) {
 // ---- Spec ----
 
 struct Spec {
-  Recs options, scalesOptions, requireRecs, profiles, authorities, sites,
-      groups, neutral, rules, repos, sources;
-  const Record *profileOption = nullptr;
+  Recs options, scalesOptions, requireRecs, authorities, sites, groups, neutral,
+      rules, repos, sources;
   std::string version;
   std::map<const Record *, std::string> ids;
 };
@@ -164,10 +162,15 @@ std::string inputText(const Record *in) {
   return formatv("an integer in [{0}, {1}]", lo, hi);
 }
 
+bool isMeaning(const Record *rule) {
+  return rule->getValueAsString("Role") == "meaning";
+}
 std::string slotOf(const Record *rule) {
-  return rule->getValueAsString("Role") == "defines"
+  StringRef role = rule->getValueAsString("Role");
+  StringRef aspect = rule->getValueAsString("Aspect");
+  return role == "defines" || (role == "meaning" && aspect == "result")
              ? "value"
-             : rule->getValueAsString("Aspect").str();
+             : aspect.str();
 }
 std::string ruleId(const Record *rule) {
   std::string id =
@@ -193,26 +196,11 @@ bool covers(const Spec &spec, const Record *subject, const Record *site) {
   return is_contained(sitesOf(spec, subject), site);
 }
 
-// A profile's default for an option (the option's own unless the profile
-// changes it).
-std::string defaultFor(const Record *profile, const Record *option) {
-  for (const Setting &s : settings(profile, "Defaults"))
-    if (s.first == option)
-      return s.second;
-  return option->getValueAsString("Default").str();
-}
-bool forbids(const Record *profile, const Setting &s) {
-  return any_of(settings(profile, "Forbids"),
-                [&](const Setting &f) { return f == s; });
-}
-
 // What the selector needs for one (site, slot): the options it varies with and,
-// per profile and combination of their values, the matching rules.
+// per combination of their values, the matching rules.
 struct Case {
-  const Record *profile;
   Combo combo;
   Recs rules;
-  bool forbidden;
 };
 struct Point {
   const Record *site;
@@ -221,9 +209,7 @@ struct Point {
   std::vector<Case> cases;
 };
 
-bool matches(const Record *rule, const Record *profile, const Combo &combo) {
-  if (!is_contained(rule->getValueAsListOfDefs("Profiles"), profile))
-    return false;
+bool matches(const Record *rule, const Combo &combo) {
   for (const Setting &w : settings(rule, "When"))
     for (const Setting &c : combo)
       if (c.first == w.first && c.second != w.second)
@@ -255,13 +241,13 @@ std::vector<Point> buildPoints(const Spec &spec) {
   for (const Record *site : spec.sites) {
     std::set<std::string> slots = {"value"};
     for (const Record *r : spec.rules)
-      if (covers(spec, r->getValueAsDef("Subject"), site))
+      if (!isMeaning(r) && covers(spec, r->getValueAsDef("Subject"), site))
         slots.insert(slotOf(r));
     for (const std::string &slot : slots) {
       Point p{site, slot, {}};
       Recs rules;
       for (const Record *r : spec.rules)
-        if (slotOf(r) == slot &&
+        if (!isMeaning(r) && slotOf(r) == slot &&
             covers(spec, r->getValueAsDef("Subject"), site)) {
           rules.push_back(r);
           for (const Setting &w : settings(r, "When"))
@@ -270,65 +256,66 @@ std::vector<Point> buildPoints(const Spec &spec) {
         }
       sort(p.options,
            [](const Record *a, const Record *b) { return name(a) < name(b); });
-      for (const Record *profile : spec.profiles)
-        forEachCombo(p.options, [&](const Combo &combo) {
-          Case c{profile, combo, {}, any_of(combo, [&](const Setting &s) {
-                   return forbids(profile, s);
-                 })};
-          for (const Record *r : rules)
-            if (matches(r, profile, combo))
-              c.rules.push_back(r);
-          p.cases.push_back(c);
-        });
+      forEachCombo(p.options, [&](const Combo &combo) {
+        Case c{combo, {}};
+        for (const Record *r : rules)
+          if (matches(r, combo))
+            c.rules.push_back(r);
+        p.cases.push_back(c);
+      });
       points.push_back(p);
     }
   }
   return points;
 }
 
+// A DiffersFrom* text cites a meaning by its id: every word that starts with
+// one of the authorities the text may cite must be the id of a meaning.
+void checkCitations(const Spec &spec, const Record *r, StringRef field,
+                    ArrayRef<StringRef> allowed,
+                    const std::map<std::string, const Record *> &byId) {
+  SmallVector<StringRef> words;
+  SplitString(r->getValueAsString(field), words, " ()[],;'`");
+  for (StringRef word : words) {
+    word = word.rtrim(".:");
+    StringRef authority = word.split('/').first;
+    if (authority.size() == word.size() ||
+        !is_contained({"torch", "atlas-mlir", "export"}, authority))
+      continue;
+    auto cited = byId.find(word.str());
+    if (!is_contained(allowed, authority) || cited == byId.end() ||
+        !isMeaning(cited->second))
+      err(r, "rule " + spec.ids.at(r) + ": " + field + " cites '" + word +
+                 "', which is no meaning it may cite");
+  }
+}
+
 void checkSpec(const Spec &spec, const std::vector<Point> &points) {
-  // Profiles are exactly numerics_profile's values; settings name real values.
-  std::vector<StringRef> profileValues =
-      spec.profileOption->getValueAsListOfStrings("Values");
-  for (StringRef v : profileValues)
-    if (none_of(spec.profiles, [&](const Record *p) { return name(p) == v; }))
-      err(spec.profileOption,
-          "numerics_profile has the value '" + v + "' but no Profile record");
-  for (const Record *p : spec.profiles)
-    if (!is_contained(profileValues, name(p)))
-      err(p, "profile '" + name(p) + "' is not a value of numerics_profile");
-  // Each Rule's authority may bind its profiles; When and Sets are allowed
-  // under its profiles; ids are unique.
+  // Roles and statuses are known; ids are unique.
   std::map<std::string, const Record *> byId;
   for (const Record *r : spec.rules) {
     const std::string &id = spec.ids.at(r);
     if (auto [it, fresh] = byId.insert({id, r}); !fresh)
       err(r, "duplicate rule: " + id + " is also " + it->second->getName());
     StringRef role = r->getValueAsString("Role");
-    if (role != "defines" && role != "refines" && role != "modifies")
-      err(r, "rule " + id + ": Role must be defines, refines or modifies");
+    if (role != "defines" && role != "refines" && role != "modifies" &&
+        !isMeaning(r))
+      err(r, "rule " + id +
+                 ": Role must be defines, refines, modifies or meaning");
     StringRef status = r->getValueAsString("Status");
     if (status != "planned" && status != "implemented" && status != "refused")
       err(r, "rule " + id + ": Status must be planned, implemented or refused");
     const Record *auth = r->getValueAsDef("Authority");
-    for (const Record *p : r->getValueAsListOfDefs("Profiles"))
-      if (!is_contained(auth->getValueAsListOfDefs("Profiles"), p))
-        err(r, "rule " + id + ": authority " + name(auth) +
-                   " may not bind profile " + name(p));
-    for (const Setting &s : settings(r, "When")) {
-      for (const Record *p : r->getValueAsListOfDefs("Profiles"))
-        if (forbids(p, s))
-          err(r, "rule " + id + " binds profile " + name(p) + " for " +
-                     show(s) + ", which that profile forbids");
-      if (s.first == spec.profileOption)
-        err(r,
-            "rule " + id + ": When never names numerics_profile; use Profiles");
+    if (isMeaning(r)) {
+      if (!settings(r, "When").empty() || !settings(r, "Sets").empty() ||
+          !r->getValueAsString("Lowering").empty() || status == "refused")
+        err(r, "rule " + id +
+                   ": a meaning has no When, Sets or Lowering and is not "
+                   "refused");
+    } else if (!auth->getValueAsBit("Lowers")) {
+      err(r, "rule " + id + ": authority " + name(auth) +
+                 " defines only meanings");
     }
-    for (const Setting &s : settings(r, "Sets"))
-      for (const Record *p : r->getValueAsListOfDefs("Profiles"))
-        if (forbids(p, s))
-          err(r, "rule " + id + " sets " + show(s) + ", which its profile " +
-                     name(p) + " forbids");
     for (StringRef see : r->getValueAsListOfStrings("See"))
       if (none_of(spec.rules,
                   [&](const Record *o) { return spec.ids.at(o) == see; }))
@@ -342,35 +329,31 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
         err(r, "rule " + id + ": Input operand " + Twine(op) +
                    " is negative or listed twice");
   }
-  // A replaced id is retired: no live rule may use it again.
-  for (const Record *r : spec.rules)
+  for (const Record *r : spec.rules) {
+    checkCitations(spec, r, "DiffersFromTorch", {"torch", "export"}, byId);
+    checkCitations(spec, r, "DiffersFromAtlasMlir", {"atlas-mlir", "export"},
+                   byId);
+    // A replaced id is retired: no live rule may use it again.
     for (StringRef old : r->getValueAsListOfStrings("Replaces"))
       if (auto it = byId.find(old.str()); it != byId.end())
         err(r, "rule " + spec.ids.at(r) + ": Replaces names '" + old +
                    "', which is a live rule (" + it->second->getName() + ")");
+  }
   // Coverage.
   for (const Point &p : points)
     for (const Case &c : p.cases) {
-      if (c.forbidden)
-        continue;
       std::string which =
-          name(c.profile).str() +
-          (c.combo.empty() ? "" : ", " + join(map_range(c.combo, show), ", "));
+          c.combo.empty() ? ""
+                          : " under " + join(map_range(c.combo, show), ", ");
       std::string where =
           (p.site->getValueAsString("Key") + " (" + p.slot + ")").str();
-      bool needOne =
-          p.slot == "value" ||
-          (!p.options.empty() && any_of(spec.rules, [&](const Record *r) {
-            return slotOf(r) == p.slot &&
-                   covers(spec, r->getValueAsDef("Subject"), p.site) &&
-                   is_contained(r->getValueAsListOfDefs("Profiles"), c.profile);
-          }));
+      bool needOne = p.slot == "value" || !p.options.empty();
       if (c.rules.empty() && needOne)
-        err(p.site, "missing rule: " + where + " has no rule under " + which);
+        err(p.site, "missing rule: " + where + " has no rule" + which);
       if (c.rules.size() > 1)
         err(p.site,
             "duplicate rule: " + where + " has " + Twine(c.rules.size()) +
-                " rules under " + which + ": " +
+                " rules" + which + ": " +
                 join(map_range(c.rules,
                                [&](const Record *r) { return spec.ids.at(r); }),
                      ", "));
@@ -444,42 +427,13 @@ void emitCpp(raw_ostream &os, const Spec &spec,
   }
   os << "  return false;\n}\n\n";
 
-  os << "// The option defaults under a profile.\ninline Options defaultsFor("
-     << enumName(spec.profileOption) << " profile) {\n  Options o;\n  o."
-     << name(spec.profileOption) << " = profile;\n  switch (profile) {\n";
-  for (const Record *p : spec.profiles) {
-    os << "  case " << enumName(spec.profileOption)
-       << "::" << valueName(name(p)) << ":\n";
-    for (const Setting &s : settings(p, "Defaults"))
-      os << "    o." << name(s.first) << " = " << enumName(s.first)
-         << "::" << valueName(s.second) << ";\n";
-    os << "    break;\n";
-  }
-  os << "  }\n  return o;\n}\n\n";
-
-  os << "// A setting the profile refuses.\nstruct Forbid { llvm::StringRef "
-        "option, value; };\n"
-        "inline std::optional<Forbid> forbidden(const Options &o) {\n  switch "
-        "(o."
-     << name(spec.profileOption) << ") {\n";
-  for (const Record *p : spec.profiles) {
-    os << "  case " << enumName(spec.profileOption)
-       << "::" << valueName(name(p)) << ":\n";
-    for (const Setting &s : settings(p, "Forbids"))
-      os << "    if (o." << name(s.first) << " == " << enumName(s.first)
-         << "::" << valueName(s.second) << ") return Forbid{\"" << name(s.first)
-         << "\", \"" << s.second << "\"};\n";
-    os << "    break;\n";
-  }
-  os << "  }\n  return std::nullopt;\n}\n\n";
-
   os << "enum class Site : uint8_t {";
   for (const Record *s : spec.sites)
     os << " " << s->getName() << ",";
   os << " };\n";
-  std::set<std::string> slots;
-  for (const Point &p : points)
-    slots.insert(p.slot);
+  std::set<std::string> slots = {"value"};
+  for (const Record *r : spec.rules)
+    slots.insert(slotOf(r));
   os << "enum class Slot : uint8_t {";
   for (const std::string &s : slots)
     os << " " << s << ",";
@@ -572,18 +526,11 @@ void emitCpp(raw_ostream &os, const Spec &spec,
          << enumName(s.first) << "::" << valueName(s.second) << "; break;\n";
   os << "  default: break;\n  }\n}\n\n";
 
-  os << "// The outcome of selecting a rule. Forbidden: the profile refuses a "
-        "setting in effect. NoRule: no rule for\n"
-        "// this case (the build guarantees one for every allowed case of a "
-        "defines slot).\nstruct Selection {\n"
-        "  enum Kind : uint8_t { Selected, NoRule, Forbidden } kind;\n  "
-        "std::optional<Rule> rule;\n  Forbid forbid{};\n"
-        "};\ninline Selection finishSelection(std::optional<Rule> rule, const "
-        "Options &o) {\n"
-        "  Options effective = o;\n  if (rule)\n    applySets(*rule, "
-        "effective);\n"
-        "  if (auto f = forbidden(effective))\n    return "
-        "{Selection::Forbidden, rule, *f};\n"
+  os << "// The outcome of selecting a rule. NoRule: no rule for this case "
+        "(the build guarantees one for every case of a\n// defines slot).\n"
+        "struct Selection {\n  enum Kind : uint8_t { Selected, NoRule } kind;\n"
+        "  std::optional<Rule> rule;\n};\n"
+        "inline Selection finishSelection(std::optional<Rule> rule) {\n"
         "  if (!rule)\n    return {Selection::NoRule, std::nullopt};\n  return "
         "{Selection::Selected, rule};\n}\n\n";
 
@@ -606,21 +553,19 @@ void emitCpp(raw_ostream &os, const Spec &spec,
       if (p.site != s)
         continue;
       for (const Case &c : p.cases) {
-        if (c.forbidden || c.rules.size() != 1)
+        if (c.rules.size() != 1)
           continue;
-        os << "    if (slot == Slot::" << p.slot << " && o."
-           << name(spec.profileOption) << " == " << enumName(spec.profileOption)
-           << "::" << valueName(name(c.profile));
+        os << "    if (slot == Slot::" << p.slot;
         for (const Setting &x : c.combo)
           os << " && o." << name(x.first) << " == " << enumName(x.first)
              << "::" << valueName(x.second);
         os << ")\n      return finishSelection(Rule::"
-           << c.rules.front()->getName() << ", o);\n";
+           << c.rules.front()->getName() << ");\n";
       }
     }
     os << "    break;\n";
   }
-  os << "  }\n  return finishSelection(std::nullopt, o);\n}\n// clang-format "
+  os << "  }\n  return finishSelection(std::nullopt);\n}\n// clang-format "
         "on\n";
 }
 
@@ -630,10 +575,6 @@ std::string optionsInc(const Spec &spec) {
   static const std::pair<const char *, const char *> macros[] = {
       {"TTATLAS_NUMERICS_OPTION",
        "name, kind, default, values (kind: choice, bool or dot_scales)"},
-      {"TTATLAS_NUMERICS_FORBID",
-       "profile, name, value: the profile doesn't allow name=value"},
-      {"TTATLAS_NUMERICS_PROFILE_DEFAULT",
-       "profile, name, value: name's default under the profile"},
       {"TTATLAS_NUMERICS_REQUIRES", "name, value, other: name=value needs the "
                                     "dot_scales option other non-empty"},
       {"TTATLAS_NUMERICS_USED_WITH",
@@ -660,15 +601,6 @@ std::string optionsInc(const Spec &spec) {
         "TTATLAS_NUMERICS_OPTION(\"{0}\", dot_scales, \"\", \"\")\n", name(o));
   for (auto &[_, line] : lines)
     os << line;
-  for (const Record *p : spec.profiles)
-    for (const Setting &s : settings(p, "Forbids"))
-      os << formatv("TTATLAS_NUMERICS_FORBID(\"{0}\", \"{1}\", \"{2}\")\n",
-                    name(p), name(s.first), s.second);
-  for (const Record *p : spec.profiles)
-    for (const Setting &s : settings(p, "Defaults"))
-      os << formatv(
-          "TTATLAS_NUMERICS_PROFILE_DEFAULT(\"{0}\", \"{1}\", \"{2}\")\n",
-          name(p), name(s.first), s.second);
   for (const Record *req : spec.requireRecs)
     os << formatv("TTATLAS_NUMERICS_REQUIRES(\"{0}\", \"{1}\", \"{2}\")\n",
                   name(req->getValueAsDef("Option")),
@@ -719,26 +651,9 @@ json::Object optionsJson(const Spec &spec) {
 }
 
 std::string specJson(const Spec &spec) {
-  json::Object forbidsJ, defaultsJ;
-  for (const Record *p : spec.profiles) {
-    json::Array f;
-    for (const Setting &s : settings(p, "Forbids"))
-      f.push_back(show(s));
-    if (!f.empty())
-      forbidsJ[name(p)] = std::move(f);
-    json::Object d;
-    for (const Setting &s : settings(p, "Defaults"))
-      d[name(s.first)] = jsonValue(s.first, s.second);
-    if (!d.empty())
-      defaultsJ[name(p)] = std::move(d);
-  }
   json::Object authorities;
-  for (const Record *a : spec.authorities) {
-    json::Array profiles;
-    for (const Record *p : a->getValueAsListOfDefs("Profiles"))
-      profiles.push_back(name(p));
-    authorities[name(a)] = std::move(profiles);
-  }
+  for (const Record *a : spec.authorities)
+    authorities[name(a)] = json::Object{{"lowers", a->getValueAsBit("Lowers")}};
   json::Array sites;
   for (const Record *s : spec.sites)
     sites.push_back(json::Object{{"key", s->getValueAsString("Key")},
@@ -756,9 +671,7 @@ std::string specJson(const Spec &spec) {
     neutral[n->getValueAsString("Op")] = n->getValueAsString("Reason");
   json::Array rules;
   for (const Record *r : spec.rules) {
-    json::Array profiles, see, because;
-    for (const Record *p : r->getValueAsListOfDefs("Profiles"))
-      profiles.push_back(name(p));
+    json::Array see, because;
     for (StringRef s : r->getValueAsListOfStrings("See"))
       see.push_back(s);
     for (const Record *b : r->getValueAsListOfDefs("Because"))
@@ -776,7 +689,6 @@ std::string specJson(const Spec &spec) {
         {"aspect", r->getValueAsString("Aspect")},
         {"when", std::move(when)},
         {"sets", std::move(sets)},
-        {"profiles", std::move(profiles)},
         {"authority", name(r->getValueAsDef("Authority"))},
         {"status", r->getValueAsString("Status")},
         {"meaning", r->getValueAsString("Meaning")},
@@ -813,16 +725,12 @@ std::string specJson(const Spec &spec) {
                    {"authority", name(s->getValueAsDef("Authority"))},
                    {"statement", s->getValueAsString("Statement")},
                    {"refs", std::move(refs)}};
-    if (!s->getValueAsString("Decision").empty()) {
-      o["decision"] = s->getValueAsString("Decision");
+    if (!s->getValueAsString("Reason").empty())
       o["reason"] = s->getValueAsString("Reason");
-    }
     sources.push_back(std::move(o));
   }
   json::Object doc{{"spec_version", spec.version},
                    {"options", optionsJson(spec)},
-                   {"profile_forbids", std::move(forbidsJ)},
-                   {"profile_defaults", std::move(defaultsJ)},
                    {"authorities", std::move(authorities)},
                    {"sites", std::move(sites)},
                    {"groups", std::move(groups)},
@@ -896,8 +804,8 @@ std::string refLinks(const Record *ref) {
   return out + join(links, ", ");
 }
 
-// The rules page (docs/numerics.md): contents, the options and their value
-// under each profile, the rules grouped by op (a summary table, then each
+// The rules page (docs/numerics.md): contents, the options, the rules grouped
+// by op (a summary table, then each
 // rule's fields and links to its sources), then each source once, with its
 // refs linked at their pinned commits and the rules that cite it.
 std::string rulesTable(const Spec &spec) {
@@ -921,45 +829,25 @@ std::string rulesTable(const Spec &spec) {
         "NumericsSources.td. Do not edit. -->\n"
      << "# Numerics rules (spec " << spec.version << ")\n\n"
      << spec.rules.size() << " rules, " << spec.sources.size()
-     << " sources. A rule says what an op means under a profile and cites "
-        "its sources. Its id reads `<authority>/<site or group>.<aspect>`, "
-        "then `@<option>=<value>` when it holds only for that value.\n\n"
-     << "## Contents\n\n- "
-     << link("Options and profiles", "Options and profiles") << "\n- "
+     << " sources. A rule says what an op means and cites its sources. Its id "
+        "reads `<authority>/<site or group>.<aspect>`, then "
+        "`@<option>=<value>` when it holds only for that value. A rule whose "
+        "role is `meaning` is never selected: it states what torch, "
+        "atlas-mlir or the export computes.\n\n"
+     << "## Contents\n\n- " << link("Options", "Options") << "\n- "
      << link("Rules by op", "Rules by op") << ": ";
   std::vector<std::string> toc;
   for (const auto &entry : ordered)
     toc.push_back(link(entry.first, entry.first));
   os << join(toc, " · ") << "\n- " << link("Sources", "Sources") << "\n";
 
-  os << "\n## Options and profiles\n\nEach profile column gives the option's "
-        "default under that profile and the values it forbids.\n\n| Option "
-        "| Values | Default |";
-  for (const Record *p : spec.profiles)
-    os << " `" << name(p) << "` |";
-  os << " Meaning |\n|---|---|---|";
-  for (size_t i = 0; i < spec.profiles.size(); ++i)
-    os << "---|";
-  os << "---|\n";
-  for (const Record *o : spec.options) {
+  os << "\n## Options\n\n| Option | Values | Default | Meaning |\n"
+        "|---|---|---|---|\n";
+  for (const Record *o : spec.options)
     os << "| `" << name(o) << "` | "
        << join(o->getValueAsListOfStrings("Values"), ", ") << " | "
-       << o->getValueAsString("Default") << " |";
-    for (const Record *p : spec.profiles) {
-      if (o == spec.profileOption) {
-        os << " |";
-        continue;
-      }
-      std::vector<std::string> forbidden;
-      for (StringRef v : o->getValueAsListOfStrings("Values"))
-        if (forbids(p, {o, v.str()}))
-          forbidden.push_back(v.str());
-      os << " " << defaultFor(p, o)
-         << (forbidden.empty() ? "" : "; forbids " + join(forbidden, ", "))
-         << " |";
-    }
-    os << " " << cell(o->getValueAsString("Doc")) << " |\n";
-  }
+       << o->getValueAsString("Default") << " | "
+       << cell(o->getValueAsString("Doc")) << " |\n";
 
   os << "\n## Rules by op\n";
   for (const auto &[section, rules] : ordered) {
@@ -976,15 +864,11 @@ std::string rulesTable(const Spec &spec) {
                      }),
                  ", ")
          << ".\n\n";
-    os << "| Rule | Profiles | Status | Replaces |\n|---|---|---|---|\n";
-    auto profiles = [](const Record *r) {
-      return join(map_range(r->getValueAsListOfDefs("Profiles"),
-                            [](const Record *p) { return name(p); }),
-                  ", ");
-    };
+    os << "| Rule | Role | Status | Replaces |\n|---|---|---|---|\n";
     for (const Record *r : rules)
       os << "| " << link(ruleHeading(spec, r), ruleHeading(spec, r)) << " | "
-         << profiles(r) << " | " << r->getValueAsString("Status") << " | "
+         << r->getValueAsString("Role") << " | "
+         << r->getValueAsString("Status") << " | "
          << cell(join(r->getValueAsListOfStrings("Replaces"), ", ")) << " |\n";
     for (const Record *r : rules) {
       os << "\n#### " << ruleHeading(spec, r)
@@ -994,7 +878,6 @@ std::string rulesTable(const Spec &spec) {
           os << "| " << field << " | " << cell(value) << " |\n";
       };
       row("Status", r->getValueAsString("Status"));
-      row("Profiles", profiles(r));
       row("Meaning", r->getValueAsString("Meaning"));
       row("Lowering", r->getValueAsString("Lowering"));
       row("Domain", r->getValueAsString("Domain"));
@@ -1032,9 +915,8 @@ std::string rulesTable(const Spec &spec) {
     os << "\n### " << sourceHeading(s) << "\n\nAuthority: `"
        << name(s->getValueAsDef("Authority")) << "`. "
        << cell(s->getValueAsString("Statement")) << "\n\n";
-    if (!s->getValueAsString("Decision").empty())
-      os << "- Decision: " << cell(s->getValueAsString("Decision")) << ". "
-         << cell(s->getValueAsString("Reason")) << "\n";
+    if (!s->getValueAsString("Reason").empty())
+      os << "- Reason: " << cell(s->getValueAsString("Reason")) << "\n";
     for (const Record *ref : s->getValueAsListOfDefs("Refs"))
       os << "- " << refLinks(ref) << ": "
          << cell(ref->getValueAsString("Claim")) << "\n";
@@ -1051,7 +933,6 @@ bool generate(raw_ostream &os, const RecordKeeper &rk) {
   spec.options = all(rk, "Option");
   spec.scalesOptions = all(rk, "DotScalesOption");
   spec.requireRecs = all(rk, "Requires");
-  spec.profiles = all(rk, "Profile");
   spec.authorities = all(rk, "Authority");
   spec.sites = all(rk, "Site");
   spec.groups = all(rk, "Group");
@@ -1059,9 +940,6 @@ bool generate(raw_ostream &os, const RecordKeeper &rk) {
   spec.rules = all(rk, "Rule");
   spec.repos = all(rk, "Repo");
   spec.sources = all(rk, "Source");
-  spec.profileOption = rk.getDef("numerics_profile");
-  if (!spec.profileOption || !spec.profileOption->isSubClassOf("Option"))
-    PrintFatalError("numerics_profile must be an Option record");
   for (const Record *r : spec.rules)
     spec.ids[r] = ruleId(r);
   Recs versions = all(rk, "SpecVersion");

@@ -2,24 +2,17 @@
 // a dot's bias out to a separate add, so every dot starts from zero or from
 // the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
 // rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
-// multiply by -1), and under the reference profile an f32 mul or div that is
-// rounded to BF16 right away into the BF16 op (add and sub are refused under
-// that profile until the exact add lands, so pass 1 never lets them through).
+// multiply by -1).
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
-
-// Pass 1 and pass 2 share one matcher for the rounded-once op.
-#include "../ValidateTTIR/ValidateTTIR.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/SCF/Utils/Utils.h"
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
 #include "mlir/IR/Matchers.h"
-#include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
-#include "llvm/ADT/SetVector.h"
 
 namespace mlir::triton {
 
@@ -199,79 +192,6 @@ void rewriteNeg(arith::NegFOp neg) {
   neg.erase();
 }
 
-// The BF16 value an f32 operand of a rounded-once op was made from: the
-// source of its widening cast, or a BF16 copy of the constant (splat and
-// broadcast chains included). Pass 1 checked that the constant is exact in
-// BF16. Null for anything else.
-Value asBf16(OpBuilder &builder, Value value) {
-  Operation *op = value.getDefiningOp();
-  if (isa_and_nonnull<arith::ExtFOp, FpToFpOp>(op))
-    return op->getOperand(0);
-  if (!op || !isa<arith::ConstantOp, SplatOp, BroadcastOp>(op))
-    return nullptr;
-  Type type = value.getType();
-  Type bf16 = builder.getBF16Type();
-  if (auto tensor = dyn_cast<RankedTensorType>(type))
-    bf16 = tensor.clone(bf16);
-  if (auto constant = dyn_cast<arith::ConstantOp>(op)) {
-    auto toBf16 = [](const APFloat &number) {
-      APFloat copy = number;
-      bool lost;
-      copy.convert(APFloat::BFloat(), APFloat::rmNearestTiesToEven, &lost);
-      return copy;
-    };
-    Attribute attr;
-    if (auto number = dyn_cast<FloatAttr>(constant.getValue()))
-      attr = builder.getFloatAttr(bf16, toBf16(number.getValue()));
-    else if (auto dense = dyn_cast<DenseFPElementsAttr>(constant.getValue()))
-      attr = dense.mapValues(builder.getBF16Type(), [&](const APFloat &number) {
-        return toBf16(number).bitcastToAPInt();
-      });
-    return arith::ConstantOp::create(builder, op->getLoc(), bf16,
-                                     cast<TypedAttr>(attr));
-  }
-  Value source = asBf16(builder, op->getOperand(0));
-  if (!source)
-    return nullptr;
-  if (isa<SplatOp>(op))
-    return SplatOp::create(builder, op->getLoc(), bf16, source);
-  return BroadcastOp::create(builder, op->getLoc(), bf16, source);
-}
-
-// Erases `op` and, one level down at a time, what only it used.
-void eraseWithOperands(Operation *op) {
-  // Once each: x * x reads one value twice, and erasing its def frees it.
-  SetVector<Value> operands(op->operand_begin(), op->operand_end());
-  op->erase();
-  for (Value operand : operands)
-    if (Operation *def = operand.getDefiningOp();
-        def && def->use_empty() && isPure(def))
-      eraseWithOperands(def);
-}
-
-// Under the reference profile, an f32 mul or div of BF16 values (add and sub
-// are refused until the exact add lands) with the BF16 narrowing cast as its
-// only user (pass 1 checked: numerics rule
-// triton-atlas/f32.arith.rounded_once) becomes the same op on the BF16 values,
-// and the cast goes: torch rounds the f32 result once to the nearest BF16,
-// which is what the BF16 op does. The BF16 op's own rule was recorded with it.
-LogicalResult rewriteRoundedOnce(Operation *op) {
-  // Pass 1's own matcher, checked before anything is built.
-  if (!validate::isRoundedOnce(op))
-    return op->emitError("ttatlas-normalize: not a rounded-once op "
-                         "(ttatlas-validate-ttir refuses these)");
-  OpBuilder builder(op);
-  Operation *cast = *op->user_begin();
-  Value lhs = asBf16(builder, op->getOperand(0));
-  Value rhs = asBf16(builder, op->getOperand(1));
-  Operation *narrow =
-      builder.create(op->getLoc(), op->getName().getIdentifier(), {lhs, rhs},
-                     {lhs.getType()}, op->getAttrs());
-  cast->replaceAllUsesWith(narrow);
-  eraseWithOperands(cast); // and the f32 op, and the casts only it read
-  return success();
-}
-
 // Tags the dots of a chain of two or more with their place in it. Tagged by
 // structure, not by loop index, so chains with no loop left also get tagged
 // and pass the stage-2 check: those Triton already unrolled
@@ -309,20 +229,6 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     warnIfProgramTooLarge(getOperation());
     getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
-    if (tta::numericsOption(getOperation(), "numerics_profile") ==
-        "reference") {
-      SmallVector<Operation *> roundedOnce;
-      getOperation().walk([&](Operation *op) {
-        if (isa<arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp>(
-                op) &&
-            getElementTypeOrSelf(op->getResult(0).getType()).isF32() &&
-            !isa<ReduceOp>(op->getParentOp()))
-          roundedOnce.push_back(op);
-      });
-      for (Operation *op : roundedOnce)
-        if (failed(rewriteRoundedOnce(op)))
-          return signalPassFailure();
-    }
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
     int32_t id = 0;
     for (SmallVector<DotOp> &chain : findChains(getOperation())) {

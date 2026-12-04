@@ -94,7 +94,7 @@
       ]
     },
     "numerics": {
-      "description": "How the kernel's numbers were computed (the numerics spec, Numerics.td): each option's value and whether the user set it, the options whose value differs from the profile's default, the type changes, and the rules the lowering applied with what each reports about its numerics.",
+      "description": "How the kernel's numbers were computed (the numerics spec, Numerics.td): each option's value and whether the user set it, the options whose value differs from the option's default, the type changes, and the rules the lowering applied with what each reports about its numerics.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -107,110 +107,6 @@
         "options": {
           "additionalProperties": false,
           "allOf": [
-            {
-              "if": {
-                "properties": {
-                  "numerics_profile": {
-                    "properties": {
-                      "value": {
-                        "const": "reference"
-                      }
-                    }
-                  }
-                }
-              },
-              "then": {
-                "properties": {
-                  "matmul_unit": {
-                    "properties": {
-                      "value": {
-                        "not": {
-                          "const": "mxu0"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "numerics_profile": {
-                    "properties": {
-                      "value": {
-                        "const": "reference"
-                      }
-                    }
-                  }
-                }
-              },
-              "then": {
-                "properties": {
-                  "exp_clamp": {
-                    "properties": {
-                      "value": {
-                        "not": {
-                          "const": true
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "numerics_profile": {
-                    "properties": {
-                      "value": {
-                        "const": "reference"
-                      }
-                    }
-                  }
-                }
-              },
-              "then": {
-                "properties": {
-                  "fold_bias_into_dot": {
-                    "properties": {
-                      "value": {
-                        "not": {
-                          "const": true
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "numerics_profile": {
-                    "properties": {
-                      "value": {
-                        "const": "reference"
-                      }
-                    }
-                  }
-                }
-              },
-              "then": {
-                "properties": {
-                  "f32_arithmetic": {
-                    "properties": {
-                      "value": {
-                        "not": {
-                          "const": "bf16"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
             {
               "if": {
                 "properties": {
@@ -260,8 +156,27 @@
               }
             }
           ],
-          "description": "Each numerics option's value and whether the user set it. The values, forbids and requirements are written out here; a test checks them against the generated numerics.json.",
+          "description": "Each numerics option's value and whether the user set it. The values and requirements are written out here; a test checks them against the generated numerics.json.",
           "properties": {
+            "add_rounding": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    "truncate",
+                    "rne"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
             "dot_bf16_operands": {
               "additionalProperties": false,
               "properties": {
@@ -393,35 +308,16 @@
                 "explicit"
               ],
               "type": "object"
-            },
-            "numerics_profile": {
-              "additionalProperties": false,
-              "properties": {
-                "explicit": {
-                  "type": "boolean"
-                },
-                "value": {
-                  "enum": [
-                    "isa",
-                    "reference"
-                  ]
-                }
-              },
-              "required": [
-                "value",
-                "explicit"
-              ],
-              "type": "object"
             }
           },
           "required": [
+            "add_rounding",
             "dot_bf16_operands",
             "dot_fp8_scales",
             "exp_clamp",
             "f32_arithmetic",
             "fold_bias_into_dot",
-            "matmul_unit",
-            "numerics_profile"
+            "matmul_unit"
           ],
           "type": "object"
         },
@@ -493,7 +389,7 @@
                   },
                   "assumes_domain": {
                     "type": "boolean",
-                    "description": "the rule's domain limits inputs that the compiler cannot check when the kernel runs"
+                    "description": "the rule assumes an input domain it cannot check, or a compile-time constant at this site is outside its domain"
                   }
                 }
               },
@@ -504,7 +400,7 @@
           }
         },
         "options_changed": {
-          "description": "The options whose effective value differs from the numerics profile's default for that option (an option left at the profile's default is absent).",
+          "description": "The options whose effective value differs from the option's default (an option left at its default is absent).",
           "type": "array",
           "items": {
             "type": "object",
@@ -517,13 +413,13 @@
             "properties": {
               "name": {
                 "enum": [
+                  "add_rounding",
                   "dot_bf16_operands",
                   "dot_fp8_scales",
                   "exp_clamp",
                   "f32_arithmetic",
                   "fold_bias_into_dot",
-                  "matmul_unit",
-                  "numerics_profile"
+                  "matmul_unit"
                 ]
               },
               "value": {
@@ -535,7 +431,7 @@
                 ]
               },
               "default": {
-                "description": "The profile's default, written as value is.",
+                "description": "The option's default, written as value is.",
                 "type": [
                   "string",
                   "boolean",
@@ -546,7 +442,7 @@
           }
         },
         "type_changes": {
-          "description": "The recorded ops whose type the compiler changed, one record per rule and site: change is \"<from>-><to>\" (under isa, f32 element-wise arithmetic runs as BF16). Neutral ops such as a splat or an iter_arg are not listed. The same ops are in rules.",
+          "description": "The recorded ops whose type the compiler changed, one record per rule and site: change is \"<from>-><to>\" (f32 element-wise arithmetic runs as BF16). Neutral ops such as a splat or an iter_arg are not listed. The same ops are in rules.",
           "type": "array",
           "items": {
             "type": "object",

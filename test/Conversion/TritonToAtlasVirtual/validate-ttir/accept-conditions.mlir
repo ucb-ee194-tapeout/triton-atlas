@@ -83,18 +83,21 @@ tt.func @trans_dot(%x: tensor<32x32xf8E4M3FN>, %w: tensor<32x32xf8E4M3FN>) {
 
 // -----
 
-// An unused ub.poison, and a loop with a constant trip count (pass 2 unrolls it).
+// An unused ub.poison, and a loop with a constant trip count (pass 2 unrolls it). The loop adds, so it needs
+// add_rounding = truncate.
 // CHECK-LABEL: tt.func @poison_loop
 // CHECK: ub.poison
 // CHECK: scf.for
-tt.func @poison_loop(%x: tensor<32x32xf32>) {
-  %p = ub.poison : tensor<32x32xf32>
-  %c0 = arith.constant 0 : i32
-  %c4 = arith.constant 4 : i32
-  %c1 = arith.constant 1 : i32
-  %s = scf.for %k = %c0 to %c4 step %c1 iter_args(%acc = %x) -> (tensor<32x32xf32>) : i32 {
-    %n = arith.addf %acc, %x : tensor<32x32xf32>
-    scf.yield %n : tensor<32x32xf32>
+module attributes {ttatlas.add_rounding = "truncate"} {
+  tt.func @poison_loop(%x: tensor<32x32xf32>) {
+    %p = ub.poison : tensor<32x32xf32>
+    %c0 = arith.constant 0 : i32
+    %c4 = arith.constant 4 : i32
+    %c1 = arith.constant 1 : i32
+    %s = scf.for %k = %c0 to %c4 step %c1 iter_args(%acc = %x) -> (tensor<32x32xf32>) : i32 {
+      %n = arith.addf %acc, %x : tensor<32x32xf32>
+      scf.yield %n : tensor<32x32xf32>
+    }
+    tt.return
   }
-  tt.return
 }

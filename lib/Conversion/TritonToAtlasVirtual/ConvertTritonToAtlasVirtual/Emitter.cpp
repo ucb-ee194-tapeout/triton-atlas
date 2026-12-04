@@ -317,17 +317,16 @@ struct Emitter {
     return binary(op, "mul", a, *reciprocal);
   }
 
-  // One VPU exp or exp2 table lookup. With exp_clamp (on by default under the
-  // isa profile), exp first takes max(x, -200): the table is wrong below -336
-  // and gives +0 at -200 (NumericsSources.td, hw/vpu.tables.result; rule
+  // One VPU exp or exp2 table lookup. With exp_clamp (on by default), exp first
+  // takes max(x, -200): the table is wrong below -336 and gives +0 at -200
+  // (NumericsSources.td, hw/vpu.tables.result; rule
   // triton-atlas/math.exp:bf16.result@exp_clamp=true). exp2 never clamps: its
-  // isa rule admits only integer inputs, where the table is exact. Pass 1
+  // rule is for integer inputs, where the table is exact. Pass 1
   // recorded which rule applies.
   FailureOr<unsigned> exponential(Operation *op, StringRef kind, unsigned a) {
     auto module = op->getParentOfType<ModuleOp>();
-    bool clamp = kind == "exp" &&
-                 ttatlas::numericsOption(module, "numerics_profile") == "isa" &&
-                 ttatlas::numericsOption(module, "exp_clamp") == "true";
+    bool clamp =
+        kind == "exp" && ttatlas::numericsOption(module, "exp_clamp") == "true";
     if (clamp) {
       unsigned floor = addCell(splat(kMinusTwoHundred));
       FailureOr<unsigned> clamped = binary(op, "max", a, floor);
@@ -351,17 +350,15 @@ struct Emitter {
     return unary(op, "recip", *root);
   }
 
-  // The MXU that runs the K chains: the module's matmul_unit option (mxu1 by
-  // default in both profiles; mxu0 only as an explicit isa option).
+  // The MXU that runs the K chains: the module's matmul_unit option.
   int32_t mxuUnit(Operation *op) {
     auto module = op->getParentOfType<ModuleOp>();
     return ttatlas::numericsOption(module, "matmul_unit") == "mxu0" ? 0 : 1;
   }
 
   // Records the tt.dot rule for the module's options. Pass 1 skips tt.dot:f8,
-  // whose rules vary with matmul_unit in the isa profile, so only this
-  // records it. Refuses when the profile forbids the unit or the rule is
-  // refused (or planned, under the reference profile).
+  // whose rules vary with matmul_unit, so only this records it. Refuses when
+  // there is no rule for the unit or the rule is refused (or not lowered yet).
   LogicalResult recordMatmulRule(Operation *op) {
     namespace num = ttatlas::numerics;
     auto module = op->getParentOfType<ModuleOp>();
@@ -372,12 +369,9 @@ struct Emitter {
                                             ttatlas::moduleOptions(module));
     if (chosen.kind != num::Selection::Selected)
       return reject(op,
-                    Twine("matmul_unit = ") +
-                        ttatlas::numericsOption(module, "matmul_unit") +
-                        " is not allowed by numerics_profile = " +
-                        ttatlas::numericsOption(module, "numerics_profile"));
-    if (std::string why = ttatlas::ruleRefusal(module, *chosen.rule);
-        !why.empty())
+                    Twine("no numerics rule for tt.dot:f8 at matmul_unit = ") +
+                        ttatlas::numericsOption(module, "matmul_unit"));
+    if (std::string why = ttatlas::ruleRefusal(*chosen.rule); !why.empty())
       return reject(op, why, num::ruleInfo(*chosen.rule).id);
     ttatlas::recordRule(module, *chosen.rule, num::siteInfo(*site).key,
                         op->getLoc());
@@ -1095,7 +1089,7 @@ struct Emitter {
       accumulator = chain.back().getOutputs()[0];
     }
     std::reverse(chain.begin(), chain.end());
-    // The rule first, so a unit the profile forbids stops before any MXU op.
+    // The rule first, so a refused unit stops before any MXU op.
     if (failed(recordMatmulRule(op)))
       return failure();
 
