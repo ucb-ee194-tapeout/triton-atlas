@@ -1097,7 +1097,8 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`hw/vm
 | Meaning | the cast is one PACK with scale code 127 (as hw/vpack.bf16.fp8.result): round to nearest even to a 4-bit significand; a value below 2^-6, a zero, a subnormal and a NaN become +0; a larger value saturates at +-448. A static activation scale is the kernel's own multiply by a constant power of two in front of the cast, an ordinary VPU multiply. |
 | Lowering | pass 3 makes it an arith.truncf; pass 7 emits one atlas.virtual_pack_fp8 with scale code 127. |
 | Domain | a BF16 operand and an E4M3 result with rounding rtne, every use of the result an operand of a tt.dot, directly (a transpose in between is refused). An FP8 store, an f32 source and E5M2 are refused. |
-| Differs from torch | torch's float8_e4m3fn cast keeps subnormals (down to 2^-9) and does not saturate at 448 (inferred, not stated by a Source); PACK flushes a value below 2^-6 to +0 and saturates. |
+| Differs from torch | torch's float8_e4m3fn cast keeps subnormals (down to 2^-9) and does not saturate: e4m3fn has no infinity, so above 448 it gives NaN (inferred, not stated by a Source); PACK flushes a value below 2^-6 to +0 and saturates at +-448. |
+| Note | How atlascc quantizes activations (host or device PACK) is not checked, so no atlascc difference is stated. |
 
 Sources: [`hw/vpack.bf16.fp8.result`](#source-hwvpackbf16fp8result) (hw) · [`hw/vpack.bf16.fp8.result#atlas-mlir`](#source-hwvpackbf16fp8resultatlas-mlir) (atlas-mlir) · [`triton-atlas/fp8-activation-cast-form`](#source-triton-atlasfp8-activation-cast-form) (triton-atlas)
 
