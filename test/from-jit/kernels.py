@@ -40,6 +40,22 @@ def mm32(A, Bm, C, K: tl.constexpr):
     tl.store(C + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
+# Ours: a BM x BN block of C = A @ B, a K loop of 32-wide steps with the pointers advanced per step.
+@triton.jit
+def mm_block(A, Bm, C, BM: tl.constexpr, BN: tl.constexpr, K: tl.constexpr):
+    m = tl.arange(0, BM)
+    n = tl.arange(0, BN)
+    k = tl.arange(0, 32)
+    a = A + m[:, None] * K + k[None, :]
+    b = Bm + k[:, None] * BN + n[None, :]
+    acc = tl.zeros((BM, BN), tl.float32)
+    for _ in range(0, K // 32):
+        acc = tl.dot(tl.load(a), tl.load(b), acc)
+        a += 32
+        b += 32 * BN
+    tl.store(C + m[:, None] * BN + n[None, :], acc.to(tl.bfloat16))
+
+
 # Ours: a K loop whose accumulator starts from a bias, which pass 7 pushes into the MXU before the chain.
 @triton.jit
 def bias_seeded_k_loop(A, Bm, Bias, C, K: tl.constexpr):
