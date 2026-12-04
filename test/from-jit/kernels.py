@@ -123,6 +123,18 @@ def bf16_simple_attention(Q, K, V, Out):
     tl.store(Out + r * 32 + c, result)
 
 
+# Ours: a 64xN FP8 matmul split over a grid, one 32x32 output tile per program (program IDs pick the tile). N = 48
+# leaves the second column of programs a 32x16 edge, masked.
+@triton.jit
+def matmul_grid(A, Bm, C, N: tl.constexpr):
+    m = tl.program_id(0) * 32 + tl.arange(0, 32)
+    n = tl.program_id(1) * 32 + tl.arange(0, 32)
+    k = tl.arange(0, 64)
+    a = tl.load(A + m[:, None] * 64 + k[None, :])
+    b = tl.load(Bm + k[:, None] * N + n[None, :], mask=(n < N)[None, :], other=0.0)
+    tl.store(C + m[:, None] * N + n[None, :], tl.dot(a, b).to(tl.bfloat16), mask=(n < N)[None, :])
+
+
 # Ours: kernels bigger or smaller than one 32x32 tile, for pass 4 (shape legalization).
 # One 64x64x64 dot: 2x2 output tiles, each a K chain of 2.
 @triton.jit

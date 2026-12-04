@@ -6,8 +6,8 @@
 # "Atlas:" is where we differ from them; every other line is theirs.
 #
 # The "atlas_virtual" stage runs our C++ pipeline (lib/Conversion/TritonToAtlasVirtual/Pipeline.cpp) and exports its
-# validated kernel manifest.
-# Run mode (lowering to program.bin) comes in phase 2.
+# validated kernel manifest. Under the npu target an "atlas_program" stage follows: atlas-mlir's machine steps
+# (npu.py), whose program JSON the driver runs.
 import ctypes
 import dataclasses
 import os
@@ -23,20 +23,20 @@ from jsonschema import Draft202012Validator
 from triton._C.libtriton import ir, passes
 from triton.backends.compiler import BaseBackend, GPUTarget, Language
 
-from . import PACKAGE_DIR, PLUGIN_LIBRARY
+from . import PACKAGE_DIR, PLUGIN_LIBRARY, npu
 
 
 @lru_cache(maxsize=1)
 def _kernel_validator():
-    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v4.schema.json").read_text())
+    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v5.schema.json").read_text())
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
 def _validate_kernel_metadata(manifest, name):
     parsed = json.loads(manifest)
-    if not isinstance(parsed, dict) or parsed.get("version") != 4 or parsed.get("name") != name:
-        raise ValueError("ttatlas.kernel must be a version-4 manifest matching the Atlas function name")
+    if not isinstance(parsed, dict) or parsed.get("version") != 5 or parsed.get("name") != name:
+        raise ValueError("ttatlas.kernel must be a version-5 manifest matching the Atlas function name")
     _kernel_validator().validate(parsed)
     for table in (parsed["inputs"], parsed["outputs"]):
         if [entry["index"] for entry in table] != list(range(len(table))):
@@ -309,7 +309,8 @@ class AtlasBackend(BaseBackend):
 
     def __init__(self, target: GPUTarget) -> None:
         super().__init__(target)
-        self.binary_ext = "atlas_virtual"
+        # Triton's CompiledKernel loads the last stage's output, named by binary_ext.
+        self.binary_ext = "atlas_program" if target.arch == "npu" else "atlas_virtual"
 
     def hash(self) -> str:
         return _backend_hash(self.target.arch)
@@ -422,15 +423,20 @@ class AtlasBackend(BaseBackend):
         _warn_numerics(_export_kernel_metadata(mod, metadata, options))
         return str(mod)
 
+    @staticmethod
+    def make_atlas_program(src, metadata, options):
+        # The program JSON as text: Triton caches a stage's output as str or bytes.
+        return json.dumps(npu.emit(src))
+
     def add_stages(self, stages, options, language):
         if language == Language.TRITON:
             stages["ttir"] = lambda src, metadata: self.make_ttir(src, metadata, options)
-            stages["atlas_virtual"] = lambda src, metadata: self.make_atlas_virtual(src, metadata, options)
-            return
-        if language == Language.GLUON:
+        elif language == Language.GLUON:
             # Keep GLIR as an artifact and run G0/G1 before TTIR cleanup.
             stages["glir"] = lambda src, metadata: src
             stages["ttir"] = lambda src, metadata: self.make_gluon_ttir(src, metadata, options)
-            stages["atlas_virtual"] = lambda src, metadata: self.make_atlas_virtual(src, metadata, options)
-            return
-        raise NotImplementedError("the Atlas backend compiles Triton or Gluon kernels only")
+        else:
+            raise NotImplementedError("the Atlas backend compiles Triton or Gluon kernels only")
+        stages["atlas_virtual"] = lambda src, metadata: self.make_atlas_virtual(src, metadata, options)
+        if self.target.arch == "npu":
+            stages["atlas_program"] = lambda src, metadata: self.make_atlas_program(src, metadata, options)

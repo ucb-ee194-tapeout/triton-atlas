@@ -1,4 +1,4 @@
-// Pass 7: the DRAM bases and ttatlas.kernel (schema v4), from the slots the
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v5), from the slots the
 // emission walk read and the numerics tags on the module.
 #include "Emitter.h"
 #include "triton-atlas/Target/AtlasTarget.h"
@@ -49,6 +49,17 @@ llvm::json::Object slotJson(ttatlas::SlotAttr slot) {
   }
   out["arg"] = slot.getArg();
   out["offset"] = slot.getOffset();
+  // The program ID coefficients (SlotAttr), zeros when the slot has none:
+  // offset_pid is [x, y, z], valid_pid one [x, y, z] per field of valid.
+  ArrayRef<int64_t> offsetPid = slot.getOffsetPid(),
+                    validPid = slot.getValidPid();
+  out["offset_pid"] = offsetPid.empty() ? array({0, 0, 0}) : array(offsetPid);
+  llvm::json::Array validCoefficients;
+  for (int field = 0; field < 4; ++field)
+    validCoefficients.push_back(validPid.empty()
+                                    ? array({0, 0, 0})
+                                    : array(validPid.slice(field * 3, 3)));
+  out["valid_pid"] = std::move(validCoefficients);
   out["row_stride"] = slot.getRowStride();
   out["col_stride"] = slot.getColStride();
   // The raw bits of `other` in the tile dtype (it may be written in the host
@@ -86,7 +97,7 @@ const ttatlas::numerics::RuleInfo &ruleOf(StringRef id) {
   return ttatlas::numerics::ruleInfo(*rule);
 }
 
-// The manifest's `numerics` block (schema: ttatlas.kernel.v4.schema.json):
+// The manifest's `numerics` block (schema: ttatlas.kernel.v5.schema.json):
 // every option's effective value and whether the user set it, the options whose
 // value differs from the option's default, the rules the lowering applied with
 // what each reports (status, authority, flags, bound), and the type changes
@@ -209,7 +220,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return failure();
 
   llvm::json::Object manifest;
-  manifest["version"] = 4;
+  manifest["version"] = 5;
   manifest["name"] = function.getSymName();
   manifest["dram_base"] =
       llvm::json::Object{{"input", base}, {"output", outputBase}};
@@ -222,7 +233,6 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
       slots.push_back(slotJson(entry.second));
     manifest[name] = std::move(slots);
   }
-  manifest["grid"] = llvm::json::Array{1, 1, 1};
   manifest["numerics"] = numericsJson(module);
   std::string text;
   llvm::raw_string_ostream(text) << llvm::json::Value(std::move(manifest));

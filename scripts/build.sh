@@ -63,7 +63,8 @@ tools() {
     rm -rf build/bin
     mkdir -p build/bin
     local tool
-    for tool in build/plugin/bin/triton-atlas-opt build/plugin/bin/numerics-tblgen build/atlas/bin/* build/triton/triton/bin/*; do
+    for tool in build/plugin/bin/triton-atlas-opt build/plugin/bin/numerics-tblgen build/atlas/bin/* build/triton/triton/bin/* \
+        build/perfmodel/release/npu-model-rs; do
         case "$tool" in *-test) continue ;; esac
         if [ -f "$tool" ] && [ -x "$tool" ]; then ln -sf "$PWD/$tool" build/bin/; fi
     done

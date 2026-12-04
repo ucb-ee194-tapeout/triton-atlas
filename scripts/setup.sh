@@ -3,7 +3,7 @@
 # shellcheck source=scripts/common.sh
 source "$(dirname "$0")/common.sh"
 
-# llvm-project and triton are `update = none`, so they need an explicit --checkout.
+# llvm-project, triton and penguin-perfmodel are `update = none`, so they need an explicit --checkout.
 fetch() {
     git submodule update --init --checkout --depth 1 "$@"
 }
@@ -141,6 +141,11 @@ doctor() {
     report_file build/bin/atlas-opt "run make setup.atlas.full, for make test.numerical"
     report_file build/bin/atlas-emit "run make setup.atlas.full, for make test.numerical"
     report_file build/bin/triton-opt "optional: make setup.triton"
+    if [ -n "${PENGUIN_PERFMODEL:-}" ]; then
+        report_file "$PENGUIN_PERFMODEL" "PENGUIN_PERFMODEL in env.sh names no executable"
+    else
+        report_file build/bin/npu-model-rs "optional: make setup.perfmodel, to launch kernels under npu"
+    fi
     local problem
     if problem="$(npu_model_check)"; then
         echo "npu_model $(git -C "$NPU_MODEL_ROOT" rev-parse --short HEAD 2>/dev/null || echo "(not a git checkout)") at $NPU_MODEL_ROOT"
@@ -161,6 +166,19 @@ atlas_full() {
         -DCMAKE_BUILD_TYPE=Release \
         -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
     cmake --build build/atlas
+}
+
+# What launching kernels under TRITON_ATLAS_TARGET=npu needs: torch (pyproject.toml's npu group), and
+# penguin-perfmodel, the Atlas model, built as its README says with the RTL's numerics, into build/perfmodel. Its tch
+# crate downloads libtorch into that folder on the first build.
+perfmodel() {
+    command -v cargo >/dev/null || die "cargo not found; see https://rustup.rs"
+    uv sync -q --inexact --no-install-project --group npu
+    fetch third_party/penguin-perfmodel
+    # The system compiler, not the LLVM clang common.sh exports: that clang reads libtorch's `module atm_load(...)`
+    # declaration as a C++20 module declaration and stops.
+    env -u CC -u CXX CARGO_TARGET_DIR="$PWD/build/perfmodel" cargo build --release --features rtl-numerics \
+        --manifest-path third_party/penguin-perfmodel/Cargo.toml
 }
 
 # Compile the unpatched submodule through the tools/source wrapper. Kernels keep running on the wheel in the venv.

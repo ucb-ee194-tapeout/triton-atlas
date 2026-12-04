@@ -24,13 +24,13 @@ class HandoffTest(unittest.TestCase):
         # The numerics options (fold_bias_into_dot among them) come from the spec, through the generated JSON.
         numerics = ["numerics_explicit", *json.loads((NUMERICS_FILE).read_text())["options"]]
         self.assertEqual(set(re.findall(r"ttatlas\.[a-z_0-9]+", header)),
-                         {"ttatlas.dram_base", "ttatlas.layout", "ttatlas.precision_policy"}
+                         {"ttatlas.dram_base", "ttatlas.layout", "ttatlas.precision_policy", "ttatlas.numerics_rules"}
                          | {f"ttatlas.{name}"
                             for name in numerics})
         # Expected-text filtering only: the production transformation uses MLIR.
         # Compare every instruction, location and non-TTAtlas module attribute.
         for pattern in (r', ttatlas\.dram_base = \d+ : i64', r', ttatlas\.layout = #ttatlas<layout row_major>',
-                        r', ttatlas\.precision_policy = "fp8-bf16-v1"',
+                        r', ttatlas\.precision_policy = "fp8-bf16-v1"', r', ttatlas\.numerics_rules = \[[^\]]*\]',
                         *(rf', ttatlas\.{name} = (?:true|false|"[^"]*")' for name in numerics)):
             header, count = re.subn(pattern, "", header)
             self.assertEqual(count, 1)
@@ -114,7 +114,7 @@ class HandoffTest(unittest.TestCase):
                              "timed")
                     rejected(
                         baseline.replace("module attributes {",
-                                         "module attributes {ttatlas.kernel = \"{\\\"version\\\": 2}\", "),
+                                         "module attributes {ttatlas.kernel = \"{\\\"version\\\": 5}\", "),
                         "unexpected TTAtlas metadata")
                     rejected(
                         baseline.replace('"atlas.start"() :',

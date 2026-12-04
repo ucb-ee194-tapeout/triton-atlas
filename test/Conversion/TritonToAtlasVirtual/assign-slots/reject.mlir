@@ -143,16 +143,58 @@ tt.func @fp8_nan_other(%p: !tt.ptr<f8E4M3FN>, %q: !tt.ptr<f8E4M3FN>) {
 
 // -----
 
-// A program id in the address is not supported yet (offsets are plain integers).
-tt.func @pid_in_address(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
+// A program ID through a divide (a swizzle) is not affine in it, so its coefficients can't be found by evaluation.
+tt.func @pid_divided(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
   %pid = tt.get_program_id x : i32
+  %c2 = arith.constant 2 : i32
+  // expected-error @below {{a program ID reaches arith.divsi, which does not keep it affine}}
+  %half = arith.divsi %pid, %c2 : i32
   %r = tt.make_range {start = 0 : i32, end = 32 : i32} : tensor<32xi32>
-  %pp = tt.splat %pid : i32 -> tensor<32xi32>
+  %pp = tt.splat %half : i32 -> tensor<32xi32>
   %o = arith.addi %r, %pp : tensor<32xi32>
   %s = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
   %a = tt.addptr %s, %o : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
-  // expected-error @below {{the pointer depends on a program id}}
   %v = tt.load %a : tensor<32x!tt.ptr<bf16>>
+  %sq = tt.splat %q : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %b = tt.addptr %sq, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  tt.store %b, %v : tensor<32x!tt.ptr<bf16>>
+  tt.return
+}
+
+// -----
+
+// A product of two program IDs is not affine in them.
+tt.func @pid_squared(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
+  %x = tt.get_program_id x : i32
+  %y = tt.get_program_id y : i32
+  // expected-error @below {{a product of program IDs is not affine in them}}
+  %xy = arith.muli %x, %y : i32
+  %r = tt.make_range {start = 0 : i32, end = 32 : i32} : tensor<32xi32>
+  %pp = tt.splat %xy : i32 -> tensor<32xi32>
+  %o = arith.addi %r, %pp : tensor<32xi32>
+  %s = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %a = tt.addptr %s, %o : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  %v = tt.load %a : tensor<32x!tt.ptr<bf16>>
+  %sq = tt.splat %q : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %b = tt.addptr %sq, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  tt.store %b, %v : tensor<32x!tt.ptr<bf16>>
+  tt.return
+}
+
+// -----
+
+// A mask with a program ID must bound one axis: `lane != 31 - x` picks out one lane per cell, which no box describes.
+tt.func @pid_mask_not_a_bound(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
+  %x = tt.get_program_id x : i32
+  %c31 = arith.constant 31 : i32
+  %r = tt.make_range {start = 0 : i32, end = 32 : i32} : tensor<32xi32>
+  %k = arith.subi %c31, %x : i32
+  %ks = tt.splat %k : i32 -> tensor<32xi32>
+  // expected-error @below {{a mask with program IDs takes signed less or greater compares only}}
+  %m = arith.cmpi ne, %r, %ks : tensor<32xi32>
+  %s = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %a = tt.addptr %s, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  %v = tt.load %a, %m : tensor<32x!tt.ptr<bf16>>
   %sq = tt.splat %q : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
   %b = tt.addptr %sq, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
   tt.store %b, %v : tensor<32x!tt.ptr<bf16>>
@@ -169,6 +211,49 @@ tt.func @negative_stride(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
   %s = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
   %a = tt.addptr %s, %rev : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
   // expected-error @below {{a negative stride}}
+  %v = tt.load %a : tensor<32x!tt.ptr<bf16>>
+  %sq = tt.splat %q : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %b = tt.addptr %sq, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  tt.store %b, %v : tensor<32x!tt.ptr<bf16>>
+  tt.return
+}
+
+// -----
+
+// A compare of a program ID used as a number (0 or 1 added to the address) is a step in the grid, not a line.
+tt.func @pid_compare_as_number(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
+  %x = tt.get_program_id x : i32
+  %c1 = arith.constant 1 : i32
+  %first = arith.cmpi slt, %x, %c1 : i32
+  // expected-error @below {{a compare of a program ID may reach only a load or store mask}}
+  %step = arith.extui %first : i1 to i32
+  %r = tt.make_range {start = 0 : i32, end = 32 : i32} : tensor<32xi32>
+  %ss = tt.splat %step : i32 -> tensor<32xi32>
+  %o = arith.addi %r, %ss : tensor<32xi32>
+  %s = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %a = tt.addptr %s, %o : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  %v = tt.load %a : tensor<32x!tt.ptr<bf16>>
+  %sq = tt.splat %q : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %b = tt.addptr %sq, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+  tt.store %b, %v : tensor<32x!tt.ptr<bf16>>
+  tt.return
+}
+
+// -----
+
+// Unsigned extension of x - 1 wraps at x = 0, so it is not affine in x.
+tt.func @pid_zero_extended(%p: !tt.ptr<bf16>, %q: !tt.ptr<bf16>) {
+  %x = tt.get_program_id x : i32
+  %c1 = arith.constant 1 : i32
+  %m = arith.subi %x, %c1 : i32
+  // expected-error @below {{a program ID reaches arith.extui, which does not keep it affine}}
+  %w = arith.extui %m : i32 to i64
+  %r = tt.make_range {start = 0 : i32, end = 32 : i32} : tensor<32xi32>
+  %r64 = arith.extsi %r : tensor<32xi32> to tensor<32xi64>
+  %ws = tt.splat %w : i64 -> tensor<32xi64>
+  %o = arith.addi %r64, %ws : tensor<32xi64>
+  %s = tt.splat %p : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+  %a = tt.addptr %s, %o : tensor<32x!tt.ptr<bf16>>, tensor<32xi64>
   %v = tt.load %a : tensor<32x!tt.ptr<bf16>>
   %sq = tt.splat %q : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
   %b = tt.addptr %sq, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>

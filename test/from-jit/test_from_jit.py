@@ -7,6 +7,10 @@
 #
 # A row that passes every stage also runs a whole triton.compile, which must produce the "atlas_virtual" output.
 #
+# LAUNCHES then run some of these kernels with kernel[grid](...) under TRITON_ATLAS_TARGET=npu, on penguin-perfmodel,
+# and compare the outputs with torch. They are skipped, with a note, when torch or the perfmodel binary is missing
+# (make setup.perfmodel provides both).
+#
 # Run it with lit (make test T=test/from-jit) or alone: python test/from-jit/test_from_jit.py, with triton-atlas-opt
 # on PATH (source env.sh after a build).
 import os
@@ -95,7 +99,85 @@ ROWS = [
     row("tail_mask_k_loop", kernels.tail_mask_k_loop, {"X": BF16, "Y": BF16, "K": "constexpr"}, constexprs={"K": 64}),
     row("copy_16", kernels.copy_16, {"X": BF16, "Y": BF16}),
     row("copy_rows_50", kernels.copy_rows_50, {"X": BF16, "Y": BF16}),
+    row("matmul_grid", kernels.matmul_grid, {"A": FP8, "Bm": FP8, "C": BF16, "N": "constexpr"}, constexprs={"N": 48}),
 ]
+
+
+def fp8(*shape):
+    import torch
+    return (torch.randn(*shape) * 0.5).to(torch.float8_e4m3fn)
+
+
+def bf16(*shape):
+    import torch
+    return torch.randn(*shape).to(torch.bfloat16)
+
+
+def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, **constexprs):
+    """A launch: run fn[grid](*inputs, output, **constexprs) and compare the output with reference(*inputs).
+    `tolerance` is the largest error allowed, as a fraction of the reference's largest magnitude: the MXU rounds its
+    BF16 accumulator after every multiply-add, so a dot differs from torch's f32 one by about 1-2% of that."""
+    return dict(name=name, fn=fn, grid=grid, inputs=inputs, reference=reference, out=out, tolerance=tolerance,
+                constexprs=constexprs)
+
+
+def _dot(a, b):
+    return a.float() @ b.float()
+
+
+LAUNCHES = [
+    launch("matmul_relu", kernels.matmul_relu, (1, ), lambda: (fp8(32, 32), fp8(32, 32)),
+           lambda a, b: _dot(a, b).relu(), lambda torch: torch.zeros(32, 32), tolerance=0.03, matmul_unit="mxu0"),
+    # x + x is exact in BF16, so the default exact add (add_rounding="rne") must match torch bit for bit.
+    launch("add_64x16", kernels.add_64x16, (1, ), lambda: (bf16(64, 16), ), lambda x: x.float() * 2,
+           lambda torch: torch.zeros(64, 16, dtype=torch.bfloat16)),
+    launch("matmul_grid 64x64 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 64)), _dot,
+           lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, N=64, matmul_unit="mxu0"),
+    launch("matmul_grid 64x48 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 48)), _dot,
+           lambda torch: torch.zeros(64, 48, dtype=torch.bfloat16), tolerance=0.03, N=48, matmul_unit="mxu0"),
+]
+
+
+def launch_skipped():
+    """Why LAUNCHES can't run here, or None."""
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        return "no torch (make setup.perfmodel installs it)"
+    from triton_atlas_backend import npu
+    try:
+        npu.perfmodel()
+    except RuntimeError as error:
+        return str(error)
+    return None
+
+
+def check_launch(r):
+    """Returns a list of failure messages for the launch."""
+    import torch
+    from triton.runtime import driver
+    torch.manual_seed(0)
+    inputs = r["inputs"]()
+    out = r["out"](torch)
+    cycles = driver.active.get_benchmarker()(lambda: r["fn"][r["grid"]](*inputs, out, **r["constexprs"]))
+    expected = r["reference"](*inputs)
+    error = (out.float() - expected).abs().max().item()
+    limit = r["tolerance"] * expected.abs().max().item()
+    print(f"     {cycles} cycles, max error {error:.4g} (allowed {limit:.4g})")
+    if not cycles > 0:
+        return [f"{r['name']}: get_benchmarker reported {cycles} cycles"]
+    return [f"{r['name']}: max error {error} exceeds {limit}"] if error > limit else []
+
+
+def check_overlap_refused():
+    """A kernel without program IDs, launched on two programs, would have both write the same tile: refused."""
+    import torch
+    x = bf16(64, 16)
+    try:
+        kernels.add_64x16[(2, )](x, torch.zeros_like(x))
+    except ValueError as error:
+        return [] if "both write" in str(error) else [f"overlap: unexpected error {error}"]
+    return ["overlap: add_64x16 on grid (2,) was not refused"]
 
 
 def make_ttir(r):
@@ -178,6 +260,19 @@ def main():
         print(("FAIL " if got else "ok   ") + r["name"])
         failures += got
     shutil.rmtree(tmp, ignore_errors=True)
+    skipped = launch_skipped()
+    if skipped:
+        print(f"skip launches: {skipped}")
+    else:
+        # The driver reads the target when Triton first asks for it, which nothing above has done.
+        os.environ["TRITON_ATLAS_TARGET"] = "npu"
+        for r in LAUNCHES:
+            got = check_launch(r)
+            print(("FAIL " if got else "ok   ") + "launch " + r["name"])
+            failures += got
+        got = check_overlap_refused()
+        print(("FAIL " if got else "ok   ") + "launch refuses overlapping programs")
+        failures += got
     shutil.rmtree(os.environ["TRITON_CACHE_DIR"], ignore_errors=True)
     if failures:
         print("\n".join(failures), file=sys.stderr)

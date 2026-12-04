@@ -8,7 +8,7 @@
 // CHECK: {"dram_base":{
 // CHECK-SAME: "name":"matmul_relu_kernel","numerics":{"options":{
 // CHECK-SAME: "rules":[
-// CHECK-SAME: "version":4}
+// CHECK-SAME: "version":5}
 
 // A module with no manifest, or with two kernels, is an error (Triton compiles one kernel per module).
 
@@ -23,10 +23,10 @@ module {
 
 // expected-error @below {{found 2}}
 module {
-  func.func @a() attributes {ttatlas.kernel = "{\"version\":4}"} {
+  func.func @a() attributes {ttatlas.kernel = "{\"version\":5}"} {
     return
   }
-  func.func @b() attributes {ttatlas.kernel = "{\"version\":4}"} {
+  func.func @b() attributes {ttatlas.kernel = "{\"version\":5}"} {
     return
   }
 }

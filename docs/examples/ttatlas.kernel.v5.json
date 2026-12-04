@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "name": "matmul_relu_kernel",
   "dram_base": {
     "input": 2415919104,
@@ -30,7 +30,34 @@
       "vector_layout": "none",
       "transposed": false,
       "host_dtype": "f8E4M3FN",
-      "tile_dtype": "f8E4M3FN"
+      "tile_dtype": "f8E4M3FN",
+      "offset_pid": [
+        0,
+        0,
+        0
+      ],
+      "valid_pid": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ]
     },
     {
       "index": 1,
@@ -56,7 +83,34 @@
       "vector_layout": "none",
       "transposed": true,
       "host_dtype": "f8E4M3FN",
-      "tile_dtype": "f8E4M3FN"
+      "tile_dtype": "f8E4M3FN",
+      "offset_pid": [
+        0,
+        0,
+        0
+      ],
+      "valid_pid": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ]
     }
   ],
   "outputs": [
@@ -84,13 +138,35 @@
       "vector_layout": "none",
       "transposed": false,
       "host_dtype": "f32",
-      "tile_dtype": "bf16"
+      "tile_dtype": "bf16",
+      "offset_pid": [
+        0,
+        0,
+        0
+      ],
+      "valid_pid": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ]
     }
-  ],
-  "grid": [
-    1,
-    1,
-    1
   ],
   "numerics": {
     "options": {
