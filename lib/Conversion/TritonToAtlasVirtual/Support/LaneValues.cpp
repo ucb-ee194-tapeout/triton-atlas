@@ -22,6 +22,7 @@ namespace {
 using Lanes = SmallVector<int64_t>;
 
 struct Evaluator {
+  ProgramIds pids;
   DenseMap<Value, std::optional<LaneValues>> memo;
   unsigned depth = 0;
 
@@ -133,6 +134,12 @@ struct Evaluator {
           return out;
       }
       return std::nullopt;
+    }
+    if (auto pid = dyn_cast<GetProgramIdOp>(op)) {
+      if (!pids)
+        return std::nullopt;
+      out.values.assign(lanes, wrap((*pids)[pid.getAxisAsInt()], width));
+      return out;
     }
     if (auto range = dyn_cast<MakeRangeOp>(op)) {
       for (int64_t i = 0; i < lanes; ++i)
@@ -366,20 +373,22 @@ std::optional<PointerLanes> pointerOf(Value value, Evaluator &ev,
 
 } // namespace
 
-std::optional<LaneValues> evaluateLanes(Value value) {
+std::optional<LaneValues> evaluateLanes(Value value, ProgramIds pids) {
   Evaluator ev;
+  ev.pids = pids;
   return ev.eval(value);
 }
 
-std::optional<PointerLanes> evaluatePointer(Value value) {
+std::optional<PointerLanes> evaluatePointer(Value value, ProgramIds pids) {
   Evaluator ev;
+  ev.pids = pids;
   return pointerOf(value, ev, 0);
 }
 
-std::optional<LaneBox> maskBox(Value mask) {
+std::optional<LaneBox> maskBox(Value mask, ProgramIds pids) {
   if (!getElementTypeOrSelf(mask.getType()).isInteger(1))
     return std::nullopt;
-  auto lanes = evaluateLanes(mask);
+  auto lanes = evaluateLanes(mask, pids);
   if (!lanes)
     return std::nullopt;
   unsigned rank = lanes->shape.size();

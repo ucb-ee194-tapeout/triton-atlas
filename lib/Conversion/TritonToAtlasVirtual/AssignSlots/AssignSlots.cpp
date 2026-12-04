@@ -5,6 +5,14 @@
 // evaluator and puts a #ttatlas.slot on every tile op; clamp constants get
 // constant slots; a kernel with no compute gets its slot on the tt.load and
 // tt.store themselves.
+//
+// Program IDs: a kernel compiles once for every grid cell, and its slots move
+// with the cell. Program IDs may reach only addresses and masks, through ops
+// that keep them affine (checkProgramIdUses), so evaluating a pointer at cell
+// (0, 0, 0) and at the three unit cells gives its offset's coefficients
+// exactly. A mask with program IDs must be compares joined by and, each one
+// bound along one axis; its bounds are the slot's valid fields, which the host
+// clamps to the tile per cell.
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/LaneValues.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/PackTiles.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
@@ -22,6 +30,8 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 
+#include <algorithm>
+
 namespace mlir::triton {
 
 #define GEN_PASS_DEF_ASSIGNSLOTS
@@ -35,6 +45,26 @@ using ttatlas::SlotRole;
 using ttatlas::VectorLayout;
 constexpr int64_t kTile = ttatlas::target::kTileSize;
 
+// An integer that moves with the program IDs (x, y, z):
+// c0 + pid[0] * x + pid[1] * y + pid[2] * z.
+struct Affine {
+  int64_t c0 = 0;
+  std::array<int64_t, 3> pid{};
+  bool moves() const {
+    return llvm::any_of(pid, [](int64_t c) { return c != 0; });
+  }
+  Affine plus(int64_t k) const { return {c0 + k, pid}; }
+  Affine negated() const { return {-c0, {-pid[0], -pid[1], -pid[2]}}; }
+};
+
+// Cell (0, 0, 0), and the cell where program ID `axis` is 1 and the others 0.
+constexpr std::array<int64_t, 3> kCell0{0, 0, 0};
+std::array<int64_t, 3> unitCell(int axis) {
+  std::array<int64_t, 3> cell{};
+  cell[axis] = 1;
+  return cell;
+}
+
 // What one tt.load or tt.store says about memory.
 struct Access {
   Operation *op;
@@ -45,8 +75,60 @@ struct Access {
   LaneBox valid;                // the mask's box (the block when unmasked)
   FloatAttr other;              // the masked lanes' value, if the load has one
   Type hostDtype;
+  std::array<int64_t, 3> offsetPid{}; // offset's program ID coefficients
+  // With program IDs in the mask: its bound per axis, unclamped (valid is
+  // their clamp at cell 0).
+  SmallVector<Affine> validLo, validHi;
   bool vector() const { return shape.size() == 1; }
+  bool validMoves() const {
+    return llvm::any_of(validLo, [](const Affine &a) { return a.moves(); }) ||
+           llvm::any_of(validHi, [](const Affine &a) { return a.moves(); });
+  }
 };
+
+// One compare of a mask with program IDs, at the shape of the value that uses
+// it: lane l is true when `pred` holds for diff[l] + pid . (x, y, z), where
+// diff is lhs - rhs at cell (0, 0, 0).
+struct Compare {
+  arith::CmpIOp op;
+  LaneValues diff;
+  std::array<int64_t, 3> pid{};
+};
+
+int64_t laneCount(ArrayRef<int64_t> shape) {
+  int64_t count = 1;
+  for (int64_t dim : shape)
+    count *= dim;
+  return count;
+}
+
+// `lanes` carried through `op`, a tt.splat, tt.expand_dims or tt.broadcast of
+// them, to `shape`: a broadcast repeats each source axis of size 1.
+LaneValues follow(Operation *op, const LaneValues &lanes,
+                  ArrayRef<int64_t> shape) {
+  LaneValues out{SmallVector<int64_t>(shape), {}};
+  int64_t count = laneCount(shape);
+  if (isa<ExpandDimsOp>(op)) {
+    out.values = lanes.values;
+    return out;
+  }
+  if (lanes.values.size() == 1) {
+    out.values.assign(count, lanes.values[0]);
+    return out;
+  }
+  for (int64_t lane = 0; lane < count; ++lane) {
+    int64_t source = 0, rest = lane, stride = 1;
+    for (int d = shape.size() - 1; d >= 0; --d) {
+      int64_t index = rest % shape[d];
+      rest /= shape[d];
+      if (lanes.shape[d] != 1)
+        source += index * stride;
+      stride *= lanes.shape[d];
+    }
+    out.values.push_back(lanes.values[source]);
+  }
+  return out;
+}
 
 // The splat value of a constant tensor (a dense splat, or tt.splat of a scalar
 // constant), if it is one.
@@ -65,6 +147,8 @@ std::optional<APFloat> splatValue(Value value) {
 bool dependsOnProgramId(Value value) {
   SetVector<Operation *> slice;
   (void)getBackwardSlice(value, &slice);
+  if (Operation *def = value.getDefiningOp())
+    slice.insert(def);
   return llvm::any_of(slice, [](Operation *op) {
     return isa<GetProgramIdOp, GetNumProgramsOp>(op);
   });
@@ -107,6 +191,222 @@ struct Assigner {
     return false;
   }
 
+  // ---- program IDs -------------------------------------------------------
+
+  // Program IDs reach only memory: a pointer through add, subtract, multiply
+  // by a value free of program IDs, sign extension, splat, broadcast,
+  // expand_dims and addptr; a mask also through compares joined by and. Every
+  // address and compare operand is then affine in them, so pass 6 can evaluate
+  // instead of reasoning symbolically. Pass 1 has already kept them out of
+  // compute and out of divide and remainder.
+  bool checkProgramIdUses(Operation *op, DenseSet<Operation *> &seen) {
+    if (!seen.insert(op).second)
+      return true;
+    for (OpOperand &use : op->getUses()) {
+      Operation *user = use.getOwner();
+      Value operand = use.get();
+      // A compare's result is a mask lane, not a number: widened and added to
+      // an address it would be a step, not a line.
+      if (getElementTypeOrSelf(operand.getType()).isInteger(1) &&
+          !isa<arith::AndIOp, SplatOp, BroadcastOp, ExpandDimsOp, LoadOp,
+               StoreOp>(user))
+        return reject(user, "a compare of a program ID may reach only a load "
+                            "or store mask");
+      if (auto load = dyn_cast<LoadOp>(user)) {
+        if (operand != load.getPtr() && operand != load.getMask())
+          return reject(user, "a program ID reaches a load other than through "
+                              "its pointer or mask");
+        continue;
+      }
+      if (auto store = dyn_cast<StoreOp>(user)) {
+        if (operand != store.getPtr() && operand != store.getMask())
+          return reject(user, "a program ID reaches a store other than "
+                              "through its pointer or mask");
+        continue;
+      }
+      if (auto mul = dyn_cast<arith::MulIOp>(user)) {
+        Value other = mul.getLhs() == operand ? mul.getRhs() : mul.getLhs();
+        if (mul.getLhs() == mul.getRhs() || dependsOnProgramId(other))
+          return reject(user, "a product of program IDs is not affine in them");
+      } else if (auto andi = dyn_cast<arith::AndIOp>(user)) {
+        if (!getElementTypeOrSelf(andi.getType()).isInteger(1))
+          return reject(user, "a bitwise and of a program ID is not affine "
+                              "in it");
+      } else if (!isa<arith::AddIOp, arith::SubIOp, arith::ExtSIOp,
+                      arith::IndexCastOp, arith::CmpIOp, SplatOp, BroadcastOp,
+                      ExpandDimsOp, AddPtrOp>(user)) {
+        // Unsigned extension and truncation are left out: on a negative or
+        // wide value they are not affine.
+        return reject(user,
+                      "a program ID reaches " + user->getName().getStringRef() +
+                          ", which does not keep it affine (allowed: add, "
+                          "subtract, multiply by a constant, sign extension, "
+                          "splat, broadcast, expand_dims, addptr, and compares "
+                          "joined by and in a mask)");
+      }
+      if (!checkProgramIdUses(user, seen))
+        return false;
+    }
+    return true;
+  }
+
+  // The coefficients of the program IDs in a pointer's offsets, which must be
+  // the same in every lane. `offsets` are the lanes at cell (0, 0, 0).
+  bool offsetCoefficients(Operation *op, Value ptr, ArrayRef<int64_t> offsets,
+                          std::array<int64_t, 3> &pid) {
+    for (int axis = 0; axis < 3; ++axis) {
+      std::optional<PointerLanes> moved = evaluatePointer(ptr, unitCell(axis));
+      if (!moved)
+        return reject(op, "cannot evaluate the pointer at another grid cell");
+      ArrayRef<int64_t> lanes = moved->offsets.values;
+      pid[axis] = lanes[0] - offsets[0];
+      for (size_t lane = 0; lane < lanes.size(); ++lane)
+        if (lanes[lane] - offsets[lane] != pid[axis])
+          return reject(op, "the program ID term of the pointer differs "
+                            "between lanes");
+    }
+    return true;
+  }
+
+  // The compares `value` joins with and, carried to `value`'s shape.
+  bool collectCompares(Operation *at, Value value,
+                       SmallVectorImpl<Compare> &out) {
+    Operation *def = value.getDefiningOp();
+    SmallVector<int64_t> shape;
+    if (auto type = dyn_cast<RankedTensorType>(value.getType()))
+      shape.assign(type.getShape().begin(), type.getShape().end());
+    if (auto andi = dyn_cast_or_null<arith::AndIOp>(def))
+      return collectCompares(at, andi.getLhs(), out) &&
+             collectCompares(at, andi.getRhs(), out);
+    if (isa_and_nonnull<SplatOp, ExpandDimsOp, BroadcastOp>(def)) {
+      size_t first = out.size();
+      if (!collectCompares(at, def->getOperand(0), out))
+        return false;
+      for (Compare &compare : llvm::drop_begin(out, first))
+        compare.diff = follow(def, compare.diff, shape);
+      return true;
+    }
+    auto cmp = dyn_cast_or_null<arith::CmpIOp>(def);
+    if (!cmp)
+      return reject(def ? def : at, "a mask with program IDs must be "
+                                    "compares joined by and");
+    auto diffAt = [&](std::array<int64_t, 3> cell)
+        -> std::optional<SmallVector<int64_t>> {
+      std::optional<LaneValues> lhs = evaluateLanes(cmp.getLhs(), cell);
+      std::optional<LaneValues> rhs = evaluateLanes(cmp.getRhs(), cell);
+      if (!lhs || !rhs || lhs->values.size() != rhs->values.size())
+        return std::nullopt;
+      SmallVector<int64_t> diff;
+      for (auto [l, r] : llvm::zip(lhs->values, rhs->values))
+        diff.push_back(l - r);
+      return diff;
+    };
+    std::optional<SmallVector<int64_t>> diff = diffAt(kCell0);
+    if (!diff)
+      return reject(cmp, "a mask compare of values not known at compile "
+                         "time");
+    Compare compare{cmp, LaneValues{shape, *diff}, {}};
+    for (int axis = 0; axis < 3; ++axis) {
+      std::optional<SmallVector<int64_t>> moved = diffAt(unitCell(axis));
+      if (!moved)
+        return reject(cmp, "cannot evaluate a mask compare at another grid "
+                           "cell");
+      compare.pid[axis] = (*moved)[0] - (*diff)[0];
+      for (size_t lane = 0; lane < diff->size(); ++lane)
+        if ((*moved)[lane] - (*diff)[lane] != compare.pid[axis])
+          return reject(cmp, "the program ID term of a mask compare differs "
+                             "between lanes");
+    }
+    out.push_back(std::move(compare));
+    return true;
+  }
+
+  // The bounds of a mask with program IDs, per axis of the block, into
+  // access.validLo / validHi. Each compare must be `lane index + e < 0` (or
+  // <=, >, >=, and with the index negated) along one axis, where e is affine
+  // in the program IDs: a bound -e (+1) on that axis. One side of one axis
+  // takes at most one moving bound (the host can't take a min of two).
+  bool maskBounds(Operation *op, Value mask, Access &access) {
+    SmallVector<Compare> compares;
+    if (!collectCompares(op, mask, compares))
+      return false;
+    unsigned rank = access.shape.size();
+    access.validLo.assign(rank, Affine{});
+    access.validHi.clear();
+    for (int64_t dim : access.shape)
+      access.validHi.push_back(Affine{dim, {}});
+    SmallVector<bool> loSet(rank, false), hiSet(rank, false);
+    for (Compare &compare : compares) {
+      ArrayRef<int64_t> diff = compare.diff.values;
+      SmallVector<int64_t> slope(rank, 0), stride(rank, 1);
+      for (int d = rank - 2; d >= 0; --d)
+        stride[d] = stride[d + 1] * access.shape[d + 1];
+      for (unsigned d = 0; d < rank; ++d)
+        if (access.shape[d] > 1)
+          slope[d] = diff[stride[d]] - diff[0];
+      for (int64_t lane = 0; lane < int64_t(diff.size()); ++lane) {
+        int64_t expected = diff[0];
+        for (unsigned d = 0; d < rank; ++d)
+          expected += slope[d] * (lane / stride[d] % access.shape[d]);
+        if (diff[lane] != expected)
+          return reject(compare.op, "a mask compare that is not one bound "
+                                    "along one axis of the block");
+      }
+      SmallVector<unsigned> axes;
+      for (unsigned d = 0; d < rank; ++d)
+        if (slope[d] != 0)
+          axes.push_back(d);
+      if (axes.size() != 1 || std::abs(slope[axes[0]]) != 1)
+        return reject(compare.op, "a mask compare that is not one bound "
+                                  "along one axis of the block");
+      unsigned axis = axes[0];
+      Affine e{diff[0], compare.pid};
+      bool up = slope[axis] == 1, lo;
+      Affine bound;
+      using P = arith::CmpIPredicate;
+      switch (compare.op.getPredicate()) {
+      case P::slt:
+        lo = !up, bound = up ? e.negated() : e.plus(1);
+        break;
+      case P::sle:
+        lo = !up, bound = up ? e.negated().plus(1) : e;
+        break;
+      case P::sgt:
+        lo = up, bound = up ? e.negated().plus(1) : e;
+        break;
+      case P::sge:
+        lo = up, bound = up ? e.negated() : e.plus(1);
+        break;
+      default:
+        return reject(compare.op, "a mask with program IDs takes signed "
+                                  "less or greater compares only");
+      }
+      Affine &side = lo ? access.validLo[axis] : access.validHi[axis];
+      bool &set = lo ? loSet[axis] : hiSet[axis];
+      if (set && (side.moves() || bound.moves()))
+        return reject(compare.op, "two bounds on one side of an axis in a "
+                                  "mask with program IDs");
+      if (set)
+        side.c0 =
+            lo ? std::max(side.c0, bound.c0) : std::min(side.c0, bound.c0);
+      else
+        side = bound;
+      set = true;
+    }
+    // At cell (0, 0, 0) the clamped bounds are the mask's box.
+    bool empty = false;
+    for (unsigned d = 0; d < rank; ++d)
+      empty |= std::clamp<int64_t>(access.validLo[d].c0, 0, access.shape[d]) >=
+               std::clamp<int64_t>(access.validHi[d].c0, 0, access.shape[d]);
+    for (unsigned d = 0; d < rank && !empty; ++d)
+      if (std::clamp<int64_t>(access.validLo[d].c0, 0, access.shape[d]) !=
+              access.valid.lo[d] ||
+          std::clamp<int64_t>(access.validHi[d].c0, 0, access.shape[d]) !=
+              access.valid.hi[d])
+        return reject(op, "a mask whose bounds disagree with its lanes");
+    return true;
+  }
+
   // ---- memory facts ------------------------------------------------------
 
   std::optional<Access> analyze(Operation *op) {
@@ -133,17 +433,17 @@ struct Assigner {
       return reject(op, "a block of more than 65536 lanes (256x256) is over "
                         "the evaluator's limit"),
              std::nullopt;
-    std::optional<PointerLanes> pointer = evaluatePointer(ptr);
+    std::optional<PointerLanes> pointer = evaluatePointer(ptr, kCell0);
     if (!pointer)
-      return reject(op, dependsOnProgramId(ptr)
-                            ? "the pointer depends on a program id (a program "
-                              "grid is not supported yet)"
-                            : "cannot prove a pointer that is a kernel "
-                              "argument plus compile-time offsets"),
+      return reject(op, "cannot prove a pointer that is a kernel argument "
+                        "plus compile-time offsets"),
              std::nullopt;
     access.arg = pointer->base;
     ArrayRef<int64_t> offsets = pointer->offsets.values;
     access.offset = offsets[0];
+    if (dependsOnProgramId(ptr) &&
+        !offsetCoefficients(op, ptr, offsets, access.offsetPid))
+      return std::nullopt;
     if (access.vector()) {
       access.colStride = 1;
       access.rowStride = lanes > 1 ? offsets[1] - offsets[0] : 1;
@@ -168,15 +468,13 @@ struct Assigner {
                         "from the argument"),
              std::nullopt;
     if (mask) {
-      std::optional<LaneBox> box = maskBox(mask);
+      std::optional<LaneBox> box = maskBox(mask, kCell0);
       if (!box)
-        return reject(op, dependsOnProgramId(mask)
-                              ? "the mask depends on a program id (a program "
-                                "grid is not supported yet)"
-                              : "a mask that is not one compile-time "
-                                "rectangle"),
+        return reject(op, "a mask that is not one compile-time rectangle"),
                std::nullopt;
       access.valid = *box;
+      if (dependsOnProgramId(mask) && !maskBounds(op, mask, access))
+        return std::nullopt;
     } else {
       access.valid.lo.assign(access.shape.size(), 0);
       access.valid.hi.assign(access.shape.begin(), access.shape.end());
@@ -247,7 +545,7 @@ struct Assigner {
   SlotAttr memorySlot(Operation *at, const Access &access, int64_t row,
                       int64_t col, SlotRole role, VectorLayout layout,
                       bool transposed, Type tileDtype) {
-    SmallVector<int64_t> block, valid;
+    SmallVector<int64_t> block, valid, validPid;
     int64_t offset;
     auto clip = [&](int64_t lo, int64_t hi, int64_t origin, int64_t extent,
                     int64_t &outLo, int64_t &outHi) {
@@ -266,6 +564,13 @@ struct Assigner {
       valid = lo == hi ? SmallVector<int64_t>{0, 0, 0, 0}
                        : SmallVector<int64_t>{lo, 0, hi, 1};
       offset = access.offset + origin * access.rowStride;
+      if (access.validMoves()) {
+        // Unclamped and tile-local; the host clamps per cell.
+        const Affine &lo = access.validLo[0], &hi = access.validHi[0];
+        valid = {lo.c0 - origin, 0, hi.c0 - origin, 1};
+        validPid = {lo.pid[0], lo.pid[1], lo.pid[2], 0, 0, 0,
+                    hi.pid[0], hi.pid[1], hi.pid[2], 0, 0, 0};
+      }
     } else {
       int64_t r0 = row * kTile, c0 = col * kTile;
       int64_t rows = std::min(kTile, access.shape[0] - r0);
@@ -278,7 +583,17 @@ struct Assigner {
                   ? SmallVector<int64_t>{0, 0, 0, 0}
                   : SmallVector<int64_t>{rlo, clo, rhi, chi};
       offset = access.offset + r0 * access.rowStride + c0 * access.colStride;
+      if (access.validMoves()) {
+        valid = {access.validLo[0].c0 - r0, access.validLo[1].c0 - c0,
+                 access.validHi[0].c0 - r0, access.validHi[1].c0 - c0};
+        for (const Affine *field : {&access.validLo[0], &access.validLo[1],
+                                    &access.validHi[0], &access.validHi[1]})
+          validPid.append(field->pid.begin(), field->pid.end());
+      }
     }
+    SmallVector<int64_t> offsetPid;
+    if (llvm::any_of(access.offsetPid, [](int64_t c) { return c != 0; }))
+      offsetPid.assign(access.offsetPid.begin(), access.offsetPid.end());
     if (offset < 0) {
       reject(at, "a tile whose first element is before the argument");
       return {};
@@ -288,9 +603,9 @@ struct Assigner {
         llvm::function_ref<InFlightDiagnostic()>(emitError), at->getContext(),
         int32_t(0), SlotKind::memory, int32_t(access.arg.getArgNumber()), role,
         offset, access.rowStride, access.colStride, ArrayRef<int64_t>(block),
-        ArrayRef<int64_t>(valid), ArrayRef<int64_t>(), ArrayRef<int64_t>(),
-        access.other, DenseIntElementsAttr(), layout, transposed,
-        access.hostDtype, tileDtype);
+        ArrayRef<int64_t>(valid), ArrayRef<int64_t>(offsetPid),
+        ArrayRef<int64_t>(validPid), access.other, DenseIntElementsAttr(),
+        layout, transposed, access.hostDtype, tileDtype);
   }
 
   // Numbers a slot: identical input slots (one tile read the same way twice)
@@ -606,6 +921,13 @@ struct Assigner {
     if (!func.getBody().hasOneBlock())
       return reject(func, "slot assignment requires a single straight-line "
                           "entry block");
+    DenseSet<Operation *> seen;
+    WalkResult pids = func.walk([&](GetProgramIdOp pid) {
+      return checkProgramIdUses(pid, seen) ? WalkResult::advance()
+                                           : WalkResult::interrupt();
+    });
+    if (pids.wasInterrupted())
+      return false;
     SmallVector<Operation *> memoryOps;
     bool ok = true;
     func.walk([&](Operation *op) {
