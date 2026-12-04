@@ -1,11 +1,13 @@
-# Driver half of the Atlas backend for Triton (stub).
+# Driver half of the Atlas backend for Triton.
 #
 # Triton uses exactly one active driver (triton v3.9.0 python/triton/runtime/driver.py), so this one is active
 # only when TRITON_ATLAS_TARGET is set; the NVIDIA and AMD drivers stay usable otherwise.
 # TRITON_ATLAS_TARGET picks what the backend delivers:
 #   virtual  compile only, the deliverable is Atlas virtual IR (CompiledKernel.asm["atlas_virtual"])
-#   npu      run on npu_model (phase 2 of the plan; not implemented yet)
+#   npu      compile to an Atlas program (CompiledKernel.asm["atlas_program"]) and run kernel[grid](...) on
+#            penguin-perfmodel (npu.py); torch tensors on the CPU stand in for device memory
 # The hooks are DriverBase's (triton v3.9.0 python/triton/backends/driver.py:114-157).
+import json
 import os
 import warnings
 
@@ -30,8 +32,13 @@ class AtlasUtils:
 
     @staticmethod
     def load_binary(name, kernel, shared, device):
-        # (module, function, n_regs, n_spills, n_max_threads), as CompiledKernel expects
-        return (None, name, 0, 0, 1)
+        # (module, function, n_regs, n_spills, n_max_threads), as CompiledKernel expects. For a kernel compiled for
+        # npu, `kernel` is the atlas_program stage's JSON and the function is that program, parsed; a virtual kernel's
+        # IR has nothing to run. Module None means nothing to unload. num_warps means nothing on Atlas, so no limit
+        # on threads: Triton's default num_warps=4 (an autotuner's triton.Config) compiles too.
+        text = kernel.decode() if isinstance(kernel, bytes) else kernel
+        program = json.loads(text) if text.lstrip().startswith("{") else name
+        return (None, program, 0, 0, 1 << 30)
 
 
 class AtlasDriver(DriverBase):
@@ -63,7 +70,7 @@ class AtlasDriver(DriverBase):
         return torch.device("cpu")
 
     def get_benchmarker(self):
-        raise NotImplementedError("benchmarking comes with npu_model's timed run (phase 5 of the plan)")
+        raise NotImplementedError("benchmarking comes with the model's cycle count")
 
     def get_current_device(self):
         return 0
@@ -80,10 +87,27 @@ class AtlasDriver(DriverBase):
 
     @staticmethod
     def launcher_cls(src, metadata):
+        # The kernel's own target, not TRITON_ATLAS_TARGET now: Triton keeps a kernel compiled under virtual.
+        if metadata.target.arch != "npu":
 
-        def launch(gridX, gridY, gridZ, stream, function, *args):
-            raise NotImplementedError(f"Atlas kernel {function!r}, grid ({gridX}, {gridY}, {gridZ}): "
-                                      f"TRITON_ATLAS_TARGET={_target()} cannot launch yet "
-                                      "(virtual mode compiles only; npu mode comes in phase 2)")
+            def refuse(gridX, gridY, gridZ, stream, function, *args):
+                raise NotImplementedError(f"Atlas kernel {metadata.name}: compiled for {metadata.target.arch}, which "
+                                          "compiles only; set TRITON_ATLAS_TARGET=npu before its first call to launch")
+
+            return refuse
+
+        from . import npu
+
+        manifest = json.loads(metadata.ttatlas_kernel)
+        # The kernel's runtime arguments are the signature's non-constexpr entries; the manifest's `arg` indexes them.
+        runtime = [i for i, kind in enumerate(src.signature.values()) if kind != "constexpr"]
+
+        def launch(gridX, gridY, gridZ, stream, function, packed_metadata, launch_metadata, enter_hook, exit_hook,
+                   *args):
+            if enter_hook is not None:
+                enter_hook(launch_metadata)
+            npu.launch(metadata.name, manifest, function, (gridX, gridY, gridZ), [args[i] for i in runtime])
+            if exit_hook is not None:
+                exit_hook(launch_metadata)
 
         return launch
