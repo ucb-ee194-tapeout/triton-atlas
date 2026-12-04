@@ -122,8 +122,11 @@ def _instruction(row, inventory, isa):
     return instruction
 
 
-def run(program_json, initial, dram_base, *, max_cycles=500_000):
+def run(program_json, initial, dram_base, *, max_cycles=500_000, on_statistics=None):
     """Execute an emitted Atlas program and return ``(cycles, dram_bytes)``.
+
+    If supplied, ``on_statistics`` receives the simulator's statistics as a
+    dictionary before completion and runtime error checks.
 
     ``ATLAS_MODEL_ROOT`` must point at the documented model revision and
     ``ATLAS_MLIR_ROOT`` at the matching atlas-mlir checkout.  The caller owns
@@ -165,6 +168,8 @@ def run(program_json, initial, dram_base, *, max_cycles=500_000):
             try:
                 simulation.run(max_cycles=max_cycles)
                 stats = simulation.get_stats()
+                if on_statistics is not None:
+                    on_statistics(dataclasses.asdict(stats))
                 if not state.halted or stats.runtime_errors:
                     raise RuntimeError(f"npu_model did not complete cleanly: halted={state.halted}, errors={stats.runtime_errors}")
                 return stats.cycles, bytes(state.read_dram(dram_base, len(initial)).tolist())

@@ -20,7 +20,8 @@ import triton
 import triton.language as tl
 
 from triton_atlas_backend.autotune import AtlasAutotuner, Candidate
-from triton_atlas_backend.boundary import pack_input_tile
+from triton_atlas_backend.boundary import SLOT_BYTES, pack_inputs
+from triton_atlas_backend.npu_model import MODEL_REVISION
 
 
 def _deterministic_inputs():
@@ -475,19 +476,12 @@ def _initial_image(workload: Workload, program: Mapping[str, Any]) -> bytes:
     input_base = manifest["dram_base"]["input"]
     output_base = manifest["dram_base"]["output"]
     model_base = input_base - 1024
-    end = max(
-        input_base + 2048 * max((slot["index"] for slot in manifest["inputs"]), default=-1) + 2048,
-        output_base + 2048 * max((slot["index"] for slot in manifest["outputs"]), default=-1) + 2048,
-    ) + 1024
+    end = output_base + SLOT_BYTES * len(manifest["outputs"]) + 1024
     image = bytearray(b"\xa5" * (end - model_base))
-    for slot in manifest["inputs"]:
-        if slot["kind"] == "memory":
-            packed = pack_input_tile(slot, workload.inputs[slot["arg"]])
-            offset = input_base + slot["index"] * 2048 - model_base
-            image[offset:offset + len(packed)] = packed
-    for slot in manifest["outputs"]:
-        offset = output_base + slot["index"] * 2048 - model_base
-        image[offset:offset + 2048] = b"\xcd" * 2048
+    image[input_base - model_base:output_base - model_base] = pack_inputs(manifest, workload.inputs)
+    output_bytes = SLOT_BYTES * len(manifest["outputs"])
+    output_offset = output_base - model_base
+    image[output_offset:output_offset + output_bytes] = b"\xcd" * output_bytes
     return bytes(image)
 
 
@@ -497,7 +491,9 @@ def _guard_validator(_workload: Workload):
         input_base = manifest["dram_base"]["input"]
         output_base = manifest["dram_base"]["output"]
         model_base = input_base - 1024
-        output_end = output_base - model_base + 2048 * len(manifest["outputs"])
+        output_end = output_base - model_base + SLOT_BYTES * len(manifest["outputs"])
+        if len(memory) != output_end + 1024:
+            raise ValueError("returned memory image has the wrong length")
         if any(byte != 0xA5 for byte in memory[:input_base - model_base]):
             raise ValueError("pre-kernel guard changed")
         if any(byte != 0xA5 for byte in memory[output_end:]):
@@ -528,9 +524,13 @@ def main() -> int:
     reports = []
     for workload in workloads:
         tuner = AtlasAutotuner(workload.candidates, atlas_bin=args.atlas_bin, triton_atlas_opt=args.triton_atlas_opt)
+        measurements = []
         try:
             result = tuner.tune(
-                lambda _candidate, program: _initial_image(workload, program), validator=_guard_validator(workload)
+                lambda _candidate, program: _initial_image(workload, program),
+                validator=_guard_validator(workload),
+                on_measurement=measurements.append,
+                collect_statistics=True,
             )
             reports.append({
                 "workload": workload.name,
@@ -539,8 +539,13 @@ def main() -> int:
                 "measurements": [item.as_dict() for item in result.measurements],
             })
         except RuntimeError as error:
-            reports.append({"workload": workload.name, "status": "no_valid_candidate", "error": str(error)})
-    report = {"model_revision": "337e9f249f938a1dff007ddf8a763e5cd4b3aa2b", "workloads": reports}
+            reports.append({
+                "workload": workload.name,
+                "status": "no_valid_candidate",
+                "error": str(error),
+                "measurements": [item.as_dict() for item in measurements],
+            })
+    report = {"model_revision": MODEL_REVISION, "workloads": reports}
     if args.report:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2, default=str))

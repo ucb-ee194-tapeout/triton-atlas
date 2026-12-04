@@ -45,6 +45,8 @@ class Measurement:
     elapsed_ms: float | None = None
     error: str | None = None
     program: dict[str, Any] | None = None
+    structural_validation: str = "not_run"
+    simulator_statistics: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -141,26 +143,35 @@ class AtlasAutotuner:
         *,
         validator: Callable[[Candidate, Mapping[str, Any], bytes], None] | None = None,
         on_measurement: Callable[[Measurement], None] | None = None,
+        collect_statistics: bool = False,
     ) -> TuneResult:
         """Measure all candidates and return the lowest-cycle candidate."""
         measurements: list[Measurement] = []
         for candidate in self.candidates:
             started = time.perf_counter()
             measurement = Measurement(name=candidate.name, status="rejected")
+
+            def record_statistics(statistics: dict[str, Any]) -> None:
+                measurement.simulator_statistics = statistics
+
             try:
                 program = self._compile(candidate, dram_base=self.dram_base)
+                measurement.program = program
                 model_initial = initial(candidate, program) if callable(initial) else bytes(initial)
+                run_options = {"on_statistics": record_statistics} if collect_statistics else {}
                 cycles, memory = npu_model.run(
                     program,
                     model_initial,
                     self.model_dram_base,
                     max_cycles=self.max_cycles,
+                    **run_options,
                 )
-                if validator is not None:
-                    validator(candidate, program, memory)
-                measurement.status = "ok"
                 measurement.cycles = cycles
-                measurement.program = program
+                if validator is not None:
+                    measurement.structural_validation = "failed"
+                    validator(candidate, program, memory)
+                    measurement.structural_validation = "passed"
+                measurement.status = "ok"
             except Exception as error:  # candidates are user-supplied search points
                 measurement.error = f"{type(error).__name__}: {error}"
             measurement.elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
