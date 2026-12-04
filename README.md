@@ -55,6 +55,130 @@ Rules behind every number:
 - **Ratio convention**: "Nx faster" is native cycles divided by Triton cycles. Above 1 means the Triton kernel took fewer cycles.
 - **Host fixes**: see Setup A.5. Fixes 1+2 and the row-copy packer remove overhead that route B itself added. They are **parity** with native and are not counted as a gain.
 
+## End to end, and the handoff: where triton-atlas stops and atlas-mlir starts
+*Outcome: triton-atlas hands atlas-mlir one text file of **Atlas virtual IR** (the `atlas.virtual_*` dialect: no registers, no timing). atlascc's own path hands atlas-mlir the same kind of file, from Merlin, and both use atlas-mlir at the same commit (`79fd101`). So the two arms differ only in what is written in that file; everything after it is atlas-mlir's.*
+
+```mermaid
+flowchart TB
+  %% ---------- atlascc front end (shared by both arms) ----------
+  subgraph ATC["atlascc front end (atlascc's code, both arms)"]
+    EXP["PyTorch layer export<br/>e.g. perf_kernels:matmul 64x256x512"] --> CAP["capture + Merlin<br/>host/device split"]
+    EXP --> REF["atlascc reference output<br/>output_000.bin, expected hash"]
+  end
+
+  %% ---------- native arm ----------
+  subgraph NAT["Native arm: atlascc default lowering"]
+    TV["tile IR from Merlin → atlas-mlir<br/>lower-atlas-tile-to-virtual<br/>(one 32x32 output tile, K=256)"] --> UNS["atlas-mlir 79fd101<br/>reuse-atlas-immutable-weights +<br/>--atlas-compile-unscheduled<br/>+ errata/image check"]
+    UNS --> NP["tile program, 168 words<br/>run 32 times"]
+  end
+  CAP -- "every qlinear route B does not replace" --> TV
+
+  %% ---------- triton-atlas ----------
+  subgraph TRI["Triton arm: triton-atlas (ours)"]
+    K["hand-written @triton.jit qlinear<br/>+ configs: BM, BN, BK, MXU, options"] --> TTIR["Triton front end: TTIR"]
+    TTIR --> P17["our passes 1-7<br/>check, linalg, FP8/BF16,<br/>32x32 tiles, DRAM slots"]
+    P17 --> VIR["Atlas virtual IR + kernel manifest<br/>kernel.virtual.mlir"]
+  end
+
+  %% ---------- atlas-mlir for the Triton arm ----------
+  subgraph AM["atlas-mlir 79fd101 (atlascc's back end)"]
+    SCH["--atlas-compile<br/>DMA, schedulers, spill, registers, timing"] --> FIN["finalize handoff<br/>(ours: strip our tags)"] --> EMI["atlas-emit"]
+  end
+  VIR == "HANDOFF: .mlir text" ==> SCH
+  EMI --> PB["program.bin + manifest.json<br/>tuned: 2,094 words, grid 1x2x1<br/>errata check in the tuner"]
+
+  %% ---------- D3: autotuning on the model ----------
+  subgraph D3G["D3 Autotuning (model only)"]
+    LCH["our launcher: npu.launch<br/>on penguin-perfmodel"] --> CHK["byte-check vs atlascc reference"]
+    CHK --> AT["@triton.autotune ranks by model cycles<br/>48 configs, winner 64x256x128 MXU1"]
+  end
+  PB -- "every config" --> LCH
+  REF -.-> CHK
+  AT -- "winner, or CONFIG= to rebuild it" --> K
+
+  %% ---------- D1: inside atlascc's deploy ----------
+  subgraph DEP["atlascc deploy + route B (D1)"]
+    RB["route B overlay: ATLAS_TRITON_REGION<br/>replaces matching qlinear groups<br/>(first match, or per shape);<br/>packer + launch loop calling<br/>atlas_host_start/wait"]
+    LNK["atlascc deploy (atlas-mlir):<br/>link + EXACT gate + negative<br/>chip.elf"]
+  end
+  PB -- "winner" --> RB --> LNK
+  NP --> LNK
+  CAP -- "rest of the model unchanged" --> LNK
+  REF -.-> LNK
+
+  %% ---------- FireSim and metrics ----------
+  FS["FireSim TL100 on F2<br/>C_run, C_atlas, 228 PMU counters,<br/>output hash"]
+  LNK --> FS
+  REF -. "hash must match" .-> FS
+  FS --> R1["D1 results: Atlas time, whole run,<br/>launches, gains W1-W5"]
+  FS --> R2["D2 roofline + scorecard<br/>OI, roofline efficiency, amplification,<br/>busy, streamed utilization<br/>(counts under check)"]
+  FS --> R3["D3 check: FireSim ranking<br/>vs the model's ranking"]
+
+  %% ---------- D2 resident utilization (in progress) ----------
+  subgraph RES["D2 compute utilization, data on chip (in progress)"]
+    RV["both arms' virtual IR,<br/>boundary rewritten to pinned slots"] --> R2E["atlas-mlir 2e99219 --atlas-compile,<br/>same flags both arms, 0 DMA"] --> PRE["our DMA preload (P_in), compute window (P_compute, 0 DMA),<br/>readout (P_out, hand-written)<br/>FireSim pending"]
+  end
+  VIR -.-> RV
+  TV -.-> RV
+  REF -. "hash must match" .-> PRE
+  PRE --> R2U["D2 kernel utilization (resident)"]
+
+  classDef d1 fill:#dbeafe,stroke:#1d4ed8,color:#111;
+  classDef d2 fill:#dcfce7,stroke:#15803d,color:#111;
+  classDef d3 fill:#fef3c7,stroke:#b45309,color:#111;
+  classDef ours fill:#f3e8ff,stroke:#7e22ce,color:#111;
+  class RB,LNK,R1 d1;
+  class R2,RV,R2E,PRE,R2U d2;
+  class LCH,CHK,AT,R3 d3;
+  class K,TTIR,P17,VIR,FIN ours;
+```
+
+Legend: purple = triton-atlas (ours); blue = used by Deliverable 1 (FireSim inside atlascc's deploy); green = Deliverable 2 (roofline, scorecard, utilization); amber = Deliverable 3 (autotuning). Uncoloured boxes are atlascc's or atlas-mlir's code; the one purple box inside atlas-mlir (finalize handoff) is our pass run between atlas-mlir's tools. Solid arrows run on every presented result; dotted arrows are checks against atlascc's reference or the in-progress resident path.
+
+Which deliverable uses which path:
+
+| Deliverable | Path in the diagram | Where it runs | Numbers |
+|---|---|---|---|
+| D1 hand-tuned kernel inside atlascc | triton-atlas → atlas-mlir `--atlas-compile` → route B → atlascc link and gate → FireSim; native arm through `--atlas-compile-unscheduled` → same link → FireSim | FireSim TL100 | C_atlas, C_run, launches; section 1 |
+| D2 roofline and scorecard | the D1 runs plus native-only atlascc workload runs (suites N, O, Q), scored with the atlascc team's definitions from the PMU counters; window, compulsory-byte and busy counts under check | FireSim TL100 | section 2 |
+| D2 compute utilization, data on chip | both arms' virtual IR (ours from pass 7; atlascc's Merlin tile IR) → boundary rewritten to pinned slots → atlas-mlir `2e99219` `--atlas-compile`, same flags both arms (so arm A is atlascc's tile under the same pipeline as ours, not the binary atlascc's deploy ships) → our preload, compute window, readout | model now; FireSim pending | model only: kernel utilization (atlascc definition, both MXUs) 13.3 % atlascc tile vs 11.4 % ours; of one MXU 26.6 % vs 22.8 %; both arms on MXU1 (atlascc's R1-R4 used MXU0) |
+| D3 autotuning | triton-atlas → atlas-mlir → our launcher on penguin-perfmodel → byte check → `@triton.autotune`; the winner then goes down the D1 path | penguin-perfmodel (model only); ranking checked on FireSim | section 3 |
+
+**The handoff point.** The last step on our side is pass 7, `convert-triton-to-atlas-virtual`. Its output is the file atlas-mlir reads: `npu.emit()` writes it to `kernel.virtual.mlir` and runs `atlas-opt kernel.virtual.mlir --allow-unregistered-dialect --atlas-compile` on it (section A.2.6). Nothing else crosses into atlas-mlir: no linalg, no TTIR, no register numbers, no schedule.
+
+**What is in the handed-off file** (perf_kernels tuned kernel, 64×256×128 on MXU1; Triton cache entry `qlinear.atlas_virtual`, 435 lines):
+- one argument-free `func.func @qlinear() -> !atlas.virtual_state`, with `atlas.input_dram_base` / `atlas.output_dram_base`;
+- **88 `atlas.virtual_input_*`** ops, one per 2 KiB DRAM slot: 80 FP8 and 8 BF16; the split 16 activation (2 row tiles × 8 K tiles) + 64 weight (8 K tiles × 8 column tiles) + 8 scale tiles follows from the blocks and **16 `atlas.virtual_output_bf16`** ops;
+- the compute as tile ops in program order, e.g. `atlas.virtual_mxu_load_weight` → `virtual_mxu_reset` / accumulate → `virtual_mxu_readout_bf16`, then VPU ops for the scale, all threaded on one state token;
+- our metadata as attributes atlas-mlir ignores: the kernel manifest `ttatlas.kernel` (slot table: which kernel argument, offset, strides, block, valid region, dtypes; numerics options and rules) and `ttatlas.*` option tags (`matmul_unit = "mxu1"`, `add_rounding = "rne"`, ...). This is why atlas-opt needs `--allow-unregistered-dialect`.
+
+**What atlas-mlir does with it** (all atlascc's code; section A.2.6): turns slot inputs and outputs into DMA, schedules, spills to on-chip memory, allocates registers, inserts DMA waits and fills branch delay slots, and verifies. Then our one small pass `ttatlas-finalize-machine-handoff` deletes our `ttatlas.*` tags (it refuses if anything non-Atlas remains), and `atlas-emit --program-json` prints the instruction words. For this kernel: **2,094 words**.
+
+**What comes back and goes into atlascc's deploy:**
+- `program.bin`: the 2,094 words, little-endian;
+- `manifest.json`: our kernel manifest plus `"grid": [1,2,1]` (2 launches). Route B's host code reads it to pack the 88 input slots and unpack the 16 output slots.
+
+**Who launches the kernel? Two different launchers, for two different jobs.** Compile and run are separate handoffs.
+- **Compile time (always):** we hand atlas-mlir the virtual IR file, as above, and take back `program.bin`. atlas-mlir never launches anything; it only compiles.
+- **Run time on penguin-perfmodel (autotuning only):** triton-atlas has its own launcher. `kernel[grid](...)` under `TRITON_ATLAS_TARGET=npu` goes to `driver.py` `launcher_cls` → `npu.launch(name, manifest, program, grid, args)`, which packs torch CPU tensors into the slot window, runs each grid cell on penguin-perfmodel and unpacks the result. It refuses a grid whose result depends on run order. This is what `do_bench` and `@triton.autotune` time.
+- **Run time on FireSim (every presented number):** our launcher is **not** used. The chip runs atlascc's generated host C. Route B (our overlay of atlas-mlir's application generator, `atlas_mlir_native` as vendored in atlascc: changed `authored_application.py`, `authored_capture.py`, `mixed_authored.py`, `model_import.py`, `source_ops.py`, `static_quantize.py`, `reference_eval/export_io.py`, new `triton_region.py`, `bias_route.py`) changes that host C for the marked layers (single-kernel mode: the first matching qlinear group; multi-region mode: every qlinear whose shape has a kernel): it emits a packer that copies the host buffers into the 88 slots following `manifest.json`, then calls atlas-mlir's runtime launch functions `atlas_host_start` / `atlas_host_wait` (from atlas-mlir `runtime/atlas_host.c`, compiled into the capsule), the same ones native uses, once per grid cell (2 launches), then unpacks the 16 output slots. What our overlay emits is the packer `atlas_region_pack` (line 646) and the loop that calls the launch functions, `atlas_phase_1` (lines 749-780, start at 778, wait at 779). Native's tile call uses the same two functions (`atlas_tile_0`, `atlas_phase_1`, lines 496-537, 565-598).
+
+**atlascc's own path, same layer.** atlas-mlir lowers Merlin's tile input to virtual IR (`func.func @forward`, 16 `virtual_input_fp8`, 1 `virtual_output_bf16`, 55 lines: one 32×32 output tile, K=256) and atlas-mlir compiles it to a 168-word program run 32 times. **atlascc does not use the same atlas-mlir pipeline as we do.** atlascc's deploy compiles the tile (model_executor → Merlin out-of-tree compile → `tools/compile.py`) with `convert-merlin-input-to-atlas-tile`, `lower-atlas-tile-to-virtual`, `reuse-atlas-immutable-weights`, then **`--atlas-compile-unscheduled`**, then `convert-atlas-to-llvm` and atlas-emit. atlas-mlir's header calls `--atlas-compile-unscheduled` "the native binding's qualification lowering": the same spilling, lowering and verifiers, but no boundary DMA scheduling, no virtual or stream scheduling; delays go in source order. Our kernels go through `--atlas-compile`, which adds the virtual scheduler and the stream scheduler. Both are atlas-mlir `79fd101`, neither is ours, but **the two device programs differ in block size, launch count and which atlas-mlir pipeline compiled them.** A same-pipeline control (our kernel through `--atlas-compile-unscheduled`, and native's tile through `--atlas-compile`) is being built.
+
+**So, what is ours and what is atlascc's for the Triton arm:**
+
+| Step | Whose |
+|---|---|
+| Kernel source, block sizes, options, autotuning | ours |
+| TTIR (Triton front end) | Triton (upstream) |
+| Passes 1-7 → Atlas virtual IR + manifest | **ours (triton-atlas)** |
+| ↓ handoff: `kernel.virtual.mlir` | |
+| DMA, scheduling, spilling, registers, timing, encoding | **atlas-mlir `79fd101`**, same commit as atlascc; we use its `--atlas-compile` pipeline, atlascc's deploy uses `--atlas-compile-unscheduled` |
+| Stripping our tags before encoding | ours (one pass) |
+| Packing host buffers into slots, launching the grid, on FireSim | route B: host C emitted by our overlay of atlas-mlir's application generator, calling atlas-mlir's runtime launch functions (`atlas_host.c`) |
+| Launching on penguin-perfmodel for autotuning | ours (triton-atlas launcher, `npu.launch`) |
+| Export, reference, host quantize, link, gate, harness | atlascc |
+
 # Setup in detail: into, through and out of triton-atlas
 
 ## A.1 What differs between the two arms, and what does not
