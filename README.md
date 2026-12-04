@@ -336,6 +336,8 @@ Stock `@triton.autotune(configs=[triton.Config({...})], key=[...])` works on tri
 
 ## 1.0 How a gain is counted
 - **Grade 1: Atlas time, identical output.** Only the compiled device program differs. The gain is explained by stack features: large blocks reload operands less (fewer DRAM bytes), the autotuner picks the block, and scale, bias and ReLU run on the VPU.
+- **Moving work between host and device is not a win.** Our kernels run the epilogue (scale, and bias/ReLU where present) on Atlas; atlascc's partitioner put it on the host for these layers, although its stack can place such ops on the device. That is a placement choice. It costs Atlas time: on the 256x256x32 linear, matmul-only (host epilogue) uses 1,163,928 Atlas cycles and fused (device epilogue) 1,524,533 (+31 %). The Atlas-time gain holds although our side carries this extra work; it comes from blocking and fewer launches.
+- **Whole-run ratios that include a placement difference are labelled.** perf_kernels 3.18x and k_proj 1.42x include blocking, launch count and the epilogue leaving the host; only the first two are Triton's. A same-placement run (matmul-only Triton, scale kept on atlascc's host) and 3 repeats per headline kit are queued.
 - **Grade 2: launch count.** One Triton program grid covers the layer (2 launches at 64x256x512); atlascc launches once per 32x32 tile (32). Paying per-launch host setup fewer times is ours.
 - **Host fixes 1+2 and the row-copy packer are not counted as a gain.** They remove overhead that route B itself added, and are applied so that both arms pack operands the same way. A whole-run comparison is either "same host fixes on both sides" or route B without fixes against stock native (suite I).
 
@@ -381,7 +383,7 @@ def qlinear(X, W, S, Y, M, N, K, BM: tl.constexpr, BN: tl.constexpr, BK: tl.cons
 1. Each config is compiled through triton-atlas and run once on penguin-perfmodel. Its output is compared byte for byte with atlascc's reference output (`kit/reference/output_000.bin`). Each config's program is also checked against the errata rule atlascc's linker applies: no FP8 pop from an MXU.
 2. Only configs that are exact, run on the plain model and pass the errata check go to stock `@triton.autotune(configs=[...], key=["M", "N", "K"])`. It ranks them by model cycles.
 3. Pick: **BM64 BN256 BK128**. That is 2 programs, 200,990 model cycles, against 488,576 for the default 32³ (one program per 32×32 output tile).
-4. FireSim TL100 then measured both, with the same host fixes on both sides: tuned 2.58× Atlas time / 3.18× whole run against atlascc's default lowering; default 32³ 0.92× / 0.81× (suite N, before the row-copy packer).
+4. FireSim TL100 then measured both, with the same host fixes on both sides: tuned 2.58× Atlas time / 3.18× whole run (whole run includes a placement difference) against atlascc's default lowering; default 32³ 0.92× / 0.81× (suite N, before the row-copy packer).
 
 **Why the tuned blocks help** (section 2.5): a 64×256 block reads each activation row once per 256 columns instead of once per 32, so fewer DRAM bytes move. Atlas spends about 99 % of its time waiting on DMA. Two launches instead of 32 also cut host setup.
 
@@ -459,7 +461,7 @@ Only the device program and the host code for this one layer differ.
 | native, stock host (`perf-matmul-native-tl100`) | 32 | 34,929,309 | 6,045,494 | 28.88 M | N |
 | Triton autotuned, fixes 1+2 only (`perf-matmul-triton-b-fix-tl100`) | 2 | 16,619,053 | 2,316,455 | 14.30 M | N |
 
-- **Autotuned (suite P) vs native, same fixes: 3.18x whole run, 2.58x Atlas time** (34,967,127 / 10,982,584 and 6,006,046 / 2,323,737) [measured on FireSim]. The suite N run with the original packer gave 2.59x on Atlas time (2,322,320 cycles); Atlas time does not depend on the packer to within 0.1%.
+- **Autotuned (suite P) vs native, same fixes: 3.18x whole run (includes a placement difference: the epilogue leaves the host), 2.58x Atlas time** (34,967,127 / 10,982,584 and 6,006,046 / 2,323,737) [measured on FireSim]. The suite N run with the original packer gave 2.59x on Atlas time (2,322,320 cycles); Atlas time does not depend on the packer to within 0.1%.
 - **Default blocks (suite N): 0.81x whole run, 0.92x Atlas time.** Same launch count as native, so the gain comes from the block choice, not from "inserting Triton".
 - **Why Atlas time drops [measured on FireSim]:** DRAM bytes read fall 2.67x (196,608 vs 524,288). Atlas is DMA-bound on both sides (DMA-fence stall about 99% of Atlas cycles), so traffic sets Atlas time.
 - **Why the whole run drops [inferred]:** two launches instead of 32 cut host time from 28.96 M to 8.66 M cycles. The row-copy packer only makes the packing method equal to native's; the host gain comes from the launch count.
