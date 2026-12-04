@@ -17,6 +17,7 @@
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
+#include "mlir/IR/Matchers.h"
 #include "triton-atlas/Target/AtlasTarget.h"
 #include "triton-atlas/Target/Numerics/Numerics.h"
 #include "llvm/ADT/DenseMap.h"
@@ -908,7 +909,56 @@ struct Emitter {
     return success();
   }
 
+  // The PACK pass 5 made: a generic that yields arith.truncf to FP8 of its
+  // input, divided by a constant 2^c first unless c = 0. The exponent c, or
+  // nothing for any other generic. Pass 1 refuses every other conversion to
+  // FP8, so a truncf to FP8 is always this PACK.
+  static std::optional<int64_t> packExponent(linalg::GenericOp op) {
+    auto yield = cast<linalg::YieldOp>(op.getBody()->getTerminator());
+    if (op.getNumDpsInputs() != 1 || yield.getNumOperands() != 1)
+      return std::nullopt;
+    auto trunc = yield.getOperand(0).getDefiningOp<arith::TruncFOp>();
+    if (!trunc || !isa<Float8E4M3FNType>(getElementTypeOrSelf(trunc.getType())))
+      return std::nullopt;
+    Value input = trunc.getIn();
+    if (input == op.getBody()->getArgument(0))
+      return 0;
+    auto divide = input.getDefiningOp<arith::DivFOp>();
+    if (!divide || divide.getLhs() != op.getBody()->getArgument(0))
+      return std::nullopt;
+    FloatAttr power;
+    if (!matchPattern(divide.getRhs(), m_Constant(&power)))
+      return std::nullopt;
+    APFloat value = power.getValue();
+    int exponent = ilogb(value);
+    if (value.isNegative() || scalbn(APFloat(value.getSemantics(), 1), exponent,
+                                     APFloat::rmNearestTiesToEven) != value)
+      return std::nullopt;
+    return exponent;
+  }
+
+  // One virtual_pack_fp8 with scale code c + 127 (the PACK divides by
+  // 2^(code-127)).
+  LogicalResult packFp8(linalg::GenericOp op, int64_t exponent) {
+    FailureOr<unsigned> input = tile(op, op.getDpsInputs()[0]);
+    if (failed(input))
+      return failure();
+    FailureOr<Value> value = bf16Value(op, *input);
+    if (failed(value))
+      return failure();
+    Value packed =
+        make<atlas::VirtualPackFP8Op>(op->getLoc(), {fp8Type}, {*value},
+                                      {named("scale_code", exponent + 127)})
+            .getResult();
+    tiles[op.getResult(0)] =
+        single(addCell(ready(packed, true)),
+               cast<RankedTensorType>(op.getResult(0).getType()).getRank());
+    return success();
+  }
+
   LogicalResult generic(linalg::GenericOp op) {
+    if (std::optional<int64_t> exponent = packExponent(op))
+      return packFp8(op, *exponent);
     Block &body = *op.getBody();
     if (isClamp(op))
       return clamp(op);
@@ -1030,7 +1080,12 @@ struct Emitter {
     FailureOr<unsigned> input = tile(op, op.getInput());
     if (failed(input))
       return failure();
-    if (op.getPermutation() != ArrayRef<int64_t>{1, 0})
+    // A 2-D swap, or a swap of the two block dimensions of a one-tile grid
+    // (pass 4b's transposed pack of a computed weight, [1, 1, 32, 32]).
+    ArrayRef<int64_t> shape = op.getInput().getType().getShape();
+    bool oneTileSwap = op.getPermutation() == ArrayRef<int64_t>{0, 1, 3, 2} &&
+                       shape[0] == 1 && shape[1] == 1;
+    if (op.getPermutation() != ArrayRef<int64_t>{1, 0} && !oneTileSwap)
       return reject(op, "a transpose that is not a 2-D swap");
     if (!cells[*input].fp8)
       return reject(op, "a transpose of a BF16 tile has no Atlas lowering "

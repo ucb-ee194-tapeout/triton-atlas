@@ -4,6 +4,8 @@
 // ConversionTarget's callback) and "why not?" (the error).
 #include "ValidateTTIR.h"
 
+#include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
+
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -158,16 +160,38 @@ LogicalResult checkReduce(ReduceOp reduce, EmitFn emit) {
   return success();
 }
 
-// atlas-hw: the MXU multiplies FP8 E4M3 tiles; an FP8 operand can only come
-// from a load, since conversion to FP8 is illegal. Triton's dot accumulates in
-// f32; pass 5 keeps that type as a label for the MXU accumulator (BF16 in
-// hardware, rounded after every step on MXU0) and reads it out as BF16.
+// Whether dot_bf16_operands = quantize_fp8 is in effect, which lets a BF16 dot
+// operand through to pass 5.
+bool quantizesBf16Dots(Operation *op) {
+  return ttatlas::numericsOption(op->getParentOfType<ModuleOp>(),
+                                 "dot_bf16_operands") == "quantize_fp8";
+}
+
+// atlas-hw: the MXU multiplies FP8 E4M3 tiles. An FP8 operand comes from a
+// load; a BF16 operand is accepted only under dot_bf16_operands =
+// quantize_fp8, where pass 5 packs both operands to FP8 (rule triton-atlas/
+// tt.dot:bf16.result@dot_bf16_operands=quantize_fp8) and the dot needs a
+// dot_fp8_scales entry for its loc. Triton's dot accumulates in f32; pass 5
+// keeps that type as a label for the MXU accumulator (BF16 in hardware,
+// rounded after every step on MXU0) and reads it out as BF16.
 LogicalResult checkDot(DotOp dot, EmitFn emit) {
+  bool quantize = quantizesBf16Dots(dot);
+  SmallVector<bool> bf16;
   for (Value operand : {dot.getA(), dot.getB()}) {
     Type element = getElementTypeOrSelf(operand.getType());
-    if (!isa<Float8E4M3FNType>(element))
+    bf16.push_back(element.isBF16() && quantize);
+    if (!isa<Float8E4M3FNType>(element) && !bf16.back())
       return fail(emit, "multiplies " + printed(element) +
                             "; Atlas's MXU takes FP8 E4M3 only");
+  }
+  if (bf16[0] != bf16[1])
+    return fail(emit, "multiplies FP8 and BF16 operands; "
+                      "dot_bf16_operands = quantize_fp8 needs both BF16");
+  bool bf16Operands = bf16[0];
+  if (bf16Operands) {
+    std::string loc = ttatlas::locationKey(dot.getLoc());
+    if (!ttatlas::dotFp8Scales(dot->getParentOfType<ModuleOp>()).count(loc))
+      return fail(emit, "has no dot_fp8_scales entry for loc " + loc);
   }
   Type result = getElementTypeOrSelf(dot.getType());
   if (!result.isF32())
@@ -177,10 +201,13 @@ LogicalResult checkDot(DotOp dot, EmitFn emit) {
 }
 
 // atlas-hw: the XLU transposes FP8 only, and only as a matmul weight (the
-// dot's second operand; slot role weight_fp8_kn).
+// dot's second operand; slot role weight_fp8_kn). Under dot_bf16_operands =
+// quantize_fp8 a BF16 transpose feeding a dot is accepted: pass 5 packs
+// before the transpose, so the XLU still transposes FP8.
 LogicalResult checkTrans(TransOp trans, EmitFn emit) {
   Type element = getElementTypeOrSelf(trans.getType());
-  if (!isa<Float8E4M3FNType>(element))
+  if (!isa<Float8E4M3FNType>(element) &&
+      !(element.isBF16() && quantizesBf16Dots(trans)))
     return fail(emit, "transposes " + printed(element) +
                           "; Atlas transposes FP8 only");
   for (OpOperand &use : trans->getUses())

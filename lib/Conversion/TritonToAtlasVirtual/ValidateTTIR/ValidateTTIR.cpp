@@ -11,6 +11,7 @@
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton-atlas/Target/Numerics/Numerics.h"
+#include "llvm/ADT/StringSet.h"
 // The dialects ValidateTTIR.td's dependentDialects names.
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"
@@ -290,6 +291,24 @@ LogicalResult recordRules(ModuleOp module) {
       if (bf16Rule)
         tta::recordRule(module, *bf16Rule, num::siteInfo(*bf16Site).key,
                         op->getLoc(), *outside);
+      // A quantized dot is also lowered by the PACK of its operands.
+      if (domainRule ==
+          TTATLAS_RULE(
+              triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8)) {
+        num::Site pack = *num::findSite("vpack.bf16.fp8");
+        num::Selection packed =
+            num::selectRule(pack, num::Slot::value, options);
+        if (packed.kind != num::Selection::Selected) {
+          tta::emitUnsupported(op, "no numerics rule for vpack.bf16.fp8");
+          return WalkResult::interrupt();
+        }
+        if (std::string why = tta::ruleRefusal(*packed.rule); !why.empty()) {
+          tta::emitUnsupported(op, why, num::ruleInfo(*packed.rule).id);
+          return WalkResult::interrupt();
+        }
+        tta::recordRule(module, *packed.rule, num::siteInfo(pack).key,
+                        op->getLoc());
+      }
       return WalkResult::advance();
     };
     auto ext = dyn_cast<ExternElementwiseOp>(op);
@@ -306,6 +325,25 @@ LogicalResult recordRules(ModuleOp module) {
     return own;
   });
   return failure(walked.wasInterrupted());
+}
+
+// Every dot_fp8_scales entry must name a BF16 tt.dot of the module (a dot
+// without an entry is refused by checkDot). The error goes on the module, since
+// no op carries the entry's loc.
+LogicalResult checkDotScaleEntries(ModuleOp module) {
+  llvm::StringSet<> dots;
+  module.walk([&](DotOp dot) {
+    if (getElementTypeOrSelf(dot.getA().getType()).isBF16())
+      dots.insert(tta::locationKey(dot.getLoc()));
+  });
+  for (const auto &entry : tta::dotFp8Scales(module))
+    if (!dots.contains(entry.getKey())) {
+      tta::emitUnsupported(module, "dot_fp8_scales names loc " +
+                                       entry.getKey().str() +
+                                       ", which is no BF16 tt.dot");
+      return failure();
+    }
+  return success();
 }
 
 struct ValidateTTIR : impl::ValidateTTIRBase<ValidateTTIR> {
@@ -329,7 +367,8 @@ struct ValidateTTIR : impl::ValidateTTIRBase<ValidateTTIR> {
     if (failed(
             applyPartialConversion(getOperation(), *target, patterns, config)))
       return signalPassFailure();
-    if (failed(recordRules(getOperation())))
+    if (failed(checkDotScaleEntries(getOperation())) ||
+        failed(recordRules(getOperation())))
       return signalPassFailure();
   }
 

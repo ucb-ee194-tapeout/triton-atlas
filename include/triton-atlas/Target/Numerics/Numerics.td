@@ -269,7 +269,9 @@ def Site_arith_cmpf_bf16 : Site<"arith.cmpf:bf16", "arith.cmpf", 0>;
 def Site_tt_extern_elementwise_nv_expf_f32 : Site<"tt.extern_elementwise:__nv_expf:f32", "tt.extern_elementwise", 1>;
 def Site_tt_extern_elementwise_nv_rsqrtf_f32 : Site<"tt.extern_elementwise:__nv_rsqrtf:f32", "tt.extern_elementwise", 1>;
 def Site_tt_extern_elementwise_other : Site<"tt.extern_elementwise:other", "tt.extern_elementwise", 0>;
-def Site_tt_dot_bf16 : Site<"tt.dot:bf16", "tt.dot", 0>;
+def Site_tt_dot_bf16 : Site<"tt.dot:bf16", "tt.dot", 1>;
+// One PACK instruction in front of a quantized tt.dot operand; not a TTIR op, recorded with the dot.
+def Site_vpack_bf16_fp8 : Site<"vpack.bf16.fp8", "tt.dot", 1>;
 def Site_tt_dot_f32 : Site<"tt.dot:f32", "tt.dot", 0>;
 def Site_tt_dot_scaled_e4m3_e4m3 : Site<"tt.dot_scaled:e4m3:e4m3", "tt.dot_scaled", 0>;
 def Site_tt_dot_scaled_other : Site<"tt.dot_scaled:other", "tt.dot_scaled", 0>;
@@ -299,7 +301,7 @@ def : NeutralOp<"tt.make_range", "integer index">;
 def : NeutralOp<"tt.splat", "data movement, exact">;
 def : NeutralOp<"tt.broadcast", "data movement, exact">;
 def : NeutralOp<"tt.expand_dims", "data movement, exact">;
-def : NeutralOp<"tt.trans", "data movement, exact (FP8 codes too, including a tt.dot second operand or a tt.dot_scaled rhs)">;
+def : NeutralOp<"tt.trans", "data movement, exact (FP8 codes too, including a tt.dot second operand or a tt.dot_scaled rhs); the BF16 transpose in front of a quantized tt.dot is handled by moving the PACK in front of it, so the transpose stays FP8">;
 def : NeutralOp<"tt.addptr", "addressing">;
 def : NeutralOp<"tt.reduce.return", "structure (the combiner is the tt.reduce site)">;
 def : NeutralOp<"tt.get_num_programs", "integer index">;
@@ -914,13 +916,27 @@ def R_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8 : Rule {  /
   let Subject = Site_tt_dot_bf16;
   let When = [Setting<dot_bf16_operands, "quantize_fp8">];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent the author declares for that dot, then contracted as a quantized matmul. The exponents come from the `dot_fp8_scales` option: one (loc, s_x, s_w) entry per `tt.dot`, keyed by the dot's source location as the manifest writes it. The manifest records each entry next to its dot.}];
-  let Lowering = [{hw/vpack.bf16.fp8.result with the declared exponent per operand, then the dot rules, then the output rescale.}];
-  let Domain = [{as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc.}];
+  let Lowering = [{hw/vpack.bf16.fp8.result with the declared exponent per operand: PACK with code clamp(s,-5,1)+127, and an exponent outside that range costs one exact power-of-two VPU multiply first (atlas-mlir's machine lowering admits codes 122..128). A BF16 transpose in front of the dot is moved behind the PACK, so the XLU transposes FP8. Then the dot entries, then the output rescale: the result times 2^(s_x+s_w), one VPU multiply, or two when the sum is outside [-126, 127].}];
+  let Domain = [{as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc. A BF16 subnormal operand with an exponent below -5 is not flushed to +0 as PACK alone would: the pre-PACK multiply lifts it into range.}];
   let DiffersFromTorch = [{a precision change the author asked for; torch would multiply the BF16 operands.}];
+  let Retype = "bf16->fp8";
   let Note = [{For computed BF16 operands only; an author with FP8 codes and scales writes tl.dot_scaled instead.}];
-  let See = ["triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse"];
+  let See = ["triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse", "hw/vpack.bf16.fp8.result"];
   let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir, S_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8_by_hw, S_triton_atlas_dot_bf16_operands_option];
+}
+
+def R_hw_vpack_bf16_fp8_result : Rule {  // hw/vpack.bf16.fp8.result
+  let Subject = Site_vpack_bf16_fp8;
+  let Authority = Auth_hw;
+  let Status = "implemented";
+  let Meaning = [{one `vpack.bf16.fp8` with E8M0 scale code c: each BF16 element is divided by 2^(c-127) (the exponent clamped to [-128, 127]) and rounded to nearest even to a 4-bit significand, then written as E4M3. A result above 448 (480 included) or an infinity saturates to +-448 (0x7E, 0xFE); a result below 2^-6, a zero, a BF16 subnormal and a NaN become +0.}];
+  let Lowering = [{one atlas.virtual_pack_fp8 with scale code c.}];
+  let Domain = [{every BF16 code and every scale code 0..255 on the hardware. atlas-mlir's machine lowering admits codes 122..128 only, so the quantized dot keeps c in that range.}];
+  let Note = [{A negative result that rounds to zero is +0, not -0.}];
+  let See = ["triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8"];
+  let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir];
 }
 
 def R_triton_atlas_f32_result_f32_arithmetic_bf16 : Rule {  // triton-atlas/f32.result@f32_arithmetic=bf16
