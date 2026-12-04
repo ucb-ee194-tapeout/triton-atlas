@@ -124,9 +124,24 @@ def do_bench(fn, warmup=None, rep=None, grad_to_none=None, quantiles=None, retur
     """triton.testing.do_bench's shape, but measured in penguin-perfmodel cycles, not milliseconds: runs `fn` once
     (the model is deterministic, so warmup and repetitions change nothing) and returns the cycles of every kernel it
     launched, summed (grid cells and kernels run one after another on the one Atlas). With `quantiles`, a list of
-    that number per quantile, as Triton's autotuner expects."""
+    that number per quantile, as Triton's autotuner expects.
+
+    Triton's autotuner (triton v3.9.0 python/triton/runtime/autotuner.py:184) passes `quantiles` and stops on any
+    error but its own few, so with `quantiles` a config the compiler refuses or the model stops on costs `inf` (ranked
+    last, with a warning) instead of aborting the whole tuning. A plain call still raises. The idea is the earlier
+    autotune branch's per-candidate try/except (ucb-ee194-tapeout/triton-atlas feature/atlas-autotune-cycle-only
+    dffed62, python/triton_atlas_backend/autotune.py)."""
+    from .compiler import AtlasUnsupportedError
+    from .npu import AtlasModelStop
     start = _cycles[0]
-    fn()
+    if quantiles is not None:
+        try:
+            fn()
+        except (AtlasUnsupportedError, AtlasModelStop) as error:
+            warnings.warn(f"autotune: config ranked last, {type(error).__name__}: {error}", stacklevel=2)
+            return [float("inf")] * len(quantiles)
+    else:
+        fn()
     cycles = _cycles[0] - start
     if quantiles is not None:
         return [cycles] * len(quantiles)

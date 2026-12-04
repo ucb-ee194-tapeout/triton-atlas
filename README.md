@@ -49,6 +49,30 @@ print(kernel.asm["atlas_virtual"].decode())
 
 To dump each stage: `TRITON_KERNEL_DUMP=1 TRITON_DUMP_DIR=$PWD/dump TRITON_ALWAYS_COMPILE=1`.
 
+## Autotuning
+
+Stock `@triton.autotune` works under `TRITON_ATLAS_TARGET=npu` and ranks configs by penguin-perfmodel cycles, one run
+per config. A config can carry Atlas options next to block sizes, because `triton.Config` kwargs reach the compiler:
+
+```python
+@triton.autotune(
+    configs=[triton.Config({"BM": bm, "matmul_unit": unit}) for bm in (32, 64) for unit in ("mxu0", "mxu1")],
+    key=["N"])
+@triton.jit
+def matmul(A, B, C, N: tl.constexpr, BM: tl.constexpr): ...
+```
+
+- `key` names the arguments whose values trigger a new tuning, as in Triton.
+- Do not pass `warmup`, `rep` or `use_cuda_graph`: they switch Triton to wall-clock timing.
+- A config the compiler refuses, or that stops the model, ranks last with a warning that names the reason. If every
+  config is refused, Triton reruns the first and raises its error. A plain call of a refused config still raises.
+- The model runs without `--interlocked` and stops a config whose DMA load writes a busy memory bank; the chip
+  stalls there instead. Set `TRITON_ATLAS_PERFMODEL_INTERLOCKED=1` to stall too (cycles come out slightly above the
+  chip's), for example to tune such configs or to compare with atlascc's tile images.
+- Some options change values, not only cycles (`add_rounding`, `dot_fp8_scales`). Cycles do not say which is more exact.
+- Triton's disk cache for tuning results (`cache_results=True`) keys on the code and the configs, not on the model
+  binary or its flags, so cached cycles can go stale after a model change.
+
 ## Numerics: what an op computes
 
 An op means what its Atlas instruction sequence computes. `exp` is a hardware lookup table, `max` orders raw bits (so
