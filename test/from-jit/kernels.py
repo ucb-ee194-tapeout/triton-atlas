@@ -254,6 +254,19 @@ def tail_mask_k_loop(X, Y, K: tl.constexpr):
     tl.store(Y + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
+# One quantized linear layer's ops on a 32x32 tile: relu(bf16(x @ w.T) * scale + bias). x and w are FP8, scale is a BF16
+# power of two per output column, bias is BF16. Written by hand after ucb-bar/atlas-mlir@59b2a93
+# authored_application.py `_linear` (matmul, rescale, bias add), plus a ReLU. test_k32_group.py runs it.
+@triton.jit
+def k32_group(X, W, Scale, Bias, Out):
+    r = tl.arange(0, 32)
+    x = tl.load(X + r[:, None] * 32 + r[None, :])
+    w = tl.load(W + r[None, :] * 32 + r[:, None])  # W is [N, K]; w is its [K, N] view
+    acc = tl.dot(x, w, input_precision="ieee").to(tl.bfloat16)
+    y = acc * tl.load(Scale + r)[None, :] + tl.load(Bias + r)[None, :]
+    tl.store(Out + r[:, None] * 32 + r[None, :], tl.maximum(y, 0.0).to(tl.bfloat16))
+
+
 # Ours: a 64x32 @ 32x32 FP8 matmul whose rows split over a grid, BM rows per program, with an f32 scale before the BF16
 # result. The scale is what f32_arithmetic="refuse" refuses, so the autotune test has one config the compiler rejects.
 @triton.jit
