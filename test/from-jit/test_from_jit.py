@@ -128,7 +128,7 @@ def _dot(a, b):
 LAUNCHES = [
     launch("matmul_relu", kernels.matmul_relu, (1, ), lambda: (fp8(32, 32), fp8(32, 32)),
            lambda a, b: _dot(a, b).relu(), lambda torch: torch.zeros(32, 32), tolerance=0.03, matmul_unit="mxu0"),
-    # x + x is exact in BF16, whatever the adder's rounding.
+    # x + x is exact in BF16, so the default exact add (add_rounding="rne") must match torch bit for bit.
     launch("add_64x16", kernels.add_64x16, (1, ), lambda: (bf16(64, 16), ), lambda x: x.float() * 2,
            lambda torch: torch.zeros(64, 16, dtype=torch.bfloat16)),
     launch("matmul_grid 64x64 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 64)), _dot,
