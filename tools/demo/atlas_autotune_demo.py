@@ -25,6 +25,7 @@ import triton.language as tl
 
 from triton_atlas_backend.autotune import AtlasAutotuner, Candidate
 from triton_atlas_backend.boundary import pack_input_tile
+from triton_atlas_backend.npu_model import MODEL_REVISION
 
 
 @triton.jit
@@ -135,7 +136,7 @@ def main() -> int:
     )
     result = tuner.tune(_initial_image, validator=_validate_guards)
     report = result.as_dict()
-    report["model_revision"] = "337e9f249f938a1dff007ddf8a763e5cd4b3aa2b"
+    report["model_revision"] = MODEL_REVISION
     report["heuristic_pipeline"] = [
         "atlas-compile",
         "virtual scheduling",
