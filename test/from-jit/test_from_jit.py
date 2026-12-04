@@ -158,12 +158,13 @@ def bf16(*shape):
     return torch.randn(*shape).to(torch.bfloat16)
 
 
-def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, **constexprs):
+def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, twin=False, **constexprs):
     """A launch: run fn[grid](*inputs, output, **constexprs) and compare the output with reference(*inputs).
     `tolerance` is the largest error allowed, as a fraction of the reference's largest magnitude: the MXU rounds its
-    BF16 accumulator after every multiply-add, so a dot differs from torch's f32 one by about 1-2% of that."""
+    BF16 accumulator after every multiply-add, so a dot differs from torch's f32 one by about 1-2% of that.
+    A `twin` launch runs twice, with keep_k_loop off and on, and the two outputs must be bit-equal."""
     return dict(name=name, fn=fn, grid=grid, inputs=inputs, reference=reference, out=out, tolerance=tolerance,
-                constexprs=constexprs)
+                twin=twin, constexprs=constexprs)
 
 
 def _dot(a, b):
@@ -201,6 +202,18 @@ LAUNCHES = [
            add_rounding="truncate"),
     launch("matmul_grid 64x48 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 48)), _dot,
            lambda torch: torch.zeros(64, 48, dtype=torch.bfloat16), tolerance=0.03, N=48, matmul_unit="mxu0"),
+    # Twins: keep_k_loop (the K loop stays a run-time loop) must give the same bits as unrolling it.
+    launch("mm32 K=224 twin on mxu1", kernels.mm32, (1, ), lambda: (fp8(32, 224), fp8(224, 32)), _dot,
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03, twin=True, K=224,
+           matmul_unit="mxu1"),
+    # MXU0's error vs torch was measured up to 5.7% on mm32 at 7-32 K steps, MXU1's up to 1.1% (penguin-perfmodel@bb2d5cd,
+    # --features rtl-numerics), hence 0.06 here.
+    launch("mm32 K=224 twin on mxu0", kernels.mm32, (1, ), lambda: (fp8(32, 224), fp8(224, 32)), _dot,
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.06, twin=True, K=224,
+           matmul_unit="mxu0"),
+    launch("mm_block 64x64 K=128 twin on mxu1", kernels.mm_block, (1, ), lambda: (fp8(64, 128), fp8(128, 64)), _dot,
+           lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, twin=True, BM=64, BN=64, K=128,
+           matmul_unit="mxu1"),
 ]
 
 
@@ -234,9 +247,21 @@ def check_launch(r):
     from triton.runtime import driver
     torch.manual_seed(0)
     inputs = r["inputs"]()
-    out = r["out"](torch)
-    cycles = driver.active.get_benchmarker()(lambda: r["fn"][r["grid"]](*inputs, out, **r["constexprs"]))
-    return compare(r["name"], cycles, out, r["reference"](*inputs), r["tolerance"])
+    bench = driver.active.get_benchmarker()
+    failures = []
+    if r["twin"]:
+        outs = {}
+        for keep in (False, True):
+            outs[keep] = r["out"](torch)
+            cycles = bench(lambda: r["fn"][r["grid"]](*inputs, outs[keep], keep_k_loop=keep, **r["constexprs"]))
+            print(f"     keep_k_loop={keep}: {cycles} cycles")
+        out = outs[True]
+        if not torch.equal(outs[False].view(torch.uint16), out.view(torch.uint16)):
+            failures.append(f"{r['name']}: keep_k_loop=True output differs in bits from the unrolled program")
+    else:
+        out = r["out"](torch)
+        cycles = bench(lambda: r["fn"][r["grid"]](*inputs, out, **r["constexprs"]))
+    return failures + compare(r["name"], cycles, out, r["reference"](*inputs), r["tolerance"])
 
 
 # Whole models from examples/inductor_models.py, compiled with torch.compile(backend="atlas", dynamic=False) and run on

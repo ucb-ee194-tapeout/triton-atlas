@@ -23,6 +23,8 @@
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 
+#include "llvm/ADT/DenseSet.h"
+
 #include <array>
 
 namespace mlir::triton {
@@ -42,8 +44,9 @@ namespace tta = mlir::ttatlas;
 // (atlas-hw: pass 2 page, "Why unroll constant-count loops"). 79fd101 adds
 // guarded address induction (provenI32AddressSpan,
 // lib/AtlasAddressAnalysis.cpp:263, used by verifyVirtualDMATransfer,
-// lib/AtlasOps.cpp:224-230), which a later change can use. Inner loops go
-// first, so a bound computed from an outer loop's counter fails here; pass 1
+// lib/AtlasOps.cpp:224-230), which pass 7 uses under keep_k_loop to keep a K
+// chain as a run-time loop. Unrolling here is the same either way. Inner loops
+// go first, so a bound computed from an outer loop's counter fails here; pass 1
 // rejects it as a runtime trip count. A loop that runs zero times (constant
 // lower bound >= upper bound) is replaced by its initial values: loopUnrollFull
 // succeeds on it without removing it, which would leave an scf.for behind.
@@ -76,14 +79,25 @@ constexpr int64_t kWordsPerKStep = 23;
 
 // Warns, without failing, when the unrolled kernel likely exceeds Atlas's
 // program size: its dots alone, at kWordsPerKStep words each, already need
-// more than kProgramWords (32768 at our pin). Only a warning, because this is
-// an estimate before tiling (pass 4 multiplies the dots further) and pass 7
-// rejects a kernel over the limit; it tells the author early which loop
-// made the program large.
-void warnIfProgramTooLarge(ModuleOp module) {
-  module.walk([](FuncOp func) {
+// more than kProgramWords (32768 at our pin). Under keep_k_loop a tagged K
+// chain counts once, since pass 7 keeps it as a loop that costs about one K
+// step; so this runs after tagging. It reads only the module tag, not pass 7's
+// `keep-k-loop` option. Only a warning, because this is an estimate before
+// tiling (pass 4 multiplies the dots further) and pass 7 rejects a kernel over
+// the limit; it tells the author early which loop made the program large.
+void warnIfProgramTooLarge(ModuleOp module, bool keepLoops) {
+  module.walk([&](FuncOp func) {
     int64_t dots = 0;
-    func.walk([&](DotOp) { ++dots; });
+    llvm::SmallDenseSet<int32_t> loopChains;
+    func.walk([&](DotOp dot) {
+      auto chain = dot->getAttrOfType<tta::KChainAttr>(tta::kKChain);
+      if (keepLoops && chain) {
+        if (loopChains.insert(chain.getId()).second)
+          ++dots;
+      } else {
+        ++dots;
+      }
+    });
     int64_t words = dots * kWordsPerKStep;
     if (words > tta::target::kProgramWords)
       func.emitWarning() << "ttatlas-normalize: unrolled to " << dots
@@ -679,7 +693,6 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     // bias fold must see the whole chain.
     if (failed(unrollLoops(getOperation())))
       return signalPassFailure();
-    warnIfProgramTooLarge(getOperation());
     getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
     getOperation().walk([](ExternElementwiseOp ext) { rewriteExtern(ext); });
@@ -698,6 +711,8 @@ struct Normalize : impl::NormalizeBase<Normalize> {
       if (chain.size() > 1)
         tagChain(chain, id++);
     }
+    auto keep = getOperation()->getAttrOfType<BoolAttr>(tta::kKeepKLoop);
+    warnIfProgramTooLarge(getOperation(), keep && keep.getValue());
   }
 };
 

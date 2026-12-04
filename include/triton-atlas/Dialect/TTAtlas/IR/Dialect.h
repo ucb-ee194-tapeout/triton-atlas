@@ -50,6 +50,9 @@ inline constexpr llvm::StringLiteral kDramBase =
 inline constexpr llvm::StringLiteral kFoldBiasIntoDot =
     "ttatlas.fold_bias_into_dot"; // bool, on the module (backend option; pass
                                   // 2)
+inline constexpr llvm::StringLiteral kKeepKLoop =
+    "ttatlas.keep_k_loop"; // bool, on the module (backend option; read by
+                           // passes 2 and 7)
 // Numerics options (the Option records of Numerics.td). The backend
 // writes each one the user can set on the module as ttatlas.<name> (compiler.py
 // make_atlas_virtual): a string for a choice, a bool for a bool, and for

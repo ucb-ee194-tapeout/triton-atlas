@@ -479,6 +479,8 @@ static LogicalResult verifyTag(Operation *op, NamedAttribute attr) {
                ? success()
                : fail("a non-negative i64 address");
   }
+  if (name == kKeepKLoop)
+    return isa<BoolAttr>(value) ? success() : fail("a bool");
   if (name == kPrecisionPolicy) {
     auto policy = dyn_cast<StringAttr>(value);
     if (policy && llvm::is_contained(kPrecisionPolicies, policy.getValue()))

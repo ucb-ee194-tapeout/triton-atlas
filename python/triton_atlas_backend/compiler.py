@@ -262,6 +262,12 @@ class AtlasOptions:
     # numerics (triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true). A bias Triton's combine already folded is pushed
     # either way. Set on the module as ttatlas.fold_bias_into_dot, which pass 2 reads.
     fold_bias_into_dot: bool = False
+    # keep_k_loop: keep a K chain (`for k in range(...): acc = tl.dot(load(a), load(b), acc)`) as a run-time loop in the
+    # Atlas program instead of unrolling it, so the program stays small. Same bits as unrolling: each K32 step still
+    # reads out and pushes its BF16 partial. A K chain whose operands are not input tiles (computed on the device, e.g.
+    # under quantize_fp8) or whose partial sum is used before the chain ends is refused by name. Off by default until
+    # the loop has run on the chip. Set on the module as ttatlas.keep_k_loop, which passes 2 and 7 read.
+    keep_k_loop: bool = False
     # Numerics options (the Option records of include/triton-atlas/Target/Numerics/Numerics.td, which say what each
     # value means; the README shows them in use). Each is written on the module as ttatlas.<name>. The defaults here
     # must equal the spec's (a test checks it); values, requires and used_with are read from the generated
@@ -396,6 +402,9 @@ class AtlasBackend(BaseBackend):
                 else:
                     attr = builder.get_string_attr(value)
                 mod.set_attr(f"ttatlas.{name}", attr)
+            # Set only when on, so the IR with the option off is the same as before it existed.
+            if options.keep_k_loop:
+                mod.set_attr("ttatlas.keep_k_loop", builder.get_bool_attr(True))
             mod.set_attr("ttatlas.numerics_explicit",
                          builder.get_string_attr(json.dumps(list(options.numerics_explicit))))
             mod.set_attr("ttatlas.precision_policy", builder.get_string_attr(options.precision_policy))

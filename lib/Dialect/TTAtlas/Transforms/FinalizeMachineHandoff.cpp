@@ -35,11 +35,11 @@ struct FinalizeMachineHandoff
     // user set and the rules the lowering recorded: the manifest already holds
     // them.
     auto isObsolete = [](StringRef name) {
-      return llvm::is_contained({StringRef(kLayout), StringRef(kDramBase),
-                                 StringRef(kPrecisionPolicy),
-                                 StringRef(kNumericsExplicit),
-                                 StringRef(kNumericsRules)},
-                                name) ||
+      return llvm::is_contained(
+                 {StringRef(kLayout), StringRef(kDramBase),
+                  StringRef(kKeepKLoop), StringRef(kPrecisionPolicy),
+                  StringRef(kNumericsExplicit), StringRef(kNumericsRules)},
+                 name) ||
              isNumericsOptionTag(name);
     };
     bool invalid = false;
