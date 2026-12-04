@@ -111,10 +111,14 @@ def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES):
         work = Path(scratch)
         (work / "program.bin").write_bytes(words(program))
         (work / "dram.bin").write_bytes(initial)
+        # atlas-hw: the chip stalls a DMA load's VMEM write while the bank is busy (sp26-atlas-acc 2ae0bef
+        # VMEM.scala:49-54, DMA.scala:293). penguin-perfmodel (bb2d5cd) stops on that hazard unless --interlocked,
+        # which stalls the load's issue instead: cycles slightly above the chip's. Opt-in, so default cycles stay put.
+        interlocked = ["--interlocked"] if os.environ.get("TRITON_ATLAS_PERFMODEL_INTERLOCKED") == "1" else []
         result = subprocess.run([
             str(perfmodel()), work / "program.bin", "--dram", f"{work / 'dram.bin'}@{dram_base:#x}", "--dump-dram",
             f"{work / 'memory.bin'}@{dram_base:#x}:{len(initial)}", "--max-cycles",
-            str(max_cycles), "--json", work / "stats.json"
+            str(max_cycles), "--json", work / "stats.json", *interlocked
         ], capture_output=True, text=True, check=False)
         if result.returncode:
             raise AtlasModelStop(f"penguin-perfmodel failed:\n{result.stderr.strip()}")
