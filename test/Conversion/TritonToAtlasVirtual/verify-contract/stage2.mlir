@@ -1,7 +1,7 @@
 // RUN: triton-atlas-opt %s --split-input-file --verify-diagnostics --ttatlas-verify-contract=stage=2
 
 // Pass 2's contract: a later step of a ttatlas.k_chain takes the previous step's result (a chain's first dot may
-// start from any accumulator, which pass 7 pushes); no scf.for with a constant trip count.
+// start from any accumulator, which pass 7 pushes); no scf.for with a constant trip count; no tt.reshape.
 
 tt.func @ok(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
   %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
@@ -68,5 +68,13 @@ tt.func @wrong_len(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
   %d0 = tt.dot %a, %b, %zero {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 0, len = 3>} : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
   // expected-error @below {{contract of pass 2 broken: ttatlas.k_chain step does not take the previous step's result}}
   %d1 = tt.dot %a, %b, %d0 {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 1, len = 2>} : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+  tt.return
+}
+
+// -----
+
+tt.func @reshape_left(%x: tensor<1x32x32xf32>) {
+  // expected-error @below {{contract of pass 2 broken: tt.reshape is left}}
+  %y = tt.reshape %x : tensor<1x32x32xf32> -> tensor<32x32xf32>
   tt.return
 }

@@ -67,11 +67,10 @@ void addConditionallyLegal(ConversionTarget &target) {
     return succeeded(checkConditions(op, nullptr));
   };
   // unverified: tt.fp_to_fp's rounding mode isn't checked.
-  target.addDynamicallyLegalOp<FuncOp, LoadOp, StoreOp, FpToFpOp, arith::ExtFOp,
-                               arith::TruncFOp, ReduceOp, TransOp,
-                               ExternElementwiseOp, ub::PoisonOp, scf::ForOp,
-                               DotOp, DotScaledOp, BitcastOp, GetProgramIdOp>(
-      holds);
+  target.addDynamicallyLegalOp<
+      FuncOp, LoadOp, StoreOp, FpToFpOp, arith::ExtFOp, arith::TruncFOp,
+      ReduceOp, TransOp, ExternElementwiseOp, ub::PoisonOp, scf::ForOp, DotOp,
+      DotScaledOp, BitcastOp, GetProgramIdOp, ReshapeOp>(holds);
 }
 
 // Atlas has an equivalent, but no pass lowers it yet.
@@ -79,9 +78,8 @@ void addNoLoweringYet(Rejection r) {
   r.reject<MakeTensorDescOp, DescriptorLoadOp, DescriptorStoreOp>(
       "descriptor kernels; Triton's descriptor rewrite leaves masks, i64 "
       "offsets and reshapes, not plain pointers");
-  r.reject<ReshapeOp, CatOp, JoinOp, SplitOp, ScanOp, ScanReturnOp,
-           MapElementwiseOp, MapElementwiseReturnOp>(
-      "no Atlas pattern for this op");
+  r.reject<CatOp, JoinOp, SplitOp, ScanOp, ScanReturnOp, MapElementwiseOp,
+           MapElementwiseReturnOp>("no Atlas pattern for this op");
   r.reject<UnsplatOp>("scalar data has no Atlas path in virtual IR");
   r.reject<PreciseSqrtOp>("only math.sqrt is accepted, through Atlas's square "
                           "root table; a correctly rounded root has no "

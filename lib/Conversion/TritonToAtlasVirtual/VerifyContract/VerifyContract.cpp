@@ -176,7 +176,9 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
 
   // Pass 2: a later step of a K chain takes the previous step's result (same
   // id and len, pos - 1); a chain's first dot starts from any accumulator,
-  // which pass 7 pushes when it is not zero; no constant-trip scf.for.
+  // which pass 7 pushes when it is not zero; no constant-trip scf.for; no
+  // tt.reshape (pass 1 lets a unit-dimension reshape through, and pass 2
+  // removes it).
   void checkStage2(ModuleOp module) {
     module.walk([&](Operation *op) {
       if (auto dot = dyn_cast<DotOp>(op)) {
@@ -193,6 +195,8 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
                        "step's result");
         }
       }
+      if (isa<ReshapeOp>(op))
+        broken(op, "tt.reshape is left");
       if (auto loop = dyn_cast<scf::ForOp>(op))
         if (getConstantIntValue(loop.getLowerBound()) &&
             getConstantIntValue(loop.getUpperBound()) &&
