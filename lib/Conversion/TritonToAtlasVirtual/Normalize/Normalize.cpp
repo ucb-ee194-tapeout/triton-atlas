@@ -6,6 +6,7 @@
 // two rescaling multiplies. It also removes the size-1 dimensions Inductor
 // puts in its kernels (see "Unit dimensions" below).
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/BiasAdd.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/E4M3RoundTrip.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/UnitDims.h"
@@ -36,14 +37,16 @@ namespace tta = mlir::ttatlas;
 // Unrolls every scf.for, innermost first, with MLIR's loopUnrollFull (as the
 // page says: no hand-written unroller). Pass 1 lets through only loops with a
 // constant trip count. Why unroll: each K step loads a different tile, and
-// atlas-mlir at our pin accepts only DMA addresses built from constants
-// (lib/AtlasOps.cpp:196-201 @ 8ee175c), so a loop body can't name "the next
-// tile" (atlas-hw: pass 2 page, "Why unroll constant-count loops"). Inner
-// loops go first, so a bound computed from an outer loop's counter fails here;
-// pass 1 rejects it as a runtime trip count.
-// A loop that runs zero times (constant lower bound >= upper bound) is
-// replaced by its initial values: loopUnrollFull succeeds on it without
-// removing it, which would leave an scf.for behind.
+// atlas-mlir 8ee175c accepted only DMA addresses built from constants
+// (lib/AtlasOps.cpp:196-201), so a loop body can't name "the next tile"
+// (atlas-hw: pass 2 page, "Why unroll constant-count loops"). 79fd101 adds
+// guarded address induction (provenI32AddressSpan,
+// lib/AtlasAddressAnalysis.cpp:263, used by verifyVirtualDMATransfer,
+// lib/AtlasOps.cpp:224-230), which a later change can use. Inner loops go
+// first, so a bound computed from an outer loop's counter fails here; pass 1
+// rejects it as a runtime trip count. A loop that runs zero times (constant
+// lower bound >= upper bound) is replaced by its initial values: loopUnrollFull
+// succeeds on it without removing it, which would leave an scf.for behind.
 LogicalResult unrollLoops(ModuleOp module) {
   SmallVector<scf::ForOp> loops;
   module.walk([&](scf::ForOp loop) { loops.push_back(loop); }); // inner first
@@ -73,7 +76,7 @@ constexpr int64_t kWordsPerKStep = 23;
 
 // Warns, without failing, when the unrolled kernel likely exceeds Atlas's
 // program size: its dots alone, at kWordsPerKStep words each, already need
-// more than kProgramWords (2048 at our pin). Only a warning, because this is
+// more than kProgramWords (32768 at our pin). Only a warning, because this is
 // an estimate before tiling (pass 4 multiplies the dots further) and pass 7
 // rejects a kernel over the limit; it tells the author early which loop
 // made the program large.
@@ -610,6 +613,38 @@ LogicalResult removeUnitDims(ModuleOp module) {
   return failure(left.wasInterrupted());
 }
 
+// Removes an E4M3 value's casts to f32 and BF16 when they only feed tt.dot
+// operands (E4M3RoundTrip.h; rule triton-atlas/tt.fp_to_fp:f8->f32.result):
+// each dot reads the E4M3 value itself, and a transposed weight is transposed
+// as FP8, as for a uint8 operand above. The value is the same (every E4M3 value
+// is a BF16 value), and no BF16->FP8 PACK is needed. Runs after removeUnitDims,
+// so no tt.reshape sits between the casts and the dot.
+void foldE4M3RoundTrips(ModuleOp module) {
+  SmallVector<std::pair<Operation *, Value>> trips;
+  module.walk([&](Operation *op) {
+    if (isa<arith::TruncFOp, FpToFpOp>(op) && op->getNumResults() == 1)
+      if (Value source = e4m3RoundTripSource(op->getResult(0)))
+        trips.push_back({op, source});
+  });
+  for (auto [narrow, source] : trips) {
+    Operation *widen = narrow->getOperand(0).getDefiningOp();
+    for (OpOperand &use : llvm::make_early_inc_range(narrow->getUses())) {
+      auto trans = dyn_cast<TransOp>(use.getOwner());
+      if (!trans) {
+        use.set(source);
+        continue;
+      }
+      OpBuilder builder(trans);
+      Value fp8 =
+          TransOp::create(builder, trans.getLoc(), source, trans.getOrder());
+      trans.getResult().replaceAllUsesWith(fp8);
+      trans.erase();
+    }
+    narrow->erase();
+    widen->erase();
+  }
+}
+
 // Tags the dots of a chain of two or more with their place in it. Tagged by
 // structure, not by loop index, so chains with no loop left also get tagged
 // and pass the stage-2 check: those Triton already unrolled
@@ -651,6 +686,7 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     getOperation().walk([](DotScaledOp dot) { rewriteDotScaled(dot); });
     if (failed(removeUnitDims(getOperation())))
       return signalPassFailure();
+    foldE4M3RoundTrips(getOperation());
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
     DominanceInfo dominance(getOperation());
     int32_t id = 0;

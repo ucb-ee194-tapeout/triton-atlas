@@ -5,11 +5,13 @@
 // with its source instead; `git grep -n "atlas-hw:\|target::"` lists every
 // place the hardware reaches into the passes.
 //
-// Sources: atlas-mlir at triton-atlas's pin (third_party/atlas-mlir,
-// 8ee175c, its default branch). Where atlas-mlir's own headers already define a
-// fact (taken there from the RTL), the constant here is that definition, so the
-// two can't drift; static_asserts below flag a change our slot ABI or tags
-// depend on. For hardware facts the taped-out RTL wins over any model or doc.
+// Sources: atlas-mlir at triton-atlas's pin, third_party/atlas-mlir at
+// 79fd101 (on atlas-mlir's refactor/incremental-migration branch, not its
+// default branch; atlascc main pins it). Where atlas-mlir's own headers already
+// define a fact (taken there from the RTL), the constant here is that
+// definition, so the two can't drift; static_asserts below flag a change our
+// slot ABI or tags depend on. For hardware facts the taped-out RTL wins over
+// any model or doc.
 #ifndef TRITON_ATLAS_TARGET_ATLASTARGET_H
 #define TRITON_ATLAS_TARGET_ATLASTARGET_H
 
@@ -43,18 +45,21 @@ inline constexpr int kMxuWeightsPerUnit = mlir::atlas::MXUOwnership::kSlots;
 inline constexpr int kMxuAccumulatorsPerUnit =
     mlir::atlas::MXUOwnership::kSlots;
 
-// The most instruction words one program may have at our pin: 2048 (8 KiB),
-// counting the delays that timing adds, although the IMEM holds 128 KiB
-// (include/Atlas/AtlasGeneratedArtifact.h:11-12, docs/host-launch.md:29). A
-// larger program fails in lowering (lib/AtlasVirtualToMachine.cpp:119) or
-// after timing (lib/AtlasGeneratedSchedule.cpp:34). Pass 2 warns when the
+// The most instruction words one program may have at our pin: 32768 (128 KiB,
+// the whole IMEM), counting the delays that timing adds
+// (atlas-mlir@79fd101:include/Atlas/AtlasGeneratedArtifact.h:13,
+// docs/instruction-memory.md:5-7, docs/host-launch.md:29). A larger program
+// fails in lowering (lib/AtlasVirtualToMachine.cpp:106) or after timing
+// (lib/AtlasGeneratedSchedule.cpp:35-39). Pass 2 warns when the
 // unrolled kernel's dots alone exceed it, and pass 7 rejects a kernel whose
 // lower-bound word count does.
 inline constexpr int64_t kProgramWords = mlir::atlas::kAtlasGeneratedWordLimit;
 
 // DMA buffers must lie in [kDramWindowBegin, kDramWindowEnd), aligned to one
-// 1 KiB tensor register (lib/AtlasBoundaryABI.cpp:36-38, using
-// atlas::kAtlasRegisterBytes, include/Atlas/AtlasTarget.h:20);
+// 1 KiB tensor register (atlas::kAtlasRegisterBytes,
+// atlas-mlir@79fd101:include/Atlas/AtlasTarget.h:49). That is deliberately
+// stricter than atlas-mlir, which accepts any 32-byte-aligned base inside its
+// DMA windows (lib/AtlasBoundaryABI.cpp:37-41); ours follows the slot ABI.
 // kDefaultDramBase is where atlas-mlir's examples place them
 // (docs/host-launch.md:34).
 inline constexpr int64_t kDramWindowBegin = 0x8000'0000;
@@ -65,7 +70,7 @@ inline constexpr int64_t kDefaultDramBase = 0x9000'0000;
 static_assert(
     kSlotBytes == 2048 && kDramAlignment == 1024,
     "atlas-mlir's tile or register size changed: recheck the slot ABI");
-static_assert(kProgramWords == 2048,
+static_assert(kProgramWords == 32768,
               "atlas-mlir's program limit changed: recheck K-loop unrolling "
               "(passes 2 and 4)");
 static_assert(

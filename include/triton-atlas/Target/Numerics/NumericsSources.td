@@ -62,6 +62,7 @@ def Repo_atlas_mlir_atlascc_pin : Repo<"https://github.com/ucb-bar/atlas-mlir", 
 def Repo_merlin_atlascc_pin : Repo<"https://github.com/ucb-bar/merlin", "8d83ef0097afd2fca412ad3d8384b484fabb55cc", "atlascc's pin">;
 def Repo_triton : Repo<"https://github.com/triton-lang/triton", "b7ddcf86c095de79527ba3098503e73158bb94bd", "">;
 def Repo_penguin_perfmodel : Repo<"https://github.com/ucb-ee194-tapeout/penguin-perfmodel", "bb2d5cdfb085a46ea533e5635ebd7a55ce44b532", "branch main", "model", ["rtl-numerics"]>;
+def Repo_sp26_fp_units : Repo<"https://github.com/ucb-ee194-tapeout/sp26-fp-units", "9a0cc09c41ab918a3548580185f39cca8d559e0d", "branch main, the taped-out FP units", "rtl">;
 def Repo_pytorch : Repo<"https://github.com/pytorch/pytorch", "70d99e998b4955e0049d13a98d77ae1b14db1f45", "tag v2.11.0">;
 
 // ---- Sources ----
@@ -80,6 +81,13 @@ def S_hw_vmatmul_mxu1_result_by_atlas_mlir : Source<"hw/vmatmul.mxu1.result#atla
     "MXU1 anchor arithmetic, BF16 RNE readout per instruction.",
     [Ref<Repo_atlas_mlir, "docs/fp8-numerical-contract.md", "75-83",
          "MXU1 anchor arithmetic, BF16 RNE readout per instruction">]>;
+
+def S_hw_mxu_e4m3_decode : Source<"hw/mxu.e4m3.decode", Auth_hw,
+    [{The MXU multiplies E4M3 codes as normal numbers with exponent bias 7: a code with exponent field 0 gives a zero product, and exponent field 15 is finite, so 0x7F and 0xFF are +-480.}],
+    [Ref<Repo_sp26_fp_units, "src/main/scala/sp26-fp-units/E4M3Mul.scala", "40-67",
+         [{E4M3Mul, the multiplier of both MXUs: an exponent field of 0 in either operand gives a zero product; any other code is multiplied as 1.mantissa x 2^(e-7), so 0x7F/0xFF are +-480 (the file header says NaN and subnormal inputs give garbage, with its input asserts commented out; the code zeroes subnormal inputs)}]>,
+     Ref<Repo_penguin_perfmodel, "rtl-math/src/mxu.rs", "9-20",
+         [{product (E4M3Mul): a zero exponent field in either operand gives a zero product; otherwise the significand is 8 | mantissa, with no NaN case}]>]>;
 
 def S_hw_vmatmul_mxu0_result : Source<"hw/vmatmul.mxu0.result", Auth_hw,
     [{MXU0 rounds after every multiply-add, where MXU1 (hw/vmatmul.mxu1.result) rounds once per instruction.}],
@@ -707,6 +715,11 @@ def S_triton_atlas_dot_scaled_form : Source<"triton-atlas/dot-scaled-form", Auth
 def S_triton_atlas_fp8_activation_cast_form : Source<"triton-atlas/fp8-activation-cast-form", Auth_triton_atlas,
     [{An in-kernel activation quantize is tt.fp_to_fp from BF16 to E4M3 (rounding rtne) used only as tt.dot operands, directly; it lowers to one PACK with scale code 127, and a static scale is the kernel's own multiply by a power of two before the cast. Any other FP8 value in the kernel is refused.}]> {
   let Reason = "The scale stays an ordinary VPU multiply the author can see, so the cast needs no scale-code rule of its own.";
+}
+
+def S_triton_atlas_fp8_load_fold : Source<"triton-atlas/fp8-load-fold", Auth_triton_atlas,
+    [{An E4M3 value cast to f32 and then BF16 only to reach tt.dot operands (Inductor writes x_fp8.to(bf16) that way) is fed to the dot as E4M3: pass 2 removes both casts, and no BF16->FP8 PACK is emitted.}]> {
+  let Reason = "The casts are exact, so the dot reads the same values without a device PACK, whose lowering pops FP8 from the MXU.";
 }
 
 def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-fold-option", Auth_triton_atlas,

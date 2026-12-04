@@ -144,6 +144,16 @@ def matmul_64(A, Bm, C):
     tl.store(C + off, tl.dot(tl.load(A + off), tl.load(Bm + off)).to(tl.bfloat16))
 
 
+# Inductor's linear on FP8 graph inputs: both operands cast to f32 and then BF16, the weight ([N][K]) transposed.
+# Pass 2 removes the casts, so the dot reads the FP8 values and the XLU transposes the weight as FP8.
+@triton.jit
+def fp8_cast_up_linear(X, W, Y):
+    r = tl.arange(0, 32)
+    x = tl.load(X + r[:, None] * 32 + r[None, :]).to(tl.float32).to(tl.bfloat16)
+    w = tl.load(W + r[:, None] * 32 + r[None, :]).to(tl.float32).to(tl.bfloat16)
+    tl.store(Y + r[:, None] * 32 + r[None, :], tl.dot(x, tl.trans(w)).to(tl.bfloat16))
+
+
 # A 64x32 @ 32x32 dot + ReLU: 2 row tiles, no K split.
 @triton.jit
 def matmul_relu_64x32(A, Bm, C):
@@ -254,13 +264,26 @@ def tail_mask_k_loop(X, Y, K: tl.constexpr):
     tl.store(Y + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
+# One quantized linear layer's ops on a 32x32 tile: relu(bf16(x @ w.T) * scale + bias). x and w are FP8, scale is a BF16
+# power of two per output column, bias is BF16. Written by hand after ucb-bar/atlas-mlir@59b2a93
+# authored_application.py `_linear` (matmul, rescale, bias add), plus a ReLU. test_k32_group.py runs it.
+@triton.jit
+def k32_group(X, W, Scale, Bias, Out):
+    r = tl.arange(0, 32)
+    x = tl.load(X + r[:, None] * 32 + r[None, :])
+    w = tl.load(W + r[None, :] * 32 + r[:, None])  # W is [N, K]; w is its [K, N] view
+    acc = tl.dot(x, w, input_precision="ieee").to(tl.bfloat16)
+    y = acc * tl.load(Scale + r)[None, :] + tl.load(Bias + r)[None, :]
+    tl.store(Out + r[:, None] * 32 + r[None, :], tl.maximum(y, 0.0).to(tl.bfloat16))
+
+
 # Ours: a 64x32 @ 32x32 FP8 matmul whose rows split over a grid, BM rows per program, with an f32 scale before the BF16
 # result. The scale is what f32_arithmetic="refuse" refuses, so the autotune test has one config the compiler rejects.
 @triton.jit
-def matmul_scaled(A, Bm, C, BM: tl.constexpr):
+def matmul_scaled(A, Bm, C, BM: tl.constexpr, SCALE: tl.constexpr = 0.5):
     m = tl.program_id(0) * BM + tl.arange(0, BM)
     k = tl.arange(0, 32)
     n = tl.arange(0, 32)
     a = tl.load(A + m[:, None] * 32 + k[None, :])
     b = tl.load(Bm + k[:, None] * 32 + n[None, :])
-    tl.store(C + m[:, None] * 32 + n[None, :], (tl.dot(a, b) * 0.5).to(tl.bfloat16))
+    tl.store(C + m[:, None] * 32 + n[None, :], (tl.dot(a, b) * SCALE).to(tl.bfloat16))

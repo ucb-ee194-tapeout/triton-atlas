@@ -227,12 +227,14 @@ void eraseIdentityGenerics(ModuleOp module) {
 // in the body, so passes 4 and the canonicalizers carry it without a tag. Pass
 // 7 emits it as atlas.virtual_pack_fp8 with scale code c + 127.
 
-// atlas-mlir 8ee175c lib/AtlasVirtualToMachine.cpp:566-569 lowers a PACK with
+// atlas-mlir 8ee175c lib/AtlasVirtualToMachine.cpp:566-569 lowered a PACK with
 // scale codes 122..128 only (an atlas-mlir policy, not the hardware: the RTL
-// takes any code, VectorEngine.scala:53-60 in sp26-atlas-acc@2ae0bef). A PACK
-// exponent s outside -5..1 is therefore split: the PACK takes
-// c = clamp(s, -5, 1) and a multiply by 2^(c-s) comes first. Remove the fold
-// when atlas-mlir widens lowerPack.
+// takes any code, VectorEngine.scala:53-60 in sp26-atlas-acc@2ae0bef). We keep
+// codes in that range: a PACK exponent s outside -5..1 is split, the PACK takes
+// c = clamp(s, -5, 1) and a multiply by 2^(c-s) comes first. 79fd101 admits any
+// proven code 0..255 (lib/AtlasOps.cpp:337-344,
+// lib/AtlasVirtualToMachine.cpp:770-774), so a later change may drop the extra
+// exact power-of-two multiply.
 constexpr int64_t kPackMinExponent = -5, kPackMaxExponent = 1;
 // atlas-hw: a normal BF16 power of two is 2^-126 .. 2^127.
 constexpr int64_t kMinNormalExponent = -126, kMaxNormalExponent = 127;
