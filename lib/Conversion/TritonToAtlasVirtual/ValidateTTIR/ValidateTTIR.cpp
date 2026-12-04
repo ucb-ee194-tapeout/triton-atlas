@@ -206,84 +206,104 @@ LogicalResult recordRules(ModuleOp module) {
     if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
       return WalkResult::advance();
     StringRef name = op->getName().getStringRef();
-    std::string key = siteKey(op);
-    std::optional<num::Site> site = num::findSite(key);
-    if (!site && llvm::is_contained(num::kNeutralOps, name))
-      return WalkResult::advance();
-    if (!site)
-      site = num::findSite((name + ":other").str());
-    if (!site) {
-      tta::emitUnsupported(op, "no numerics site for " + key +
-                                   " (Numerics.td lists neither it "
-                                   "nor the op as neutral)");
-      return WalkResult::interrupt();
-    }
-    if (num::variesWith(*site, num::Slot::value, "matmul_unit")) {
-      // The dot's own rule depends on the unit and is recorded by pass 7; the
-      // rules that refine it are recorded here.
-      if (auto dot = dyn_cast<DotOp>(op);
-          dot && failed(recordDotRules(module, dot, *site, options)))
+    // Records the rules of one site key; a libdevice extern has two: its own,
+    // then those of the math op it stands for (below).
+    auto recordSite = [&](const std::string &key,
+                          num::Slot slot) -> WalkResult {
+      std::optional<num::Site> site = num::findSite(key);
+      if (!site && llvm::is_contained(num::kNeutralOps, name))
+        return WalkResult::advance();
+      if (!site)
+        site = num::findSite((name + ":other").str());
+      if (!site) {
+        tta::emitUnsupported(op, "no numerics site for " + key +
+                                     " (Numerics.td lists neither it "
+                                     "nor the op as neutral)");
         return WalkResult::interrupt();
-      return WalkResult::advance();
-    }
-    num::Selection chosen = num::selectRule(*site, num::Slot::value, options);
-    StringRef siteName = num::siteInfo(*site).key;
-    if (chosen.kind == num::Selection::NoRule) {
-      tta::emitUnsupported(op, "no numerics rule for " + siteName);
-      return WalkResult::interrupt();
-    }
-    // A refused rule says the op has no lowering; a planned one, none yet.
-    if (std::string why = tta::ruleRefusal(*chosen.rule); !why.empty()) {
-      tta::emitUnsupported(op, why, num::ruleInfo(*chosen.rule).id);
-      return WalkResult::interrupt();
-    }
-    // An f32 op retyped to BF16 has the domain of the rule its BF16 site
-    // selects: the f32 rule says "as each op's BF16 rule".
-    StringRef domainRule = num::ruleInfo(*chosen.rule).id;
-    std::optional<num::Site> bf16Site;
-    std::optional<num::Rule> bf16Rule;
-    if (domainRule ==
-            TTATLAS_RULE(triton_atlas_f32_result_f32_arithmetic_bf16) &&
-        siteName.ends_with(":f32")) {
-      std::string bf16Key = siteName.drop_back(3).str() + "bf16";
-      if ((bf16Site = num::findSite(bf16Key))) {
-        num::Selection same =
-            num::selectRule(*bf16Site, num::Slot::value, options);
-        if (same.kind == num::Selection::Selected) {
-          bf16Rule = *same.rule;
-          domainRule = num::ruleInfo(*same.rule).id;
+      }
+      if (num::variesWith(*site, num::Slot::value, "matmul_unit")) {
+        // The dot's own rule depends on the unit and is recorded by pass 7; the
+        // rules that refine it are recorded here.
+        if (auto dot = dyn_cast<DotOp>(op);
+            dot && failed(recordDotRules(module, dot, *site, options)))
+          return WalkResult::interrupt();
+        return WalkResult::advance();
+      }
+      num::Selection chosen = num::selectRule(*site, slot, options);
+      StringRef siteName = num::siteInfo(*site).key;
+      if (chosen.kind == num::Selection::NoRule) {
+        tta::emitUnsupported(op, "no numerics rule for " + siteName);
+        return WalkResult::interrupt();
+      }
+      // A refused rule says the op has no lowering; a planned one, none yet.
+      if (std::string why = tta::ruleRefusal(*chosen.rule); !why.empty()) {
+        // An extern or other op that fell to its `other` site: name what it
+        // was.
+        if (siteName != key)
+          why += " (" + key + ")";
+        tta::emitUnsupported(op, why, num::ruleInfo(*chosen.rule).id);
+        return WalkResult::interrupt();
+      }
+      // An f32 op retyped to BF16 has the domain of the rule its BF16 site
+      // selects: the f32 rule says "as each op's BF16 rule".
+      StringRef domainRule = num::ruleInfo(*chosen.rule).id;
+      std::optional<num::Site> bf16Site;
+      std::optional<num::Rule> bf16Rule;
+      if (domainRule ==
+              TTATLAS_RULE(triton_atlas_f32_result_f32_arithmetic_bf16) &&
+          siteName.ends_with(":f32")) {
+        std::string bf16Key = siteName.drop_back(3).str() + "bf16";
+        if ((bf16Site = num::findSite(bf16Key))) {
+          num::Selection same =
+              num::selectRule(*bf16Site, num::Slot::value, options);
+          if (same.kind == num::Selection::Selected) {
+            bf16Rule = *same.rule;
+            domainRule = num::ruleInfo(*same.rule).id;
+          }
         }
       }
-    }
-    if (bf16Rule)
-      if (std::string why = tta::ruleRefusal(*bf16Rule); !why.empty()) {
-        tta::emitUnsupported(op, why, num::ruleInfo(*bf16Rule).id);
+      if (bf16Rule)
+        if (std::string why = tta::ruleRefusal(*bf16Rule); !why.empty()) {
+          tta::emitUnsupported(op, why, num::ruleInfo(*bf16Rule).id);
+          return WalkResult::interrupt();
+        }
+      // An f32 constant that BF16 can't hold is refused under
+      // f32_arithmetic = refuse: rounding it would be f32 work done in BF16.
+      if (domainRule ==
+              TTATLAS_RULE(
+                  triton_atlas_arith_constant_f32_result_f32_arithmetic_refuse) &&
+          anyFloat(cast<arith::ConstantOp>(op).getValue(),
+                   [](const APFloat &x) { return !exactInBf16(x); })) {
+        emitRule("an f32 constant that BF16 can't hold exactly; Atlas has no "
+                 "f32 datapath, so rounding it would change the value",
+                 TTATLAS_RULE(triton_atlas_f32_support_f32_arithmetic_refuse));
         return WalkResult::interrupt();
       }
-    // An f32 constant that BF16 can't hold is refused under
-    // f32_arithmetic = refuse: rounding it would be f32 work done in BF16.
-    if (domainRule ==
-            TTATLAS_RULE(
-                triton_atlas_arith_constant_f32_result_f32_arithmetic_refuse) &&
-        anyFloat(cast<arith::ConstantOp>(op).getValue(),
-                 [](const APFloat &x) { return !exactInBf16(x); })) {
-      emitRule("an f32 constant that BF16 can't hold exactly; Atlas has no f32 "
-               "datapath, so rounding it would change the value",
-               TTATLAS_RULE(triton_atlas_f32_support_f32_arithmetic_refuse));
-      return WalkResult::interrupt();
-    }
-    FailureOr<bool> outside = outsideRuleDomain(op, domainRule, emitRule);
-    if (failed(outside))
-      return WalkResult::interrupt();
-    // The domain checked is the BF16 rule's when there is one.
-    tta::recordRule(module, *chosen.rule, siteName, op->getLoc(),
-                    !bf16Rule && *outside);
-    // An f32 op retyped to BF16 is lowered by the BF16 rule, so the manifest
-    // lists it too.
-    if (bf16Rule)
-      tta::recordRule(module, *bf16Rule, num::siteInfo(*bf16Site).key,
-                      op->getLoc(), *outside);
-    return WalkResult::advance();
+      FailureOr<bool> outside = outsideRuleDomain(op, domainRule, emitRule);
+      if (failed(outside))
+        return WalkResult::interrupt();
+      // The domain checked is the BF16 rule's when there is one.
+      tta::recordRule(module, *chosen.rule, siteName, op->getLoc(),
+                      !bf16Rule && *outside);
+      // An f32 op retyped to BF16 is lowered by the BF16 rule, so the manifest
+      // lists it too.
+      if (bf16Rule)
+        tta::recordRule(module, *bf16Rule, num::siteInfo(*bf16Site).key,
+                        op->getLoc(), *outside);
+      return WalkResult::advance();
+    };
+    auto ext = dyn_cast<ExternElementwiseOp>(op);
+    bool known = ext && !externMathOp(ext).empty();
+    // A known libdevice extern records its own rule (the `result` slot); the
+    // f32 policy and the BF16 rule come from the math.exp or math.rsqrt that
+    // pass 2 rewrites it to, so f32_arithmetic = refuse refuses it and the
+    // manifest lists every rule it is lowered by. Any other extern takes the
+    // `other` site's refusal.
+    WalkResult own =
+        recordSite(siteKey(op), known ? num::Slot::result : num::Slot::value);
+    if (known && !own.wasInterrupted())
+      return recordSite((externMathOp(ext) + ":f32").str(), num::Slot::value);
+    return own;
   });
   return failure(walked.wasInterrupted());
 }

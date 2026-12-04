@@ -264,8 +264,10 @@ def Site_math_absf_bf16 : Site<"math.absf:bf16", "math.absf", 0>;
 def Site_arith_select_static : Site<"arith.select:static", "arith.select", 0>;
 def Site_arith_select_dynamic : Site<"arith.select:dynamic", "arith.select", 0>;
 def Site_arith_cmpf_bf16 : Site<"arith.cmpf:bf16", "arith.cmpf", 0>;
-def Site_tt_extern_elementwise_nv_expf_f32 : Site<"tt.extern_elementwise:__nv_expf:f32", "tt.extern_elementwise", 0>;
-def Site_tt_extern_elementwise_nv_rsqrtf_f32 : Site<"tt.extern_elementwise:__nv_rsqrtf:f32", "tt.extern_elementwise", 0>;
+// The two symbols below are also listed in externMathOp (lib/Conversion/TritonToAtlasVirtual/ValidateTTIR/Conditions.cpp),
+// which maps each to the math op it stands for; add a symbol in both places.
+def Site_tt_extern_elementwise_nv_expf_f32 : Site<"tt.extern_elementwise:__nv_expf:f32", "tt.extern_elementwise", 1>;
+def Site_tt_extern_elementwise_nv_rsqrtf_f32 : Site<"tt.extern_elementwise:__nv_rsqrtf:f32", "tt.extern_elementwise", 1>;
 def Site_tt_extern_elementwise_other : Site<"tt.extern_elementwise:other", "tt.extern_elementwise", 0>;
 def Site_tt_dot_bf16 : Site<"tt.dot:bf16", "tt.dot", 0>;
 def Site_tt_dot_f32 : Site<"tt.dot:f32", "tt.dot", 0>;
@@ -1235,9 +1237,11 @@ def R_triton_atlas_tt_extern_elementwise_nv_expf_f32_result : Rule {  // triton-
   let Subject = Site_tt_extern_elementwise_nv_expf_f32;
   let Role = "refines";
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse it is refused.}];
   let Lowering = [{the f32 policy's retype, then the exp rule of the active options.}];
   let Domain = [{as the exp rule it runs as.}];
+  let DiffersFromTorch = [{the BF16 table exp (and the exp_clamp choice) where torch runs libdevice exp in f32; the difference is the exp rule's.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "hw/math.exp:bf16.result@exp_clamp=false", "triton-atlas/math.exp:bf16.result@exp_clamp=true", "atlas-mlir/math.exp:bf16.result"];
   let Because = [S_triton_atlas_tt_extern_elementwise___nv_expf_f32_result_by_triton, S_triton_atlas_libdevice_extern_map, S_triton_atlas_extern_refines_math_op, S_triton_atlas_f32_arithmetic_policy];
 }
@@ -1246,9 +1250,11 @@ def R_triton_atlas_tt_extern_elementwise_nv_rsqrtf_f32_result : Rule {  // trito
   let Subject = Site_tt_extern_elementwise_nv_rsqrtf_f32;
   let Role = "refines";
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result. The f32 policy applies first: with f32_arithmetic=bf16 it runs as the BF16 rsqrt; with f32_arithmetic=refuse it is refused.}];
   let Lowering = [{the f32 policy's retype, then the BF16 rsqrt rule.}];
   let Domain = [{as the rsqrt rule it runs as.}];
+  let DiffersFromTorch = [{the BF16 table rsqrt (sqrt, then reciprocal) where torch runs libdevice rsqrt in f32; the difference is the rsqrt rule's.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "triton-atlas/math.rsqrt:bf16.result", "atlas-mlir/math.rsqrt:bf16.result"];
   let Because = [S_triton_atlas_tt_extern_elementwise___nv_rsqrtf_f32_result_by_triton, S_triton_atlas_libdevice_extern_map, S_triton_atlas_extern_rsqrt_torch_maps_atlas_mlir, S_triton_atlas_extern_refines_math_op, S_triton_atlas_f32_arithmetic_policy];
 }

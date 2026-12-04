@@ -2,10 +2,12 @@
 // a dot's bias out to a separate add, so every dot starts from zero or from
 // the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
 // rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
-// multiply by -1).
+// multiply by -1) and a libdevice extern into its math op.
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
+
+#include "../ValidateTTIR/ValidateTTIR.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -192,6 +194,19 @@ void rewriteNeg(arith::NegFOp neg) {
   neg.erase();
 }
 
+// A libdevice extern pass 1 accepted (`__nv_expf`, `__nv_rsqrtf`, on f32)
+// becomes the math.exp or math.rsqrt it stands for, so passes 3 to 7 need no
+// extern path. It happens here because pass 1 only validates
+// (foldingMode = Never). Pass 1 recorded the rules of both ops.
+void rewriteExtern(ExternElementwiseOp ext) {
+  StringRef math = validate::externMathOp(ext);
+  OpBuilder builder(ext);
+  Operation *op = builder.create(ext.getLoc(), builder.getStringAttr(math),
+                                 ext->getOperands(), ext->getResultTypes());
+  ext->replaceAllUsesWith(op);
+  ext->erase();
+}
+
 // Tags the dots of a chain of two or more with their place in it. Tagged by
 // structure, not by loop index, so chains with no loop left also get tagged
 // and pass the stage-2 check: those Triton already unrolled
@@ -229,6 +244,7 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     warnIfProgramTooLarge(getOperation());
     getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
+    getOperation().walk([](ExternElementwiseOp ext) { rewriteExtern(ext); });
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
     int32_t id = 0;
     for (SmallVector<DotOp> &chain : findChains(getOperation())) {

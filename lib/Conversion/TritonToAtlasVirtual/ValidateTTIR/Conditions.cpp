@@ -11,9 +11,22 @@
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
 #include "mlir/IR/Matchers.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/TypeSwitch.h"
 
 namespace mlir::triton::validate {
+
+// The symbol list here must match the `Site_tt_extern_elementwise_*` records in
+// include/triton-atlas/Target/Numerics/Numerics.td, which name the same symbols
+// (the site key is "<math op>:f32" below); add a symbol in both places.
+StringRef externMathOp(ExternElementwiseOp ext) {
+  if (!getElementTypeOrSelf(ext->getResult(0).getType()).isF32())
+    return "";
+  return llvm::StringSwitch<StringRef>(ext.getSymbol())
+      .Case("__nv_expf", "math.exp")
+      .Case("__nv_rsqrtf", "math.rsqrt")
+      .Default("");
+}
 
 namespace {
 
@@ -177,6 +190,20 @@ LogicalResult checkTrans(TransOp trans, EmitFn emit) {
   return success();
 }
 
+// Any symbol or type externMathOp does not know is legal here and refused in
+// recordRules by the other.support rule, which names the symbol. What this
+// checks is the shape of the two known calls: pure, one operand.
+LogicalResult checkExtern(ExternElementwiseOp ext, EmitFn emit) {
+  if (externMathOp(ext).empty())
+    return success();
+  if (!ext.getPure())
+    return fail(emit, "the call of " + ext.getSymbol().str() +
+                          " is not pure; Atlas has no side effects to give it");
+  if (ext->getNumOperands() != 1)
+    return fail(emit, ext.getSymbol().str() + " takes one operand");
+  return success();
+}
+
 LogicalResult checkPoison(ub::PoisonOp poison, EmitFn emit) {
   if (poison->use_empty())
     return success();
@@ -242,6 +269,7 @@ LogicalResult checkConditions(Operation *op, EmitFn emit) {
           })
       .Case([&](DotOp dot) { return checkDot(dot, emit); })
       .Case([&](ReduceOp reduce) { return checkReduce(reduce, emit); })
+      .Case([&](ExternElementwiseOp ext) { return checkExtern(ext, emit); })
       .Case([&](TransOp trans) { return checkTrans(trans, emit); })
       .Case([&](GetProgramIdOp pid) { return checkProgramId(pid, emit); })
       .Case([&](ub::PoisonOp poison) { return checkPoison(poison, emit); })

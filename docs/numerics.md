@@ -1001,18 +1001,19 @@ Sources: [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse#hw`](#sourc
 
 | Rule | Role | Status | Replaces |
 |---|---|---|---|
-| [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atlasttextern_elementwise__nv_expff32result) | refines | planned |  |
-| [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result`](#triton-atlasttextern_elementwise__nv_rsqrtff32result) | refines | planned |  |
+| [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`](#triton-atlasttextern_elementwise__nv_expff32result) | refines | implemented |  |
+| [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result`](#triton-atlasttextern_elementwise__nv_rsqrtff32result) | refines | implemented |  |
 | [`triton-atlas/tt.extern_elementwise:other.support`](#triton-atlasttextern_elementwiseothersupport) | defines | refused |  |
 
 #### `triton-atlas/tt.extern_elementwise:__nv_expf:f32.result`
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Meaning | Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse it is refused. |
 | Lowering | the f32 policy's retype, then the exp rule of the active options. |
 | Domain | as the exp rule it runs as. |
+| Differs from torch | the BF16 table exp (and the exp_clamp choice) where torch runs libdevice exp in f32; the difference is the exp rule's. |
 
 Sources: [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result#triton`](#source-triton-atlasttextern_elementwise__nv_expff32resulttriton) (triton) · [`triton-atlas/libdevice-extern-map`](#source-triton-atlaslibdevice-extern-map) (triton-atlas) · [`triton-atlas/extern-refines-math-op`](#source-triton-atlasextern-refines-math-op) (triton-atlas) · [`triton-atlas/f32-arithmetic-policy`](#source-triton-atlasf32-arithmetic-policy) (triton-atlas)
 
@@ -1020,10 +1021,11 @@ Sources: [`triton-atlas/tt.extern_elementwise:__nv_expf:f32.result#triton`](#sou
 
 | Field | Value |
 |---|---|
-| Status | planned |
+| Status | implemented |
 | Meaning | Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result. The f32 policy applies first: with f32_arithmetic=bf16 it runs as the BF16 rsqrt; with f32_arithmetic=refuse it is refused. |
 | Lowering | the f32 policy's retype, then the BF16 rsqrt rule. |
 | Domain | as the rsqrt rule it runs as. |
+| Differs from torch | the BF16 table rsqrt (sqrt, then reciprocal) where torch runs libdevice rsqrt in f32; the difference is the rsqrt rule's. |
 
 Sources: [`triton-atlas/tt.extern_elementwise:__nv_rsqrtf:f32.result#triton`](#source-triton-atlasttextern_elementwise__nv_rsqrtff32resulttriton) (triton) · [`triton-atlas/libdevice-extern-map`](#source-triton-atlaslibdevice-extern-map) (triton-atlas) · [`triton-atlas/extern-rsqrt-torch-maps-atlas-mlir`](#source-triton-atlasextern-rsqrt-torch-maps-atlas-mlir) (triton-atlas) · [`triton-atlas/extern-refines-math-op`](#source-triton-atlasextern-refines-math-op) (triton-atlas) · [`triton-atlas/f32-arithmetic-policy`](#source-triton-atlasf32-arithmetic-policy) (triton-atlas)
 

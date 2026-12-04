@@ -59,6 +59,12 @@ std::optional<std::pair<scf::ForOp, BlockArgument>> asIterArg(Value value);
 // outer K loop that starts from +0 (a nested K loop).
 bool startsFromZero(Value init, scf::ForOp inner);
 
+// The math op a libdevice extern stands for: "math.exp" for `__nv_expf` and
+// "math.rsqrt" for `__nv_rsqrtf`, on f32 (Conditions.cpp). Empty for any other
+// extern, which pass 1 refuses by the tt.extern_elementwise:other.support rule.
+// Pass 2 rewrites the accepted extern to that op.
+StringRef externMathOp(ExternElementwiseOp ext);
+
 // Whether any element of a float constant (a number or a dense tensor of
 // them) satisfies `test`.
 bool anyFloat(Attribute constant, function_ref<bool(const APFloat &)> test);

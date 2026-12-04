@@ -339,7 +339,12 @@ class AtlasBackend(BaseBackend):
         return {"min_dot_size": lambda lhs_type, rhs_type: (32, 32, 32)}
 
     def get_module_map(self):
-        return {}
+        # Triton's frontend resolves `tl.extra.libdevice` through this map. The CUDA module's
+        # `exp` and `rsqrt` emit the externs `__nv_expf` and `__nv_rsqrtf`, which pass 1 accepts by symbol.
+        # Same form as NVIDIA's backend (triton v3.9.0 third_party/nvidia/backend/compiler.py,
+        # `get_module_map`).
+        from triton.language.extra.cuda import libdevice
+        return {"triton.language.extra.libdevice": libdevice}
 
     def get_target_name(self, options) -> str:
         """Name the target while Gluon's AST frontend creates GLIR.
