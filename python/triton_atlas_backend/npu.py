@@ -8,6 +8,8 @@ caches the program with the kernel.
 Tools: atlas-opt and atlas-emit come from this repo's atlas-mlir pin (make setup.atlas.full), triton-atlas-opt from
 this repo's build; each is looked up in the repo's build folders, then on PATH.
 """
+import ctypes
+import itertools
 import json
 import os
 from pathlib import Path
@@ -15,20 +17,20 @@ import shutil
 import subprocess
 import tempfile
 
-from . import PACKAGE_DIR
+from . import PACKAGE_DIR, boundary
 
 # The repo root when the package is an editable install (python/triton_atlas_backend).
 _ROOT = PACKAGE_DIR.parents[1]
 
 
 def _tool(name, explicit=None, folder=None):
-    """The executable `name`: `explicit` if given, else `folder`/name, else the repo's build/bin, else PATH."""
-    candidates = [Path(explicit)
-                  ] if explicit else [*([Path(folder) / name] if folder else []), _ROOT / "build/bin" / name]
+    """The executable `name`: `explicit` if given, else `folder`/name if given, else the repo's build/bin, else
+    PATH."""
+    candidates = [Path(explicit) if explicit else Path(folder) / name if folder else _ROOT / "build/bin" / name]
     for path in candidates:
         if path.is_file() and os.access(path, os.X_OK):
             return path
-    found = None if explicit else shutil.which(name)
+    found = None if explicit or folder else shutil.which(name)
     if found:
         return Path(found)
     raise RuntimeError(f"{name} not found (looked in {', '.join(map(str, candidates))} and PATH); "
@@ -84,9 +86,9 @@ def perfmodel():
     """The penguin-perfmodel binary: PENGUIN_PERFMODEL, else the one make setup.perfmodel builds."""
     try:
         return _tool("npu-model-rs", os.environ.get("PENGUIN_PERFMODEL"))
-    except RuntimeError:
-        raise RuntimeError("no penguin-perfmodel binary: set PENGUIN_PERFMODEL to one built with --features "
-                           "rtl-numerics, or run make setup.perfmodel") from None
+    except RuntimeError as error:
+        raise RuntimeError(f"no penguin-perfmodel binary ({error}): set PENGUIN_PERFMODEL to one built with "
+                           "--features rtl-numerics, or run make setup.perfmodel") from None
 
 
 def words(program):
@@ -134,14 +136,17 @@ _HOST_DTYPES = {
 
 def _host_buffer(tensor, arg, slots):
     """The bytes of the CPU tensor passed as kernel argument `arg`, checked against the slots that read or write it."""
-    if not hasattr(tensor, "data_ptr") or tensor.device.type != "cpu" or not tensor.is_contiguous():
-        raise ValueError(f"kernel argument {arg} must be a contiguous CPU tensor")
+    if not hasattr(tensor, "data_ptr"):
+        raise ValueError(f"kernel argument {arg} is {type(tensor).__name__}; it must be a torch tensor")
+    if tensor.device.type != "cpu" or not tensor.is_contiguous():
+        raise ValueError(f"kernel argument {arg} must be a contiguous CPU tensor (it is on {tensor.device}, "
+                         f"contiguous={tensor.is_contiguous()})")
     dtype = _HOST_DTYPES.get(str(tensor.dtype))
     for slot in slots:
         if slot["host_dtype"] != dtype:
             raise ValueError(
                 f"kernel argument {arg} is {tensor.dtype}; the kernel was compiled for {slot['host_dtype']}")
-    return bytearray(_bytes_of(tensor).tolist())
+    return bytearray(ctypes.string_at(tensor.data_ptr(), tensor.numel() * tensor.element_size()))
 
 
 def _bytes_of(tensor):
@@ -150,20 +155,61 @@ def _bytes_of(tensor):
     return tensor.detach().reshape(-1).view(torch.uint8)
 
 
+def _check_overlap(name, cells, args):
+    """Refuse a launch whose result would depend on the order the programs run in: an output element written by two
+    programs (or twice by one), or read by another program. Elements are compared by their bytes in memory, so two
+    arguments that are views of one tensor count as the same memory."""
+
+    def where(slot, index):
+        tensor = args[slot["arg"]]
+        start = tensor.data_ptr() + index * tensor.element_size()
+        return range(start, start + tensor.element_size())
+
+    written, read = {}, {}
+    for pid, cell in cells:
+        for slot in cell["inputs"]:
+            if slot["kind"] == "memory":
+                for index in boundary.elements(slot):
+                    for byte in where(slot, index):
+                        read.setdefault(byte, set()).add(pid)
+    for pid, cell in cells:
+        for slot in cell["outputs"]:
+            for index, key in ((index, byte) for index in boundary.elements(slot) for byte in where(slot, index)):
+                if key in written:
+                    raise ValueError(f"kernel {name}: programs {written[key]} and {pid} both write element {index} of "
+                                     f"argument {slot['arg']}")
+                written[key] = pid
+                if read.get(key, set()) - {pid}:
+                    raise ValueError(f"kernel {name}: program {pid} writes element {index} of argument {slot['arg']}, "
+                                     f"which program {min(read[key] - {pid})} reads")
+
+
 def launch(name, manifest, program, grid, args):
-    """Run one compiled kernel: pack the inputs from the torch tensors `args` (the kernel's runtime arguments, in
-    order) into a DRAM image, run it, write the outputs back into their tensors in place. Returns the cycles."""
-    from . import boundary
-
-    if tuple(grid) != (1, 1, 1):
-        raise ValueError(f"kernel {name}: grid {tuple(grid)}; only a grid of one program runs")
-
+    """Run one compiled kernel once per program of `grid`: pack each program's inputs from the torch tensors `args`
+    (the kernel's runtime arguments, in order) into a DRAM image, run it, write its outputs back into their tensors
+    in place. Returns the cycles summed over the programs, which run one after another."""
+    cells = [((x, y, z), boundary.for_cell(manifest, (x, y, z)))
+             for z, y, x in itertools.product(*(range(n) for n in reversed(tuple(grid))))]
     memory_slots = [slot for slot in manifest["inputs"] + manifest["outputs"] if slot["kind"] == "memory"]
     used = sorted({slot["arg"] for slot in memory_slots})
     host = {arg: _host_buffer(args[arg], arg, [s for s in memory_slots if s["arg"] == arg]) for arg in used}
-    window = boundary.pack_inputs(manifest, host)
-    input_base, output_base = manifest["dram_base"]["input"], manifest["dram_base"]["output"]
-    out_bytes = boundary.SLOT_BYTES * len(manifest["outputs"])
+    _check_overlap(name, cells, args)
+    # Every program reads the inputs as they were at launch (the overlap check makes that the same as any order).
+    inputs = {arg: bytes(buffer) for arg, buffer in host.items()}
+    cycles = 0
+    for pid, cell in cells:
+        cycles += _run_cell(f"{name} program {pid}", cell, program, inputs, host)
+    import torch
+    for arg in {slot["arg"] for slot in manifest["outputs"]}:
+        _bytes_of(args[arg]).copy_(torch.frombuffer(host[arg], dtype=torch.uint8))
+    return cycles
+
+
+def _run_cell(name, cell, program, inputs, host):
+    """Run one program on the DRAM image its manifest `cell` describes; write its outputs into `host`."""
+    window = boundary.pack_inputs(cell, inputs)
+    input_base, output_base = cell["dram_base"]["input"], cell["dram_base"]["output"]
+    out_bytes = boundary.SLOT_BYTES * len(cell["outputs"])
     base = input_base - GUARD_BYTES
     initial = bytearray(b"\xa5" * (output_base + out_bytes + GUARD_BYTES - base))
     initial[input_base - base:input_base - base + len(window)] = window
@@ -175,8 +221,5 @@ def launch(name, manifest, program, grid, args):
         raise RuntimeError(f"kernel {name}: {error}") from None
     if memory[:lo] != initial[:lo] or memory[hi:] != initial[hi:]:
         raise RuntimeError(f"kernel {name} wrote DRAM outside its output slots")
-    boundary.unpack_outputs(manifest, memory[lo:hi], host)
-    import torch
-    for arg in {slot["arg"] for slot in manifest["outputs"]}:
-        _bytes_of(args[arg]).copy_(torch.frombuffer(host[arg], dtype=torch.uint8))
+    boundary.unpack_outputs(cell, memory[lo:hi], host)
     return cycles
