@@ -5,7 +5,8 @@
 # chain the hardware computes, which test/numerical/reference.py writes out:
 # 1. the FP8 matmul on MXU1, one 32-wide slice of K, with its BF16 accumulator read out;
 # 2. the multiply by the scale, a BF16 multiply;
-# 3. the bias add, rounded once to nearest even (RNE), as reference.py's rne_add computes it;
+# 3. the bias add, rounded once to nearest even (RNE), as reference.py's rne_add computes it; the kernel runs twice, with
+#    the add on MXU1 (bias_on_mxu, the default) and with the exact VPU add (bias_on_mxu=False), both bit for bit;
 # 4. ReLU.
 # atlas-hw: steps 1 and 2 are reference.py's mxu1_chain and mul, ported from the arithmetic code (rtl-math) of
 # penguin-perfmodel bb2d5cd. The hardware computes step 3 with the VPU sequence qualified_rne_add (reference.py, from
@@ -114,16 +115,21 @@ def main():
     import torch
     from triton.runtime import driver
     x, w, scale, bias = inputs
-    out = torch.zeros(32, 32, dtype=torch.bfloat16)
     # The driver reads the target when Triton first asks for it, which nothing above has done.
     os.environ["TRITON_ATLAS_TARGET"] = "npu"
-    cycles = driver.active.get_benchmarker()(lambda: kernels.k32_group[(1, )](x, w, scale, bias, out))
-    got = codes(out)
-    wrong = [i for i in range(1024) if got[i] != want[i]]
-    print(f"{cycles} cycles, {1024 - len(wrong)}/1024 outputs match")
-    if not cycles > 0:
-        failures.append(f"get_benchmarker reported {cycles} cycles")
-    failures += [f"out[{i // 32}][{i % 32}] is {got[i]:#06x}, expected {want[i]:#06x}" for i in wrong[:5]]
+    # Both ways to add the bias must give the same bits: on MXU1 (bias_on_mxu, the default) and the exact VPU add.
+    for options in ({}, {"bias_on_mxu": False}):
+        out = torch.zeros(32, 32, dtype=torch.bfloat16)
+        cycles = driver.active.get_benchmarker()(lambda: kernels.k32_group[(1, )](x, w, scale, bias, out, **options))
+        got = codes(out)
+        wrong = [i for i in range(1024) if got[i] != want[i]]
+        print(f"{options or 'default'}: {cycles} cycles, {1024 - len(wrong)}/1024 outputs match")
+        if not cycles > 0:
+            failures.append(f"get_benchmarker reported {cycles} cycles")
+        failures += [
+            f"{options or 'default'}: out[{i // 32}][{i % 32}] is {got[i]:#06x}, expected {want[i]:#06x}"
+            for i in wrong[:5]
+        ]
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1

@@ -28,15 +28,15 @@ from . import PACKAGE_DIR, PLUGIN_LIBRARY, npu
 
 @lru_cache(maxsize=1)
 def _kernel_validator():
-    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v5.schema.json").read_text())
+    schema = json.loads((Path(__file__).parent / "schemas/ttatlas.kernel.v6.schema.json").read_text())
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
 def _validate_kernel_metadata(manifest, name):
     parsed = json.loads(manifest)
-    if not isinstance(parsed, dict) or parsed.get("version") != 5 or parsed.get("name") != name:
-        raise ValueError("ttatlas.kernel must be a version-5 manifest matching the Atlas function name")
+    if not isinstance(parsed, dict) or parsed.get("version") != 6 or parsed.get("name") != name:
+        raise ValueError("ttatlas.kernel must be a version-6 manifest matching the Atlas function name")
     _kernel_validator().validate(parsed)
     for table in (parsed["inputs"], parsed["outputs"]):
         if [entry["index"] for entry in table] != list(range(len(table))):
@@ -262,6 +262,13 @@ class AtlasOptions:
     # numerics (triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true). A bias Triton's combine already folded is pushed
     # either way. Set on the module as ttatlas.fold_bias_into_dot, which pass 2 reads.
     fold_bias_into_dot: bool = False
+    # bias_on_mxu: add a column bias on MXU1, exactly: `acc.to(bf16) * scale + bias` (the scale optional) takes one more
+    # MXU1 instruction per output tile instead of the 59-op VPU add, with the bits of the exact add. The host packer
+    # derives the bias pieces and shifts from the scale and bias arguments and raises, naming the column, when a value
+    # is outside the route's range (triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false). No effect
+    # unless matmul_unit="mxu1" and add_rounding="rne", nor with fold_bias_into_dot. Set on the module as
+    # ttatlas.bias_on_mxu, which passes 1 and 2 read.
+    bias_on_mxu: bool = True
     # keep_k_loop: keep a K chain (`for k in range(...): acc = tl.dot(load(a), load(b), acc)`) as a run-time loop in the
     # Atlas program instead of unrolling it, so the program stays small. Same bits as unrolling: each K32 step still
     # reads out and pushes its BF16 partial. A K chain whose operands are not input tiles (computed on the device, e.g.

@@ -317,6 +317,18 @@ def k32_group(X, W, Scale, Bias, Out):
     tl.store(Out + r[:, None] * 32 + r[None, :], tl.maximum(y, 0.0).to(tl.bfloat16))
 
 
+# Ours: k32_group at 64x64 with K = 64, so the bias on MXU1 runs on a 2x2 grid of output tiles after a two-step K chain,
+# each tile with its own scale and bias tile. test_from_jit.py compiles it.
+@triton.jit
+def qlinear_64(X, W, Scale, Bias, Out):
+    r = tl.arange(0, 64)
+    x = tl.load(X + r[:, None] * 64 + r[None, :])
+    w = tl.load(W + r[None, :] * 64 + r[:, None])  # W is [N, K]; w is its [K, N] view
+    acc = tl.dot(x, w, input_precision="ieee").to(tl.bfloat16)
+    y = acc * tl.load(Scale + r)[None, :] + tl.load(Bias + r)[None, :]
+    tl.store(Out + r[:, None] * 64 + r[None, :], tl.maximum(y, 0.0).to(tl.bfloat16))
+
+
 # Ours: a 64x32 @ 32x32 FP8 matmul whose rows split over a grid, BM rows per program, with an f32 scale before the BF16
 # result. The scale is what f32_arithmetic="refuse" refuses, so the autotune test has one config the compiler rejects.
 @triton.jit

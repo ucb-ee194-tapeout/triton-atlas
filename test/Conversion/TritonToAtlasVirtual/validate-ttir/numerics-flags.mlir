@@ -2,7 +2,7 @@
 // RUN: triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=SEED
 // RUN: sed 's/^module {/module attributes {ttatlas.add_rounding = "truncate"} {/' %S/../../../inputs/mlp.ttir.mlir \
 // RUN:   | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=FLAGS
-// RUN: triton-atlas-opt %S/../pipeline/stage-a.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=APPROX
+// RUN: triton-atlas-opt %S/../pipeline/stage-a.mlir --split-input-file --ttatlas-pipeline | FileCheck %s --check-prefix=APPROX
 
 // An op whose rule differs from another definition, or whose site holds a constant outside the rule's domain, compiles
 // and is reported: pass 1 records the rule, with domain = true when a constant is outside the domain, and the manifest

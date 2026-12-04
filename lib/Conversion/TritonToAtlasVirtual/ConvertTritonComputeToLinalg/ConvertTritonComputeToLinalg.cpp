@@ -343,14 +343,20 @@ void freshOutputs(ModuleOp module) {
 
 // Upstream copies an arith op's attributes onto the scalar op inside the
 // generic's body, so the ttatlas tags land there; they belong on the generic.
-// A walk after the conversion, for the same reason as freshOutputs.
+// A walk after the conversion, for the same reason as freshOutputs. The
+// exception is ttatlas.bias_route: it stays on the body op, because the
+// unit-extent folding of pass 4 rebuilds the generic and drops its attributes
+// but keeps the body.
 void hoistTags(ModuleOp module) {
   module.walk([](linalg::GenericOp generic) {
     for (Operation &op : generic.getBody()->without_terminator()) {
-      copyTags(&op, generic);
-      for (NamedAttribute attr : llvm::to_vector(op.getDiscardableAttrs()))
-        if (attr.getName().strref().starts_with("ttatlas."))
-          op.removeDiscardableAttr(attr.getName());
+      for (NamedAttribute attr : llvm::to_vector(op.getDiscardableAttrs())) {
+        StringRef name = attr.getName().strref();
+        if (!name.starts_with("ttatlas.") || name == tta::kBiasRoute)
+          continue;
+        generic->setAttr(attr.getName(), attr.getValue());
+        op.removeDiscardableAttr(attr.getName());
+      }
     }
   });
 }

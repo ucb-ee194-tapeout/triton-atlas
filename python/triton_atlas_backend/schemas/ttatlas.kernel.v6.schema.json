@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://triton-atlas.org/schemas/ttatlas.kernel.v5.schema.json",
-  "title": "ttatlas.kernel v5",
+  "$id": "https://triton-atlas.org/schemas/ttatlas.kernel.v6.schema.json",
+  "title": "ttatlas.kernel v6",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
   ],
   "properties": {
     "version": {
-      "const": 5
+      "const": 6
     },
     "name": {
       "type": "string",
@@ -60,7 +60,12 @@
                   "bias_bf16",
                   "mask_bf16",
                   "constant_bf16",
-                  "scale_bf16"
+                  "scale_bf16",
+                  "bias_pieces_fp8",
+                  "scale_shifted_bf16",
+                  "bias_shift_bf16",
+                  "bias_unshift_bf16",
+                  "constant_fp8"
                 ]
               }
             }
@@ -161,6 +166,25 @@
                   "enum": [
                     "truncate",
                     "rne"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "bias_on_mxu": {
+              "additionalProperties": false,
+              "properties": {
+                "explicit": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "enum": [
+                    false,
+                    true
                   ]
                 }
               },
@@ -305,6 +329,7 @@
           },
           "required": [
             "add_rounding",
+            "bias_on_mxu",
             "dot_bf16_operands",
             "dot_fp8_scales",
             "exp_clamp",
@@ -412,6 +437,7 @@
               "name": {
                 "enum": [
                   "add_rounding",
+                  "bias_on_mxu",
                   "dot_bf16_operands",
                   "dot_fp8_scales",
                   "exp_clamp",
@@ -597,6 +623,17 @@
               },
               "minItems": 4,
               "maxItems": 4
+            },
+            "companion": {
+              "description": "A scale_shifted_bf16 slot: the index of the bias_pieces_fp8 input slot whose bias lanes the packer multiplies the scale's by 2^t with.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "k": {
+              "description": "A scale_shifted_bf16 or bias_shift_bf16 slot: the contraction length K of the kernel's chain, for the packer's range check.",
+              "type": "integer",
+              "minimum": 1
             }
           }
         },

@@ -387,11 +387,11 @@ module attributes {ttatlas.add_rounding = "truncate"} {
 
 // The rules that refine a tt.dot: seed on every dot (a bias in the accumulator, as Triton's combine leaves it, is
 // pushed), fusion on a dot that adds into another dot's result, and bias on a chain from zero that ends in a separate
-// bias add. The bias rule follows fold_bias_into_dot: here the default (false), with the add kept, which records its
-// own rule.
+// bias add. The bias rule follows fold_bias_into_dot and bias_on_mxu: here fold_bias_into_dot is the default (false) and
+// bias_on_mxu has no effect (add_rounding = truncate), with the add kept, which records its own rule.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "hw/arith.addf:bf16.result@add_rounding=truncate"
-// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@bias_on_mxu=false,fold_bias_into_dot=false"
 // CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.fusion"
 // CHECK-SAME: count = 3 : i64, id = "triton-atlas/tt.dot:f8.seed"
 module attributes {ttatlas.add_rounding = "truncate"} {
@@ -492,6 +492,71 @@ module {
     %scaled = arith.mulf %a, %scale : tensor<32x32xbf16>
     %q = tt.fp_to_fp %scaled, rounding = rtne : tensor<32x32xbf16> -> tensor<32x32xf8E4M3FN>
     %d = tt.dot %q, %w, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    tt.return
+  }
+}
+
+// -----
+
+// bias_on_mxu (on by default; it needs matmul_unit = mxu1 and add_rounding = rne): a scale and a bias that are loaded
+// column vectors, after a chain from zero, make the route. The route's bias rule replaces the add's rne rule, so the
+// module records no arith.addf rule.
+// CHECK-LABEL: module attributes
+// CHECK-NOT: arith.addf
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false"
+module attributes {ttatlas.matmul_unit = "mxu1"} {
+  tt.func @route(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %scale: !tt.ptr<bf16>, %bias: !tt.ptr<bf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %sp = tt.splat %scale : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %sv = tt.load %sp : tensor<32x!tt.ptr<bf16>>
+    %sr = tt.expand_dims %sv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %sb = tt.broadcast %sr : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %scaled = arith.mulf %y, %sb : tensor<32x32xbf16>
+    %bp = tt.splat %bias : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %bv = tt.load %bp : tensor<32x!tt.ptr<bf16>>
+    %br = tt.expand_dims %bv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %bb = tt.broadcast %br : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %sum = arith.addf %scaled, %bb : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// A bias that is a whole tile, not a loaded column vector, keeps the exact add: the bias rule is the one without the
+// route, and the add records its own rne rule.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "torch/arith.addf:bf16.result@add_rounding=rne"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@bias_on_mxu=false,fold_bias_into_dot=false"
+module attributes {ttatlas.matmul_unit = "mxu1"} {
+  tt.func @tile_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xbf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %sum = arith.addf %y, %bias : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
+// bias_on_mxu = false keeps the exact add: it records its rne rule and the dot no bias rule (the add does not fold).
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "torch/arith.addf:bf16.result@add_rounding=rne"
+// CHECK-NOT: f8.bias
+// CHECK-SAME: id = "triton-atlas/tt.dot:f8.seed"
+module attributes {ttatlas.matmul_unit = "mxu1", ttatlas.bias_on_mxu = false} {
+  tt.func @route_off(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: !tt.ptr<bf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %bp = tt.splat %bias : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %bv = tt.load %bp : tensor<32x!tt.ptr<bf16>>
+    %br = tt.expand_dims %bv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %bb = tt.broadcast %br : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %sum = arith.addf %y, %bb : tensor<32x32xbf16>
     tt.return
   }
 }

@@ -159,6 +159,7 @@ generates the tables that the compiler checks options against.
 | `dot_bf16_operands` | `"refuse"`, `"quantize_fp8"` | BF16 `tl.dot` operands are refused, or packed to FP8 with the per-dot exponents in `dot_fp8_scales` |
 | `dot_fp8_scales` | `()`, or one `(loc, s_x, s_w)` per `tt.dot` | the dot's source location (`file:line:col`, as the manifest writes it) and the power-of-two exponents of its operands; required with `"quantize_fp8"`, and used only with it |
 | `fold_bias_into_dot` | `False`, `True` | folds a bias add after a matmul into the MXU's accumulator |
+| `bias_on_mxu` | `True`, `False` | with `matmul_unit="mxu1"` and `add_rounding="rne"`, adds a per-column bias after a scaled matmul with one more MXU1 instruction instead of the 59-op exact add; same bits except `-0 + -0` gives `+0`; the host packer raises, and names this option, when a scale or bias is out of the exact range; no effect otherwise |
 | `keep_k_loop` | `False`, `True` | keeps a K chain of tile loads as a run-time loop instead of unrolling it; same bits, a smaller program; a K chain whose operands are not input tiles (computed on the device, e.g. under `quantize_fp8`) or whose partial sum is used before the chain ends is refused by name |
 
 A conflicting combination, such as `dot_bf16_operands="quantize_fp8"` without `dot_fp8_scales`, is an error when the

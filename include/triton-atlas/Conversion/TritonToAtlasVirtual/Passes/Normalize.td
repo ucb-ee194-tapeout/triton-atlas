@@ -4,7 +4,9 @@ def Normalize : Pass<"ttatlas-normalize", "mlir::ModuleOp"> {
   let summary = "Put TTIR into the forms later passes expect";
   let description = [{
     Out: every tt.dot accumulator is as Triton wrote it (zero, a bias, or the previous dot of the same K chain); with
-    fold_bias_into_dot a separate bias add after a chain moves into its accumulator; unrolled K-loop dots carry
+    fold_bias_into_dot a separate bias add after a chain moves into its accumulator; otherwise, with bias_on_mxu, the
+    scale multiply and the bias add that findMxuBias (Support/BiasAdd.h) finds after a chain from zero carry
+    ttatlas.bias_route = K (read by passes 6 and 7); unrolled K-loop dots carry
     ttatlas.k_chain; no scf.for with a constant trip count; no tt.clampf (a max then a min) and no arith.negf (a
     multiply by -1).
   }];

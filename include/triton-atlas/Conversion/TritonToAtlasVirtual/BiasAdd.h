@@ -1,6 +1,7 @@
-// The bias add that fold_bias_into_dot may fold into a K chain's accumulator.
-// Pass 1 records the bias rule where one exists; pass 2 folds it when the
-// option is on.
+// The bias add of a K chain: the one that fold_bias_into_dot may fold into the
+// chain's accumulator (findBiasAdd), and the one that bias_on_mxu lowers on
+// MXU1 (findMxuBias). Pass 1 records the bias rule where one exists; pass 2
+// folds the first when the option is on and tags the second.
 //
 // It is an arith.addf with the dot result as one operand, directly or through
 // exact casts (arith.truncf, arith.extf: the MXU result is BF16, so they change
@@ -32,6 +33,23 @@ struct BiasAdd {
 // at `first`.
 std::optional<BiasAdd> findBiasAdd(Value result, Operation *first,
                                    DominanceInfo &dominance);
+
+// The bias add that bias_on_mxu lowers on MXU1 (numerics rule
+// triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false):
+// `y + b` on BF16 tensors, where b is a loaded column vector (tt.load of a BF16
+// vector, expand_dims, broadcast over the rows) and y is a K chain's result
+// through exact casts, optionally multiplied by one loaded column vector, the
+// scale. Each value on the way is used once. relu(acc) + b is not matched.
+struct MxuBias {
+  arith::AddFOp add;
+  arith::MulFOp scale; // null when y has no scale multiply
+};
+
+// The bias add on MXU1 fed by `result`, a K chain's result (its last dot, or
+// the loop that yields it), if there is one. Pass 1 calls it on a K loop's
+// result (or a straight-line chain's last dot) and pass 2 on the unrolled
+// chain's last dot: both have the same users, so both find the same add.
+std::optional<MxuBias> findMxuBias(Value result);
 
 } // namespace mlir::triton
 

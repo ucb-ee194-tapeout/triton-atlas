@@ -70,6 +70,12 @@ struct ConvertTritonToAtlasVirtual
       function.walk(
           [&](linalg::GenericOp generic) { generics.push_back(generic); });
       for (linalg::GenericOp generic : generics) {
+        // A generic tagged ttatlas.bias_route keeps its slots: the named op
+        // would not carry them.
+        if (llvm::any_of(
+                generic.getBody()->without_terminator(),
+                [](Operation &op) { return op.hasAttr(ttatlas::kBiasRoute); }))
+          continue;
         rewriter.setInsertionPoint(generic);
         (void)linalg::specializeGenericOp(
             rewriter, generic); // a generic with no named form stays as it is

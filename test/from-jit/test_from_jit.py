@@ -110,6 +110,7 @@ ROWS = [
     row("tail_mask_k_loop", kernels.tail_mask_k_loop, {"X": BF16, "Y": BF16, "K": "constexpr"}, constexprs={"K": 64}),
     row("copy_16", kernels.copy_16, {"X": BF16, "Y": BF16}),
     row("copy_rows_50", kernels.copy_rows_50, {"X": BF16, "Y": BF16}),
+    row("qlinear_64", kernels.qlinear_64, {"X": FP8, "W": FP8, "Scale": BF16, "Bias": BF16, "Out": BF16}),
     row("matmul_grid", kernels.matmul_grid, {"A": FP8, "Bm": FP8, "C": BF16, "N": "constexpr"}, constexprs={"N": 48}),
 ]
 

@@ -1,6 +1,7 @@
 // Pass 2, ttatlas-normalize. It unrolls every constant-trip scf.for, tags
 // each chain's dots ttatlas.k_chain, folds a separate bias add into its
-// chain's accumulator when fold_bias_into_dot is on, and rewrites tt.clampf
+// chain's accumulator when fold_bias_into_dot is on (or tags it for MXU1 when
+// bias_on_mxu is on), and rewrites tt.clampf
 // and arith.negf into ops Atlas has (a max then a min, a multiply by -1), a
 // libdevice extern into its math op, and a tl.dot_scaled into a tt.dot and
 // two rescaling multiplies. It also removes the size-1 dimensions Inductor
@@ -168,6 +169,29 @@ void foldBiasAdd(ArrayRef<DotOp> chain, DominanceInfo &dominance) {
   first.getCMutable().assign(bias);
   found->add.replaceAllUsesWith(found->sum);
   found->add.erase();
+}
+
+// With bias_on_mxu on, a bias add after a chain that starts from zero
+// (findMxuBias), and the scale multiply before it, get ttatlas.bias_route = K,
+// the chain's contraction length. Pass 6 gives the bias and scale their packed
+// slots and pass 7 emits the add on MXU1. Pass 1 recorded the bias rule for
+// the same adds (numerics rule
+// triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false).
+// This runs before the unit dimensions go, as findMxuBias expects.
+void tagMxuBias(MutableArrayRef<DotOp> chain) {
+  if (!matchPattern(chain.front().getC(), m_AnyZeroFloat()))
+    return;
+  std::optional<MxuBias> found = findMxuBias(chain.back().getResult());
+  if (!found)
+    return;
+  int64_t k = 0;
+  for (DotOp dot : chain)
+    k += cast<RankedTensorType>(dot.getA().getType()).getDimSize(1);
+  Builder builder(found->add.getContext());
+  for (Operation *op : {found->add.getOperation(),
+                        found->scale ? found->scale.getOperation() : nullptr})
+    if (op)
+      op->setAttr(tta::kBiasRoute, builder.getI64IntegerAttr(k));
 }
 
 // tt.clampf(x, lo, hi) becomes min(max(x, lo), hi): the VPU has a max and a
@@ -693,6 +717,11 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     // bias fold must see the whole chain.
     if (failed(unrollLoops(getOperation())))
       return signalPassFailure();
+    bool fold = foldBias(getOperation(), foldBiasIntoDot);
+    if (!fold && tta::moduleOptions(getOperation()).bias_on_mxu ==
+                     tta::numerics::bias_on_mxu_v::v_true)
+      for (SmallVector<DotOp> &chain : findChains(getOperation()))
+        tagMxuBias(chain);
     getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
     getOperation().walk([](ExternElementwiseOp ext) { rewriteExtern(ext); });
@@ -700,7 +729,6 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     if (failed(removeUnitDims(getOperation())))
       return signalPassFailure();
     foldE4M3RoundTrips(getOperation());
-    bool fold = foldBias(getOperation(), foldBiasIntoDot);
     DominanceInfo dominance(getOperation());
     int32_t id = 0;
     for (SmallVector<DotOp> &chain : findChains(getOperation())) {

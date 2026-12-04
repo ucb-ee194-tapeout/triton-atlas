@@ -144,7 +144,10 @@ LogicalResult recordFloatNan(ModuleOp module, arith::ConstantOp constant,
 //   bias      a chain that starts from zero and ends in a bias add that can
 //             fold (BiasAdd.h). fold_bias_into_dot keeps the add, which
 //             records its own rule, or folds it: then the add goes into
-//             `folded` and records none, since pass 2 removes it.
+//             `folded` and records none, since pass 2 removes it. With
+//             bias_on_mxu the add that findMxuBias finds is lowered on MXU1
+//             and goes into `folded` too: the bias rule replaces its add
+//             rule.
 // Every rule goes through the gate.
 LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
                              const num::Options &options,
@@ -181,6 +184,20 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
   bool bias = biasAdd.has_value();
   if (bias && options.fold_bias_into_dot == num::fold_bias_into_dot_v::v_true)
     folded.insert(biasAdd->add);
+  // moduleOptions has bias_on_mxu off unless the unit is mxu1 and the adds are
+  // exact. A bias add the route does not take keeps the add's rule.
+  std::optional<MxuBias> route;
+  if (!chained && zero &&
+      options.fold_bias_into_dot == num::fold_bias_into_dot_v::v_false &&
+      options.bias_on_mxu == num::bias_on_mxu_v::v_true)
+    route = findMxuBias(result);
+  if (route) {
+    folded.insert(route->add);
+    bias = true;
+  }
+  num::Options biasOptions = options;
+  if (!route)
+    biasOptions.bias_on_mxu = num::bias_on_mxu_v::v_false;
   const std::pair<num::Slot, bool> candidates[] = {
       {num::Slot::seed, true},
       {num::Slot::bias, bias},
@@ -194,7 +211,8 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
     return success();
   };
   for (auto [slot, applies] : candidates) {
-    num::Selection chosen = num::selectRule(site, slot, options);
+    num::Selection chosen = num::selectRule(
+        site, slot, slot == num::Slot::bias ? biasOptions : options);
     if (!applies || chosen.kind != num::Selection::Selected)
       continue;
     if (failed(record(*chosen.rule, site)))
