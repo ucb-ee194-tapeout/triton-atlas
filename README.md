@@ -1,18 +1,18 @@
 # Hand-tuned Triton kernels inside the atlascc flow: FireSim results, roofline scorecard, autotuning (2026-12-04)
 
-- A hand-written Triton kernel, compiled by triton-atlas and dropped into atlascc's own deploy, gives the same output hash as atlascc and uses fewer Atlas cycles. On atlascc's `perf_kernels:matmul` (suite N and P): **2.58x less Atlas time, 3.18x less whole-run time, 2 launches instead of 32**, same host fixes and same host packing method on both sides. With the default 32x32x32 blocks it is 0.92x on Atlas time and 0.81x on the whole run, so the gain comes from the autotuned blocks.
+- A hand-written Triton kernel, compiled by triton-atlas and dropped into atlascc's own deploy, gives the same output hash as atlascc and uses fewer Atlas cycles. On atlascc's `perf_kernels:matmul` (suites N, P, R), with the same host fixes and host packing method on both sides: **3.00x fewer Atlas cycles at the same placement** (scale on the host on both sides; native `7294b8bd` vs Triton matmul-only `517d1739`; 2 launches instead of 32), **2.58x fewer with the scale also on Atlas ‡** (native `7294b8bd` vs Triton `2dacdf0b`), and **1.35x fewer whole-run cycles at the same placement** (3.18x ‡ with the scale on Atlas). ‡ = the ratio includes the scale moving from host to Atlas. In every one of these atlascc's default lowering uses untuned 32x32 tiles and the unscheduled pipeline; ours is autotuned and uses the scheduled pipeline. The same Triton kernel at default 32x32x32 blocks takes more Atlas cycles than atlascc's default lowering (0.92x ‡); tuned vs default blocks of that kernel (same packer, same suite) is 2.81x on Atlas time and 2.59x on the whole run, so the gain comes from the autotuned blocks.
 - A roofline with the atlascc team's definitions is built. On the TL100 image every point sits far left of the ridge, so the roofline cannot tell two compilers apart. A lowering scorecard (roofline efficiency, traffic amplification, unit busy) from the same runs grades them.
-- Stock `@triton.autotune` works on triton-atlas `main`. It ranks configs the same way on the FPGA as on penguin-perfmodel. All numbers are FireSim TL100 (an FPGA, not silicon), one run per row; a repeat of one kit matched to the cycle.
+- Stock `@triton.autotune` works on triton-atlas `main`. On FireSim the order matched penguin-perfmodel's for the 2–4 configs per workload run there; the full 24-config ranking is being checked on FireSim. All numbers are FireSim TL100 (an FPGA, not silicon), one run per row; a repeat of one kit matched to the cycle.
 
 Date of all runs: 2026-12-04. Tags used below:
 - **[measured on FireSim]**: a run on the TL100 FireSim image; the output hash matched the reference and the log ended with `ATLAS COMPLETE`.
-- **[read repo@commit path:line]**: we opened that file at that commit.
+- **(source: repo@commit path:line)**: the file we opened, at that commit.
 - **[inferred]**: our reasoning from the data, not a direct measurement.
 - **[not checked]**: not verified.
 
 ## How to reproduce
 
-Everything needed is in `/bwrcq/C/jonathan.l/bringup/build/full-flow/repro-2026-12-04/`:
+Everything needed is in the repro bundle, `repro-2026-12-04/`:
 - `COMMANDS.md`: the commands, in order, from a kit build to a parsed FireSim log. ``COMMANDS.md``
 - `kits.tsv`: one row per kit: kit folder, workload, variant, suite, expected hash, launches. ``kits.tsv``
 - `overlays/`: the route B overlay on atlascc's installed `atlas_mlir_native` and its later fix overlays (see Setup A.5). ``overlays/``
@@ -20,15 +20,16 @@ Everything needed is in `/bwrcq/C/jonathan.l/bringup/build/full-flow/repro-2026-
 - `exporters/`: the scripts that export each workload (for example the `perf_kernels:matmul` export). ``exporters/``
 - `logs/`: the FireSim UART logs behind every number below. ``logs/``
 
-Built kits are under `/bwrcq/C/jonathan.l/bringup/build/full-flow/<kit-name>/`. The ones behind the headline:
+Built kits are in the bundle's `kits/` folder (`kits/<kit-name>`; `kits.tsv` lists each kit's chip.elf md5). The ones behind the headline:
 
 | Kit folder | What |
 |---|---|
-| `perf-matmul-native-both-tl100` | atlascc native, `perf_kernels:matmul`, shared host fixes |
-| `perf-matmul-triton-b-both-tl100` | Triton autotuned, same fixes, route B's original packer (suite N) |
-| `perf-matmul-triton-b-both-rowpack-tl100` | Triton autotuned, same fixes, row-copy packer (suite P) |
+| `perf-matmul-native-both-tl100` | atlascc's generator output plus our two shared host fixes, `perf_kernels:matmul` (suite N; chip.elf md5 `7294b8bd`) |
+| `perf-matmul-triton-b-both-tl100` | Triton autotuned, same fixes, route B's original packer (suite N; md5 `a01af1e8`) |
+| `perf-matmul-triton-b-both-rowpack-tl100` | Triton autotuned, same fixes, row-copy packer (suite P; md5 `2dacdf0b`) |
+| `perf-matmul-triton-b-matmulonly-both-rowpack-tl100` | Triton autotuned, scale left on atlascc's host (matmul only), row-copy packer (suite R; md5 `517d1739`) |
 | `perf-matmul-triton-b-default-both-tl100` | Triton default 32x32x32 blocks, same fixes |
-| `m65-native-ov79-both-tl100` | atlascc native, SmolVLA k_proj 65x960x320, shared fixes |
+| `m65-native-ov79-both-tl100` | atlascc's generator output plus our two shared host fixes, SmolVLA k_proj 65x960x320 |
 | `m65-triton-b-tuned128-both-rowpack-tl100` | Triton autotuned 64x64x64, row-copy packer (suite P) |
 | `k256-native-ov79-both-tl100`, `k256-triton-b-*-ov79-*-tl100` | synthetic 256x256x32 linear, native and Triton variants |
 | `k32-native-ov79-both-tl100`, `k32-triton-b-*-tl100` | 32x32x32 tile (`merlin-k32` class) |
@@ -36,7 +37,7 @@ Built kits are under `/bwrcq/C/jonathan.l/bringup/build/full-flow/<kit-name>/`. 
 
 Rules behind every number:
 - **FireSim only.** Presented numbers come from the TL100 FireSim image on an FPGA, never from penguin-perfmodel. penguin-perfmodel numbers appear only as explanation, labelled "penguin-perfmodel only".
-- **Values checked.** Each run prints a sha256 of its output. It must equal the sha256 of atlascc's own reference output for the same inputs. A faster wrong answer fails.
+- **Values checked.** Each run prints a sha256 of its output. It must equal the sha256 of atlascc's own reference output for the same inputs. A wrong answer fails, however few cycles it takes.
 - **atlascc workload names** are used wherever atlascc has a name, so rows line up with the atlascc team's slides.
 
 ## Terms
@@ -45,123 +46,206 @@ Rules behind every number:
 - **Atlas, MXU, VPU, DMA**: Atlas is the accelerator. It has two matrix units (MXU0, MXU1), one vector unit (VPU) for element-wise work, and a DMA engine that copies data between DRAM and on-chip memory.
 - **FLOP, FLOP/B**: one arithmetic operation; operations per byte moved to or from DRAM (operational intensity).
 - **Triton `@jit` kernel / triton-atlas**: a kernel written in Python with Triton; triton-atlas is our backend that compiles it to Atlas machine code.
-- **Route B**: runs a Triton kernel inside atlascc's own deploy. atlascc compiles the PyTorch model as usual; for one group of operations, the device program is swapped for the Triton kernel's program. Host code, inputs and reference stay atlascc's, so only the device program differs.
-- **Native**: atlascc's stock output for the same workload.
+- **Route B**: runs a Triton kernel inside atlascc's own deploy. atlascc compiles the PyTorch model as usual; for one group of operations, the device program is swapped for the Triton kernel's program. Host code, inputs and reference stay atlascc's, so the arms differ in the virtual IR of the device program, the atlas-mlir pipeline that compiles it (unscheduled for atlascc's deploy, scheduled for ours) and route B's host packing.
+- **Native**: atlascc's generator output for the same workload. The `-both` native kits are atlascc's generator output plus our two shared host fixes (A.5), which move native's whole run by 0.11%.
 - **FireSim TL100**: FireSim runs the hardware design on an AWS FPGA. Our image is `penguin26_rpmu_tethered_tl100_frfcfs_f2`. It has a 228-counter performance monitor (PMU) the taped-out chip lacks, and the FPGA platform's DRAM timing. It is not silicon.
 - **C_run (whole run)**: cycles the host counts around the whole deployment call (quantize, copies, launcher, device). Lower is better.
 - **C_atlas (Atlas time)**: cycles the Atlas core reports as running (`core.run_cycles`). Host work outside Atlas is not in it. **Atlas time is the grade.**
 - **Launch**: one start of the device program. A big matmul can be one launch or 64 small ones; per-launch host overhead is large here.
 - **Tile**: one block of the output computed in one go (32x32 or larger).
-- **Ratio convention**: "Nx faster" is native cycles divided by Triton cycles. Above 1 means the Triton kernel took fewer cycles.
+- **Ratio convention**: "Nx fewer cycles" is native cycles divided by Triton cycles. Above 1 means the Triton kernel took fewer cycles.
 - **Host fixes**: see Setup A.5. Fixes 1+2 and the row-copy packer remove overhead that route B itself added. They are **parity** with native and are not counted as a gain.
 
 ## End to end, and the handoff: where triton-atlas stops and atlas-mlir starts
-*Outcome: triton-atlas hands atlas-mlir one text file of **Atlas virtual IR** (the `atlas.virtual_*` dialect: no registers, no timing). atlascc's own path hands atlas-mlir the same kind of file, from Merlin, and both use atlas-mlir at the same commit (`79fd101`). So the two arms differ only in what is written in that file; everything after it is atlas-mlir's.*
+*Outcome: triton-atlas hands atlas-mlir one text file of **Atlas virtual IR** (the `atlas.virtual_*` dialect: no registers, no timing). atlascc's own path hands atlas-mlir the same kind of file, from Merlin, and both use atlas-mlir at the same commit (`79fd101`). So the two arms differ in the virtual IR, the atlas-mlir pipeline (unscheduled for atlascc's deploy, scheduled for ours) and route B's host packing; the atlas-mlir commit is the same.*
 
-**The whole flow, in the order you run it.** atlascc's deploy runs **twice**: step 2 builds atlascc's own version of the layer and the expected answer; step 6 builds it again with our tuned kernel swapped in. Our kernel is written by hand (step 3) and tuned against the expected answer on penguin-perfmodel (step 4), before the second deploy marks the layer.
+Every box and arrow below was checked against the code by three independent reviews. Diagram A is atlascc as it is; diagram B is the same picture with our additions.
+
+### Diagram A: atlascc end to end, as it is
+
+Boxes are repos, left to right in run order, each with its own colour: atlas-torchao orange, atlascc blue, model2MLIR teal, atlas-mlir grey, Merlin pink, FireSim cyan. Red is the expected answer; amber is where results are measured. This is the **plain deploy** (`perf-matmul-native-tl100`). It gives the expected answer and the tuning inputs. Arm A, the default-lowering arm of D1 and D2, is this flow plus our shared host fixes (diagram B).
 
 ```mermaid
-flowchart TB
-  S1["STEP 1 (atlascc) · Export the layer: FP8 weights, scale exponents, one test input"]
-
-  subgraph S2["STEP 2 (atlascc) · First deploy, plain"]
-    direction TB
-    C2["Capture the layer · split host work from Atlas work"]
-    T2["Each linear layer becomes 32x32 tiles · atlas-mlir compiles them with its unscheduled pipeline"]
-    N2["NATIVE ARM: atlascc's chip.elf · 32 launches of a 168-word tile program"]
-    REF["EXPECTED ANSWER · atlascc computes the correct output bytes (its exact FP8/BF16 arithmetic) on the computer running the deploy, no chip, no compiled program · saved as output_000.bin · its SHA-256 fingerprint is the expected hash"]
-    C2 --> T2 --> N2
-    C2 --> REF
+flowchart LR
+  subgraph TAO["`**atlas-torchao**`"]
+    EXP["export the PyTorch model<br>FP8 weights + scales, test input"]
+  end
+  subgraph CC["`**atlascc**`"]
+    DEP["deploy: atlascc deploy, which calls<br>atlas-mlir's deploy() with atlascc's runner tools"]
+  end
+  subgraph M2M["`**model2MLIR**`"]
+    FX["graph capture"]
+  end
+  subgraph AM["`**atlas-mlir**`"]
+    CAP["capture<br>FP8 adapter, host/device split"]
+    REF["reference evaluator, no device program<br>EXPECTED ANSWER: output_000.bin<br>its SHA-256 = expected hash"]
+    APP["application generator<br>host C, device work per tile"]
+    PIPE["lower-atlas-tile-to-virtual<br>reuse-atlas-immutable-weights<br>--atlas-compile-unscheduled"]
+    EMIT["atlas-emit<br>168 words per tile"]
+    RT["runtime<br>atlas_host_start / atlas_host_wait"]
+    LINK["exact check, then link<br>chip.elf: 32 launches"]
+  end
+  subgraph MER["`**Merlin**`"]
+    TILE["per-tile placement,<br>out-of-tree compile driver"]
+  end
+  subgraph FS["`**FireSim** · TL100, AWS FPGA`"]
+    RUN["run chip.elf: cycles, PMU counters,<br>output hash"]
   end
 
-  S3["STEP 3 (ours) · Hand-write the Triton kernel for the layer's math · block sizes left open"]
+  EXP --> DEP --> CAP
+  CAP -- "uses" --> FX
+  CAP --> REF
+  CAP --> APP
+  APP -- "per tile" --> TILE --> PIPE --> EMIT --> LINK
+  APP --> LINK
+  RT -. "compiled in" .-> LINK
+  REF -. "expected output" .-> LINK
+  LINK --> RUN
+  REF -. "expected hash" .-> RUN
 
-  subgraph S4["STEP 4 (ours, D3) · Autotune on penguin-perfmodel, a simulator of Atlas, not the chip"]
-    direction TB
-    P4["For each config (24 for this layer, MXU1): Triton front end, then our passes 1-7 · result: Atlas virtual IR text + kernel manifest"]
-    H4["HANDOFF to atlas-mlir (atlascc's back end, same commit) · --atlas-compile: DMA, scheduling, registers, timing · then atlas-emit: instruction words"]
-    L4["Our launcher runs the program on penguin-perfmodel with step 1's weights and scales and step 2's test input (quantized by a copy of atlascc's host quantizer)"]
-    K4["Output compared byte for byte with the expected answer + errata scan · after all configs: keep the exact ones, pick fewest penguin-perfmodel cycles"]
-    P4 --> H4 --> L4 --> K4
-  end
-
-  S5["STEP 5 (ours) · The winner: program.bin (2,094 words) + manifest.json (slot table, grid of 2 launches)"]
-
-  subgraph S6["STEP 6 (atlascc + our route B overlay, D1) · Second deploy, fresh, with ATLAS_TRITON_REGION = winner folder"]
-    direction TB
-    C6["Capture again · route B MARKS the matching linear layer as one Triton op"]
-    A6["Host code generated: route B packs the input into slots and launches the winner once per grid cell (2 for this layer), using atlas-mlir's own launch functions atlas_host_start / atlas_host_wait · all other layers stay atlascc's"]
-    G6["Link · exact-output check · the expected answer is recomputed and is byte-identical to step 2's"]
-    T6["TRITON ARM: chip.elf with our kernel"]
-    C6 --> A6 --> G6 --> T6
-  end
-
-  subgraph S7["STEP 7 · FireSim TL100 on an AWS FPGA, both chip.elfs"]
-    direction TB
-    F7["Run · count cycles (whole run, Atlas time) and 228 performance counters · fingerprint the output"]
-    V7["Run counts only if the output fingerprint equals the expected hash"]
-    F7 --> V7
-  end
-
-  R1["D1 · Atlas time, whole run, launches, each gain W1-W5"]
-  R2["D2 · roofline, scorecard, streamed utilization (from the same runs, plus atlascc-only runs)"]
-  R3["D3 check · does FireSim rank the configs like penguin-perfmodel did?"]
-
-  subgraph RES["D2, in progress · compute utilization with the data already on chip"]
-    direction TB
-    RV["Both arms' tile programs rewritten so inputs stay on chip · atlas-mlir 2e99219, same pipeline both arms, no DMA in the timed window"]
-    RP["Our preload, timed compute, readout · output checked against the expected answer"]
-    RV --> RP
-  end
-
-  S1 --> S2
-  S2 --> S3 --> S4 --> S5 --> S6
-  S1 -. "weights + scales" .-> L4
-  C2 -. "test input" .-> L4
-  REF -. "expected answer" .-> K4
-  K4 -. "next config" .-> P4
-  S1 -. "same export" .-> C6
-  N2 --> F7
-  T6 --> F7
-  REF -. "expected hash" .-> V7
-  V7 --> R1
-  V7 --> R2
-  V7 --> R3
-  K4 -. "penguin-perfmodel ranking" .-> R3
-  T2 -. "atlascc's tile virtual IR" .-> RV
-  P4 -. "our virtual IR" .-> RV
-  REF -. "expected answer" .-> RP
-
-  classDef atl fill:#f1f5f9,stroke:#475569,color:#111;
-  classDef ours fill:#f3e8ff,stroke:#7e22ce,color:#111;
-  classDef d1 fill:#dbeafe,stroke:#1d4ed8,color:#111;
-  classDef d2 fill:#dcfce7,stroke:#15803d,color:#111;
-  classDef d3 fill:#fef3c7,stroke:#b45309,color:#111;
-  classDef ref fill:#fee2e2,stroke:#b91c1c,color:#111;
-  class S1,C2,T2,N2 atl;
-  class S3,S5,P4 ours;
-  class H4 atl;
-  class L4,K4,R3 d3;
-  class C6,A6,G6,T6,R1 d1;
-  class R2,RV,RP d2;
-  class REF,V7 ref;
+  style TAO fill:#fff7ed,stroke:#ea580c,stroke-width:3px,color:#111,font-size:16px
+  style CC fill:#eff6ff,stroke:#2563eb,stroke-width:3px,color:#111,font-size:16px
+  style M2M fill:#f0fdfa,stroke:#0d9488,stroke-width:3px,color:#111,font-size:16px
+  style AM fill:#f8fafc,stroke:#475569,stroke-width:3px,color:#111,font-size:16px
+  style MER fill:#fdf2f8,stroke:#db2777,stroke-width:3px,color:#111,font-size:16px
+  style FS fill:#ecfeff,stroke:#0891b2,stroke-width:3px,color:#111,font-size:16px
+  classDef plain fill:#ffffff,stroke:#64748b,color:#111;
+  classDef ref fill:#fee2e2,stroke:#b91c1c,stroke-width:3px,color:#111;
+  classDef measure fill:#fef3c7,stroke:#b45309,stroke-width:2px,color:#111;
+  class EXP,DEP,FX,CAP,APP,PIPE,EMIT,RT,LINK,TILE plain;
+  class REF ref;
+  class RUN measure;
 ```
 
 How to read it:
-- **Grey** is atlascc's code (and atlas-mlir, atlascc's back end). **Purple** is triton-atlas. **Amber** is Deliverable 3 (autotuning). **Blue** is Deliverable 1 (our kernel inside atlascc, on FireSim). **Green** is Deliverable 2 (roofline, scorecard, utilization). **Red** is the correctness check.
-- **"Expected answer"** (red box, step 2): before anything runs on the chip, atlascc's own evaluator computes, on the computer running the deploy, what the layer's output bytes must be under atlascc's exact FP8/BF16 arithmetic for the test input. It does not use either compiled program. Those bytes are saved as `output_000.bin`; their SHA-256 fingerprint (64 hex characters, `cadde7b3…` for this layer) is the **expected hash**. On FireSim the chip fingerprints its own output, and a run counts only if the two fingerprints are equal, i.e. the output is byte-for-byte identical. Both arms are checked against the same expected answer.
-- Solid arrows are the order of steps; dotted arrows carry data or a check.
-- triton-atlas runs only in steps 3-5. With a known winner, step 4 is skipped (`CONFIG=bm64-bn256-bk128-mxu1`, section 1.2.1).
+- **The expected answer.** atlas-mlir's reference evaluator computes the output bytes that atlascc's FP8/BF16 arithmetic must give for the test input. It runs on the deploy computer, without any compiled program. The bytes are saved as `output_000.bin`, and their SHA-256 is the expected hash. Before linking, the deploy's `exact` step checks a simulated run against it. On FireSim the chip hashes its own output and prints `ATLAS HASH`. A run passes only if that hash equals the expected hash and the log ends with `ATLAS COMPLETE`.
+- **Per tile.** For each matmul layer the application generator has Merlin's out-of-tree compile build the tile with atlas-mlir's unscheduled pipeline. The host C then calls the runtime once per 32×32 output tile; for this matmul that is 2 × 16 = 32 launches. The host C also applies the per-channel scale (the epilogue).
 
+### Diagram B: the same flow with the Triton route added
 
-Which deliverable uses which path:
+Repo colours are the same as in diagram A, plus triton-atlas and our overlay (purple) and penguin-perfmodel (green). Purple boxes with a thick border mark our additions. Inside triton-atlas, the dashed white box is upstream Triton's own front end (a dependency, not our code); the two inner purple boxes are our compiler passes and our Python backend (launcher and autotuning). The pass numbers are names: pass 5 runs before pass 4. **Orange arrows are the D3 autotune loop** (① compile → ② run on penguin-perfmodel → ③ score → ④ next config), run once per block config, 24 times. ⑤ The config with the fewest cycles is the winner. Only the winner's blocks go on to the FireSim build (D1). The loop never touches FireSim. Grey with a dashed border marks atlascc's per-tile path: our layer no longer uses it, other layers still do. Everything else is unchanged from diagram A. Amber marks where each deliverable measures.
 
-| Deliverable | Path in the diagram | Where it runs | Numbers |
-|---|---|---|---|
-| D1 hand-tuned kernel inside atlascc | triton-atlas → atlas-mlir `--atlas-compile` → route B → atlascc link and gate → FireSim; native arm through `--atlas-compile-unscheduled` → same link → FireSim | FireSim TL100 | C_atlas, C_run, launches; section 1 |
-| D2 roofline and scorecard | the D1 runs plus native-only atlascc workload runs (suites N, O, Q), scored with the atlascc team's definitions from the PMU counters; window, compulsory-byte and busy counts under check | FireSim TL100 | section 2 |
-| D2 compute utilization, data on chip | both arms' virtual IR (ours from pass 7; atlascc's Merlin tile IR) → boundary rewritten to pinned slots → atlas-mlir `2e99219` `--atlas-compile`, same flags both arms (so arm A is atlascc's tile under the same pipeline as ours, not the binary atlascc's deploy ships) → our preload, compute window, readout | penguin-perfmodel now; FireSim pending | penguin-perfmodel only: kernel utilization (atlascc definition, both MXUs) 13.3 % atlascc tile vs 11.4 % ours; of one MXU 26.6 % vs 22.8 %; both arms on MXU1 (atlascc's R1-R4 used MXU0) |
-| D3 autotuning | triton-atlas → atlas-mlir → our launcher on penguin-perfmodel → byte check → `@triton.autotune`; the winner then goes down the D1 path | penguin-perfmodel (penguin-perfmodel only); FireSim agrees on the order of the 2–3 configs run there | section 3 |
+```mermaid
+flowchart LR
+  subgraph TAO["`**atlas-torchao**`"]
+    EXP["export the PyTorch model<br>FP8 weights + scales, test input"]
+  end
+  subgraph CC["`**atlascc**`"]
+    DEP["deploy, twice more:<br>arm A: overlay, no region<br>arm B: overlay + ATLAS_TRITON_REGION"]
+    PERF["atlascc perf<br>D2: roofline, streamed utilization, scorecard"]
+  end
+  subgraph M2M["`**model2MLIR**`"]
+    FX["graph capture"]
+  end
+  subgraph TA["`**triton-atlas**`"]
+    KER["hand-written<br>@triton.jit kernel"]
+    subgraph TFE["`**upstream Triton 3.9** · front end, not ours`"]
+      TTIR["@triton.jit → TTIR<br>inline, combine, unroll"]
+    end
+    subgraph TP["`**our passes** · triton-atlas-opt pipeline, in run order`"]
+      P12["1 validate TTIR<br>2 normalize"]
+      P3["3 compute → linalg"]
+      P5["5 legalize dtypes<br>FP8 / BF16"]
+      P4["4 legalize shapes<br>pack, fold, tile the grid"]
+      P6["6 assign DRAM slots<br>2 KiB each"]
+      P7["7 convert to<br>Atlas virtual IR"]
+    end
+    FIN["ttatlas-finalize-machine-handoff<br>drop our tags"]
+    subgraph TPY["`**our Python backend** · compiler.py, driver.py`"]
+      LCH["launcher npu.launch<br>penguin-perfmodel only"]
+      TUNE["D3 AUTOTUNE LOOP · @triton.autotune<br>24 block configs, one pass each<br>keep byte-exact, errata-clean ones<br>pick fewest cycles"]
+      WIN["sweep winner: blocks BM64 BN256 BK128<br>picked for the fused kernel"]
+      MMB["headline build: matmul-only kernel<br>at those blocks, no new sweep<br>program.bin 1,732 words + manifest.json"]
+    end
+  end
+  subgraph PM["`**penguin-perfmodel** · bb2d5cd`"]
+    SIM["simulate Atlas,<br>count cycles"]
+  end
+  subgraph AM["`**atlas-mlir** · commit 79fd101, used by triton-atlas and by atlascc deploy`"]
+    ACOMP["atlas-opt --atlas-compile<br>DMA, scheduling, registers"]
+    AEMIT["atlas-emit<br>instruction words"]
+    CAP["capture<br>FP8 adapter, host/device split"]
+    REF["reference evaluator<br>EXPECTED ANSWER, recomputed:<br>byte-identical to the plain deploy"]
+    APP["application generator"]
+    PIPE["per-tile pipeline + atlas-emit<br>arm A; in arm B other layers only"]
+    RT["runtime<br>atlas_host_start / atlas_host_wait"]
+    LINK["exact check, then link<br>chip.elf per arm"]
+  end
+  subgraph OV["`**our overlay** · of atlas_mlir_native, not upstream`"]
+    FIX["shared host fixes<br>in both arms"]
+    SEL["route B: swap our layer's<br>device tile for the winner;<br>host epilogue stays atlascc's"]
+    RBG["packer + launch loop<br>2 launches"]
+  end
+  subgraph MER["`**Merlin**`"]
+    TILE["per-tile placement<br>arm A; in arm B other layers only"]
+  end
+  subgraph FS["`**FireSim** · TL100, AWS FPGA`"]
+    RUN["D1: arm A vs arm B<br>D3 check: 2-3 configs per workload,<br>same order as penguin-perfmodel<br>pass only if hash = expected"]
+  end
+
+  KER --> TTIR -- "D3 loop ① compile this config" --> P12 --> P3 --> P5 --> P4 --> P6 --> P7 == "HANDOFF: kernel.virtual.mlir" ==> ACOMP --> FIN --> AEMIT --> LCH -- "D3 loop ② run" --> SIM
+  SIM -. "D3 loop ③ cycles + output, byte check" .-> TUNE
+  TUNE -. "D3 loop ④ next config, 24 in all" .-> TTIR
+  TUNE -- "⑤ fewest cycles of 24" --> WIN
+  EXP -. "weights, scales" .-> TUNE
+  CAP -. "test input, plain deploy" .-> TUNE
+  REF -. "expected answer, plain deploy" .-> TUNE
+  EXP --> DEP --> CAP
+  CAP -- "uses" --> FX
+  CAP --> REF
+  CAP --> APP
+  KER -. "same code minus the scale" .-> MMB
+  WIN --> MMB -- "ATLAS_TRITON_REGION" --> SEL
+  APP -- "our layer, arm B" --> SEL --> RBG --> LINK
+  APP -- "other layers; our layer in arm A" --> TILE --> PIPE --> LINK
+  FIX -. "both arms" .-> LINK
+  RT -. "compiled in" .-> LINK
+  REF -. "expected output" .-> LINK
+  LINK --> RUN
+  REF -. "expected hash" .-> RUN
+  RUN -- "cycle + PMU counter lines" --> PERF
+
+  style TAO fill:#fff7ed,stroke:#ea580c,stroke-width:3px,color:#111,font-size:16px
+  style CC fill:#eff6ff,stroke:#2563eb,stroke-width:3px,color:#111,font-size:16px
+  style M2M fill:#f0fdfa,stroke:#0d9488,stroke-width:3px,color:#111,font-size:16px
+  style TA fill:#faf5ff,stroke:#7e22ce,stroke-width:3px,color:#111,font-size:16px
+  style TFE fill:#ffffff,stroke:#64748b,stroke-width:2px,stroke-dasharray:4 3,color:#111
+  style TP fill:#f5f3ff,stroke:#7e22ce,stroke-width:2px,color:#111
+  style TPY fill:#f5f3ff,stroke:#7e22ce,stroke-width:2px,color:#111
+  style PM fill:#f0fdf4,stroke:#16a34a,stroke-width:3px,color:#111,font-size:16px
+  style AM fill:#f8fafc,stroke:#475569,stroke-width:3px,color:#111,font-size:16px
+  style OV fill:#faf5ff,stroke:#7e22ce,stroke-width:3px,color:#111,font-size:16px
+  style MER fill:#fdf2f8,stroke:#db2777,stroke-width:3px,color:#111,font-size:16px
+  style FS fill:#ecfeff,stroke:#0891b2,stroke-width:3px,color:#111,font-size:16px
+  classDef plain fill:#ffffff,stroke:#64748b,color:#111;
+  classDef ours fill:#e9d5ff,stroke:#7e22ce,stroke-width:3px,color:#111;
+  classDef replaced fill:#f1f5f9,stroke:#94a3b8,stroke-dasharray:5 5,color:#555;
+  classDef ref fill:#fee2e2,stroke:#b91c1c,stroke-width:3px,color:#111;
+  classDef measure fill:#fef3c7,stroke:#b45309,stroke-width:2px,color:#111;
+  class EXP,DEP,FX,ACOMP,AEMIT,SIM,CAP,APP,RT,LINK plain;
+  linkStyle 1,2,3,4,5,6,7,8,9,10,11,12,13 stroke:#ea580c,stroke-width:3px;
+  class KER,P12,P3,P5,P4,P6,P7,FIN,LCH,TUNE,WIN,MMB,FIX,SEL,RBG ours;
+  class TTIR plain;
+  class TILE,PIPE replaced;
+  class REF ref;
+  class RUN,PERF measure;
+```
+
+How to read it:
+- **Three deploys.** The plain deploy (diagram A) gives the expected answer and the tuning inputs. Arm A and arm B both run with our overlay on `PYTHONPATH`, so they share the same host fixes. Arm A used tree `ov79both6`. Arm B used `ov79mmo`, a later tree of the same line. It adds a reference-evaluator fix, a row-copy slot packer (fewer host cycles than the element loop) for our kernel, multi-region support and relaxed matmul-only checks. None of these changes atlascc's host epilogue, which stays the same in both arms. Arm A leaves `ATLAS_TRITON_REGION` unset, and its device work is atlascc's own. Arm B sets it to the winner's folder. All three compute the same reference, `cadde7b3…`. Arm A is called plain atlascc on the slides. It was built through our overlay, so it carries the same host fixes as arm B. Those fixes change the native side by 0.11 % in whole-run cycles (plain native 34,929,309 vs arm A 34,967,127) and by 0.65 % in Atlas cycles (6,045,494 vs 6,006,046), suite N.
+- **Same placement.** In the headline pair, our kernel does only the matmul. Route B swaps the device tile; atlascc's host code still applies the scale, the same as in arm A. Its blocks (BM64 BN256 BK128, MXU1) were not swept again: they are the 24-config sweep's winner for the fused kernel, reused as they are. A second variant also moves the scale onto Atlas: it swaps the whole qlinear at capture, 2,094 words, 88 slots. That variant changes where work runs, so its ratios carry ‡.
+- **One atlas-mlir, two copies.** Our kernel compile (`--atlas-compile`, then our finalize, then `atlas-emit`) uses triton-atlas's own pin of atlas-mlir (`third_party/atlas-mlir`); the deploy steps use the copy that comes with atlascc. Both are commit `79fd101`, so the diagram draws one atlas-mlir box.
+- **The handoff** is one file, `kernel.virtual.mlir`: one argument-free function of `atlas.virtual_*` ops (inputs from numbered 2 KiB DRAM slots, tile compute, outputs to slots), with our kernel manifest as `ttatlas.*` attributes. It carries no registers and no schedule. atlas-mlir does the rest. Our only step after the handoff is finalize, which strips our tags before `atlas-emit`.
+- **Two launchers.** `npu.launch` (ours) runs the program on penguin-perfmodel during autotuning only. On FireSim the chip runs the generated host C; route B's part of it packs the slots and calls atlas-mlir's runtime, the same `atlas_host_start` / `atlas_host_wait` arm A uses. That is 2 launches instead of 32.
+- **Pipelines differ.** Both arms use atlas-mlir `79fd101`, but our kernel goes through `--atlas-compile` (scheduled) and atlascc's tile through `--atlas-compile-unscheduled`. On penguin-perfmodel the scheduled pipeline is worth about 1.1-1.2× on each side. atlascc's tile takes 15,255 cycles unscheduled vs 13,695 scheduled; our fused kernel takes 237,902 vs 200,990. The headline matmul-only kernel takes 173,750 scheduled; its unscheduled count was not measured. On FireSim the pipeline moves each side by about 3% (suite U: atlascc's tile −2.8% scheduled, ours +2.9% unscheduled); with both scheduled the headline pair is 2.92× instead of 3.00× (atlascc's tile from suite U vs our matmul-only kernel from suite R, so across two suites), and the fused pair is 2.51× ‡ (section 1.3.1).
+
+**Where each deliverable measures**
+
+| Deliverable | Uses | Result on FireSim TL100 |
+|---|---|---|
+| D1: our hand-written kernel vs atlascc's default lowering, inside atlascc's flow | arm A (`7294b8bd…`, 32 launches) vs arm B (`517d1739…`, 2 launches); same host fixes, same epilogue on the host, same expected hash | Atlas cycles 6,006,046 vs 2,001,159 (3.00× fewer); whole run 34,967,127 vs 25,908,525 (1.35× fewer) |
+| D2: roofline, utilization, scorecard | the same FireSim runs' cycle and PMU counter lines, scored by atlascc `perf` | see section 2.5 |
+| D3: autotuning | the loop ranks all 24 configs and picks on penguin-perfmodel only; FireSim then ran 2-3 configs per workload | FireSim agreed with penguin-perfmodel on the order of every config we ran there: 2 on this matmul (default 32³, tuned), 2-3 on k_proj (default, tuned, looped) and 3 on 256×256×32 (default, no-flag, tuned). The full 24-config sweep was ranked only on penguin-perfmodel. penguin-perfmodel put the configs run on FireSim in the same order, but it did not predict Triton vs atlascc's default lowering: it had the 256² tuned kernel at 1.33× more Atlas cycles, while FireSim, which is limited by DRAM, measured 1.88× fewer (suite M) |
 
 **The handoff point.** The last step on our side is pass 7, `convert-triton-to-atlas-virtual`. Its output is the file atlas-mlir reads: `npu.emit()` writes it to `kernel.virtual.mlir` and runs `atlas-opt kernel.virtual.mlir --allow-unregistered-dialect --atlas-compile` on it (section A.2.6). Nothing else crosses into atlas-mlir: no linalg, no TTIR, no register numbers, no schedule.
 
@@ -182,7 +266,7 @@ Which deliverable uses which path:
 - **Run time on penguin-perfmodel (autotuning only):** triton-atlas has its own launcher. `kernel[grid](...)` under `TRITON_ATLAS_TARGET=npu` goes to `driver.py` `launcher_cls` → `npu.launch(name, manifest, program, grid, args)`, which packs torch CPU tensors into the slot window, runs each grid cell on penguin-perfmodel and unpacks the result. It refuses a grid whose result depends on run order. This is what `do_bench` and `@triton.autotune` time.
 - **Run time on FireSim (every presented number):** our launcher is **not** used. The chip runs atlascc's generated host C. Route B (our overlay of atlas-mlir's application generator, `atlas_mlir_native` as vendored in atlascc: changed `authored_application.py`, `authored_capture.py`, `mixed_authored.py`, `model_import.py`, `source_ops.py`, `static_quantize.py`, `reference_eval/export_io.py`, new `triton_region.py`, `bias_route.py`) changes that host C for the marked layers (single-kernel mode: the first matching qlinear group; multi-region mode: every qlinear whose shape has a kernel): it emits a packer that copies the host buffers into the 88 slots following `manifest.json`, then calls atlas-mlir's runtime launch functions `atlas_host_start` / `atlas_host_wait` (from atlas-mlir `runtime/atlas_host.c`, compiled into the capsule), the same ones native uses, once per grid cell (2 launches), then unpacks the 16 output slots. What our overlay emits is the packer `atlas_region_pack` (line 646) and the loop that calls the launch functions, `atlas_phase_1` (lines 749-780, start at 778, wait at 779). Native's tile call uses the same two functions (`atlas_tile_0`, `atlas_phase_1`, lines 496-537, 565-598).
 
-**atlascc's own path, same layer.** atlas-mlir lowers Merlin's tile input to virtual IR (`func.func @forward`, 16 `virtual_input_fp8`, 1 `virtual_output_bf16`, 55 lines: one 32×32 output tile, K=256) and atlas-mlir compiles it to a 168-word program run 32 times. **atlascc does not use the same atlas-mlir pipeline as we do.** atlascc's deploy compiles the tile (model_executor → Merlin out-of-tree compile → `tools/compile.py`) with `convert-merlin-input-to-atlas-tile`, `lower-atlas-tile-to-virtual`, `reuse-atlas-immutable-weights`, then **`--atlas-compile-unscheduled`**, then `convert-atlas-to-llvm` and atlas-emit. atlas-mlir's header calls `--atlas-compile-unscheduled` "the native binding's qualification lowering": the same spilling, lowering and verifiers, but no boundary DMA scheduling, no virtual or stream scheduling; delays go in source order. Our kernels go through `--atlas-compile`, which adds the virtual scheduler and the stream scheduler. Both are atlas-mlir `79fd101`, neither is ours, but **the two device programs differ in block size, launch count and which atlas-mlir pipeline compiled them.** A same-pipeline control (our kernel through `--atlas-compile-unscheduled`, and native's tile through `--atlas-compile`) is being built.
+**atlascc's own path, same layer.** atlas-mlir lowers Merlin's tile input to virtual IR (`func.func @forward`, 16 `virtual_input_fp8`, 1 `virtual_output_bf16`, 55 lines: one 32×32 output tile, K=256) and atlas-mlir compiles it to a 168-word program run 32 times. **atlascc does not use the same atlas-mlir pipeline as we do.** atlascc's deploy compiles the tile (model_executor → Merlin out-of-tree compile → `tools/compile.py`) with `convert-merlin-input-to-atlas-tile`, `lower-atlas-tile-to-virtual`, `reuse-atlas-immutable-weights`, then **`--atlas-compile-unscheduled`**, then `convert-atlas-to-llvm` and atlas-emit. atlas-mlir's header calls `--atlas-compile-unscheduled` "the native binding's qualification lowering": the same spilling, lowering and verifiers, but no boundary DMA scheduling, no virtual or stream scheduling; delays go in source order. Our kernels go through `--atlas-compile`, which adds the virtual scheduler and the stream scheduler. Both are atlas-mlir `79fd101`, neither is ours, but **the two device programs differ in block size, launch count and which atlas-mlir pipeline compiled them.** A same-pipeline control ran on FireSim (suite U, section 1.3.1): the scheduler moves Atlas time by about 3% on each side (atlascc's tile −2.8% scheduled; our fused kernel +2.9% unscheduled), so with both sides on the same pipeline the ratios are 2.92× (same placement, across two suites) and 2.51× ‡. penguin-perfmodel `bb2d5cd` had predicted a larger effect (native tile 15,255 → 13,695 cycles, our tuned kernel 237,902 → 200,990).
 
 **So, what is ours and what is atlascc's for the Triton arm:**
 
@@ -202,17 +286,18 @@ Which deliverable uses which path:
 
 ## A.1 What differs between the two arms, and what does not
 
-Every comparison has two arms. **Native** is atlascc's flow: it quantizes a PyTorch model, splits it into host and device parts, and compiles each linear layer into many small 32x32 device programs. **Triton** is the same flow with one change: for the chosen layer, a hand-written Triton kernel compiled by triton-atlas replaces atlascc's device programs and its host launch code.
+Every comparison has two arms. **Native** is atlascc's flow (the `-both` kits add our two shared host fixes, A.5): it quantizes a PyTorch model, splits it into host and device parts, and compiles each linear layer into many small 32x32 device programs. **Triton** is the same flow with one change: for the chosen layer, a hand-written Triton kernel compiled by triton-atlas replaces atlascc's device programs and its host launch code.
 
 Different:
 - the device program for the chosen layer: block size, DRAM reads, how the K sum is chained;
 - the number of launches: Triton uses one launch per grid cell of a few big blocks; native uses one per 32x32 output tile;
-- the host code that packs operands for the device (route B's packer vs atlascc's own; see A.5).
+- the host code that packs operands for the device (route B's packer vs atlascc's own; see A.5);
+- the atlas-mlir pipeline that compiles the device program: atlascc's deploy uses `--atlas-compile-unscheduled`, ours `--atlas-compile`.
 
 Identical:
 - the PyTorch model, the export and the quantized weights (FP8 codes and exponents);
 - the host-side activation quantize, the FP8 codes fed to the kernel, and the rest of atlascc's graph;
-- the compiler back half: both arms use atlas-mlir `79fd101` (A.2.7);
+- the atlas-mlir commit, `79fd101`, but not the pipeline run from it (A.2.7);
 - the check: the same EXACT gate against atlascc's reference, the same one-byte-flip negative, the same reference sha256;
 - the board image and harness: TL100 FireSim, same UART, same PMU readout (A.6).
 
@@ -236,14 +321,14 @@ def k32_group(X, W, Scale, Bias, Out, M: tl.constexpr, N: tl.constexpr, K: tl.co
 ```
 
 - **What it computes:** `relu(bf16(x_codes @ w_codes^T) * scale + bias)`, the same as atlascc's "qlinear + bias + ReLU".
-- **Operands are FP8 codes already.** x and w are `float8_e4m3fn` (E4M3, 8-bit float). The kernel does not quantize; the codes come from atlascc's host quantizer, so both arms see the same bytes. On-device quantize is not used because the BF16-operand route (`dot_bf16_operands="quantize_fp8"`) pops FP8 from MXU0, and atlascc's link refuses such words (A.4 step 5).
+- **Operands are FP8 codes already.** x and w are `float8_e4m3fn` (E4M3, 8-bit float). The kernel does not quantize; the codes come from atlascc's host quantizer, so both arms see the same bytes. On-device quantize is not used because our `quantize_fp8` program (`dot_bf16_operands="quantize_fp8"`), compiled by atlas-mlir `8ee175c`, contains an MXU0 FP8 pop, and atlascc's link refuses such words (A.4 step 5).
 - **Block sizes are `tl.constexpr`** (compile-time constants): `M, N, K` here, `BM, BN, BK` in the tuned kernels. The tuner sweeps powers of two that divide N and K.
 - **Grid:** `tl.program_id(0)` picks the column block a program computes (`c = pid * BN + tl.arange(0, BN)`) ``kernels/k256/k256_mm.py``. The grid size is written into `manifest.json` by the build script (`man["grid"] = [G, 1, 1]`), not by the compiler.
-- **Compile options** (`AtlasOptions`, [read triton-atlas@d799bbd python/triton_atlas_backend/compiler.py:238-296]). Set per launch (`kernel[grid](..., option=value)`) or inside `triton.Config`:
+- **Compile options** (`AtlasOptions`; source: triton-atlas@d799bbd python/triton_atlas_backend/compiler.py:238-296). Set per launch (`kernel[grid](..., option=value)`) or inside `triton.Config`:
 
 | Option | Default | What it does |
 |---|---|---|
-| `matmul_unit` | `"mxu1"` | which matrix unit runs the dot. `mxu0` is never exact against atlascc's reference (19,625 of 20,800 elements differ on the 65-row k_proj), so only `mxu1` rows are used |
+| `matmul_unit` | `"mxu1"` | which matrix unit runs the dot. Our `mxu0` programs were never exact against atlascc's reference in the autotune report (19,625 of 20,800 elements differ on the 65-row k_proj; penguin-perfmodel only, our programs, not a hardware fact), so only `mxu1` rows are used |
 | `add_rounding` | `"rne"` | rounding of the BF16 add after the dot: round-to-nearest-even or truncate. `rne` costs 1.3 to 1.7x more cycles |
 | `bias_on_mxu` | `True` | add a column bias with one extra MXU1 instruction instead of a 59-op VPU add; same bits as the exact add; only with `mxu1` + `rne` (triton-atlas PR #31, `d799bbd`; compiler.py:265-271) |
 | `fold_bias_into_dot` | `False` | fold a separate bias add into the dot accumulator; changes numerics, so off (compiler.py:259-264) |
@@ -288,15 +373,15 @@ Runs the C++ pipeline `buildTritonToAtlasVirtualPipeline` (`Pipeline.cpp:35-49`)
 | 6 | `ttatlas-assign-slots` | Gives each tile a load reads or a store writes its DRAM **slot** (`#ttatlas.slot`), one per tile in row-major grid order. Offset and strides come from pointer math, valid region from the mask, `other` from a masked load's constant. Refuses what one slot cannot describe (a pointer that is not a kernel argument plus constants, a non-constant or negative stride, a mask that is not one rectangle, overlapping stores, a load of an earlier store, FP8 stores). The only pass that numbers slots | tile ops -> with slot tags | `AssignSlots/AssignSlots.cpp` |
 | 7 | `convert-triton-to-atlas-virtual` | Converts to **Atlas virtual IR**: each 32x32 linalg op becomes `atlas.virtual_*` ops. `tt.func` becomes an argument-free `func.func` with `virtual_start`, one `virtual_input_*` / `virtual_output_bf16` per slot, all threaded on a state token. Writes the kernel manifest (`ttatlas.kernel`, schema v6) and the DRAM bases. With `keep_k_loop`, a K chain of input tiles becomes a run-time loop of `cf` blocks | tile ops -> virtual IR | `ConvertTritonToAtlasVirtual/ConvertTritonToAtlasVirtual.cpp` (+ `Emitter.cpp`, `KLoops.cpp`, `KernelMetadata.cpp`) |
 
-`ttatlas-verify-contract` is **not in the pipeline**: it is a checker the tests run after pass N so a hand-written fixture meets pass N's output rules. Pass 8 (`verify-atlas-virtual-stream`) belongs to atlas-mlir, which runs it later. On a pass refusal, `make_atlas_virtual` raises `AtlasUnsupportedError` carrying every refusal (op, location, reason, numerics rule id) (compiler.py:157-169, 429-436). [read triton-atlas@d799bbd]
+`ttatlas-verify-contract` is **not in the pipeline**: it is a checker the tests run after pass N so a hand-written fixture meets pass N's output rules. Pass 8 (`verify-atlas-virtual-stream`) belongs to atlas-mlir, which runs it later. On a pass refusal, `make_atlas_virtual` raises `AtlasUnsupportedError` carrying every refusal (op, location, reason, numerics rule id) (compiler.py:157-169, 429-436). (source: triton-atlas@d799bbd)
 
 ### A.2.4 What "Atlas virtual IR" is
 
-atlas-mlir's `atlas.virtual_*` dialect: a program with no register numbers and no timing. Each value is a virtual tile (a 32x32 BF16 or FP8 block), each op is an MXU or VPU step, and order is carried by a state token. atlas-mlir then does scheduling, allocation and timing (A.2.6) [read atlas-mlir@79fd101 docs/compiler-pipeline.md:124-125]. Here the virtual module holds one `func.func` with no arguments; the host's buffers appear only as numbered slots.
+atlas-mlir's `atlas.virtual_*` dialect: a program with no register numbers and no timing. Each value is a virtual tile (a 32x32 BF16 or FP8 block), each op is an MXU or VPU step, and order is carried by a state token. atlas-mlir then does scheduling, allocation and timing (A.2.6) (source: atlas-mlir@79fd101 docs/compiler-pipeline.md:124-125). Here the virtual module holds one `func.func` with no arguments; the host's buffers appear only as numbered slots.
 
 ### A.2.5 What the kernel manifest records (`ttatlas.kernel`, schema v6)
 
-A JSON string on the function. `compiler.py` validates it against `python/triton_atlas_backend/schemas/ttatlas.kernel.v6.schema.json` (JSON Schema 2020-12, no extra keys), checks that slot indices are dense and sorted, that the output DRAM base equals `input base + number of inputs x 2048`, and that windows stay below 4 GiB (compiler.py:36-49). It copies the manifest into Triton's metadata key `ttatlas_kernel`, and checks that the manifest's numerics options equal the options the user gave (compiler.py:52-62, 83-88). [read triton-atlas@d799bbd]
+A JSON string on the function. `compiler.py` validates it against `python/triton_atlas_backend/schemas/ttatlas.kernel.v6.schema.json` (JSON Schema 2020-12, no extra keys), checks that slot indices are dense and sorted, that the output DRAM base equals `input base + number of inputs x 2048`, and that windows stay below 4 GiB (compiler.py:36-49). It copies the manifest into Triton's metadata key `ttatlas_kernel`, and checks that the manifest's numerics options equal the options the user gave (compiler.py:52-62, 83-88). (source: triton-atlas@d799bbd)
 
 Top-level fields (all required):
 - `version` (6), `name`;
@@ -314,22 +399,22 @@ A **memory slot** has: `index, kind="memory", arg, role, offset, row_stride, col
 
 A **constant slot** (`kind="constant"`) has `index, role, block, valid, pattern` (1,024 values), `vector_layout, transposed, host_dtype, tile_dtype`, and no kernel argument.
 
-Not in the manifest as the compiler emits it: the **expected hash** (it comes from atlascc's reference, A.6) and the **grid** (added to `manifest.json` by the build script). The schema has no output-hash property [read the schema; searched its property list].
+Not in the manifest as the compiler emits it: the **expected hash** (it comes from atlascc's reference, A.6) and the **grid** (added to `manifest.json` by the build script). The schema has no output-hash property (source: the schema; we searched its property list).
 
-Byte layout the host packer follows [read triton-atlas@d799bbd python/triton_atlas_backend/boundary.py, lines 1-140]: slots are 2,048 bytes apart (`SLOT_BYTES = 2048`); FP8 tiles are row-major (1,024 bytes); BF16 tiles use atlas-mlir's split-half order (2,048 bytes): element (row, col) at byte `(col // 16) * 1024 + (row * 16 + col % 16) * 2`. Slot i sits at `base + i * 2048`.
+Byte layout the host packer follows (source: triton-atlas@d799bbd python/triton_atlas_backend/boundary.py, lines 1-140): slots are 2,048 bytes apart (`SLOT_BYTES = 2048`); FP8 tiles are row-major (1,024 bytes); BF16 tiles use atlas-mlir's split-half order (2,048 bytes): element (row, col) at byte `(col // 16) * 1024 + (row * 16 + col % 16) * 2`. Slot i sits at `base + i * 2048`.
 
 ### A.2.6 The atlas-mlir steps (`npu.py`), then `program.bin` and `manifest.json`
 
-Run under `TRITON_ATLAS_TARGET=npu`, as the `atlas_program` stage (compiler.py:447-458). `npu.emit()` runs three tools on the virtual IR text in a scratch folder (`kernel.virtual.mlir`, `kernel.machine.mlir`, `kernel.emit.mlir`, `kernel.program.json`) [read triton-atlas@d799bbd python/triton_atlas_backend/npu.py:47-73]:
+Run under `TRITON_ATLAS_TARGET=npu`, as the `atlas_program` stage (compiler.py:447-458). `npu.emit()` runs three tools on the virtual IR text in a scratch folder (`kernel.virtual.mlir`, `kernel.machine.mlir`, `kernel.emit.mlir`, `kernel.program.json`) (source: triton-atlas@d799bbd python/triton_atlas_backend/npu.py:47-73):
 
-1. **Virtual to machine IR.** `atlas-opt kernel.virtual.mlir --allow-unregistered-dialect --atlas-compile -o kernel.machine.mlir`. The first flag is needed because atlas-opt does not know the `ttatlas` dialect. `--atlas-compile` is one registered pipeline, `buildAtlasCompilePipeline` [read atlas-mlir@79fd101 lib/AtlasPipeline.cpp; docs/compiler-pipeline.md:24-28]:
+1. **Virtual to machine IR.** `atlas-opt kernel.virtual.mlir --allow-unregistered-dialect --atlas-compile -o kernel.machine.mlir`. The first flag is needed because atlas-opt does not know the `ttatlas` dialect. `--atlas-compile` is one registered pipeline, `buildAtlasCompilePipeline` (source: atlas-mlir@79fd101 lib/AtlasPipeline.cpp; docs/compiler-pipeline.md:24-28):
    - **Verify:** spill live MXU state to tiles (`spill-atlas-mxu-state`), verify the virtual stream;
    - **Schedule:** turn boundary tiles into explicit DMA (`lower-atlas-virtual-boundary-to-dma`), reorder each block (`schedule-atlas-virtual`), verify;
    - **Spill:** recover register pressure through VMEM, the on-chip memory (`spill-atlas-virtual`), verify, lower pack relayout loops, reschedule, spill again, verify;
    - **Lower:** `lower-atlas-virtual-to-machine` allocates physical registers and produces untimed machine IR; branches have no delay slots yet;
    - **Time:** insert DMA waits (`atlas.dma_wait`) before each instruction that needs a transfer done, verify, then `schedule-atlas-stream` reorders each block, **fills branch delay slots** and adds `atlas.delay` ops; a mandatory finalizer re-verifies encoded words, timing and generated-schedule contracts.
    - Delay slots: the word after a branch or jump is its delay slot; the emitted program marks it with `delay_slot_for_word_index` (docs/compiler-pipeline.md:255-270). Which instructions may fill a slot is in the scheduler source [not checked].
-2. **Finalize handoff.** `triton-atlas-opt kernel.machine.mlir --ttatlas-finalize-machine-handoff -o kernel.emit.mlir`. Requires a verified, timed Atlas program, then deletes our `ttatlas.*` module tags (layout, dram_base, keep_k_loop, precision_policy, numerics tags), because atlas-mlir does not know them. Errors if any non-Atlas op or other `ttatlas.` attribute remains [read triton-atlas@d799bbd lib/Dialect/TTAtlas/Transforms/FinalizeMachineHandoff.cpp].
+2. **Finalize handoff.** `triton-atlas-opt kernel.machine.mlir --ttatlas-finalize-machine-handoff -o kernel.emit.mlir`. Requires a verified, timed Atlas program, then deletes our `ttatlas.*` module tags (layout, dram_base, keep_k_loop, precision_policy, numerics tags), because atlas-mlir does not know them. Errors if any non-Atlas op or other `ttatlas.` attribute remains (source: triton-atlas@d799bbd lib/Dialect/TTAtlas/Transforms/FinalizeMachineHandoff.cpp).
 3. **Emit instruction words.** `atlas-emit --program-json kernel.emit.mlir` prints `atlas.physical_program.v1` JSON: `selected_rtl_revision`, `entry_word_index = 0`, `pc_unit = "instruction_word"`, `word_endianness = "little"`, `word_count`, timing fields, and per instruction `word_index`, `word_u32`, `word_hex`, `operation`, typed `fields`, `control`.
 
 Then:
@@ -340,13 +425,13 @@ Then:
 
 ### A.2.7 Which atlas-mlir commit does this, and is it atlascc's?
 
-- triton-atlas `main` `d799bbd` pins `third_party/atlas-mlir` at **`79fd101890e4d47c1e5e4494817149d27b4e0f20`** (commit `53180ad` "pin atlas-mlir 79fd101") [read `git ls-tree`, `git log`].
-- atlascc `ac46752` pins `sources/atlas-mlir` at the same `79fd101890e4d47c1e5e4494817149d27b4e0f20` [read `git submodule status`].
-- **Same commit, distance 0.** Before `53180ad`, triton-atlas pinned `8ee175c8614b`, an ancestor of `79fd101`, 63 commits behind [ran `git log --oneline 8ee175c..79fd101 | wc -l`]. Earlier autotune runs used the older pin; their programs were rebuilt on `79fd101` before the TL100 kits.
+- triton-atlas `main` `d799bbd` pins `third_party/atlas-mlir` at **`79fd101890e4d47c1e5e4494817149d27b4e0f20`** (commit `53180ad` "pin atlas-mlir 79fd101") (source: `git ls-tree` and `git log`).
+- atlascc `ac46752` pins `sources/atlas-mlir` at the same `79fd101890e4d47c1e5e4494817149d27b4e0f20` (source: `git submodule status`).
+- **Same commit, distance 0.** Before `53180ad`, triton-atlas pinned `8ee175c8614b`, an ancestor of `79fd101`, 63 commits behind (command: `git log --oneline 8ee175c..79fd101 | wc -l`). Earlier autotune runs used the older pin; their programs were rebuilt on `79fd101` before the TL100 kits.
 - Early runs on the `penguin26_f2` image used an older stack (atlascc `113e38a`, atlas-mlir `59b2a93`, 14 commits behind `79fd101`). All TL100 results use atlascc `ac46752` + atlas-mlir `79fd101`.
 - **Would the gate catch a mismatch?** None exists now. If they differed [inferred]:
   - at publish, `checked_image` decodes and re-encodes every word against atlascc's own ISA description and checks forbidden instructions and instruction-memory size;
-  - at link, `_device_errata_check` refuses any FP8 matrix-pop word (`word & 0xfc00007f == 0x0c000077`) with "MXU FP8 pop refused. It can emit NaN near the saturation limit" [read atlas-mlir@79fd101 python/atlas_mlir/deployment_link.py:1024-1029];
+  - at link, `_device_errata_check` refuses any FP8 matrix-pop word (`word & 0xfc00007f == 0x0c000077`) with "MXU FP8 pop refused. It can emit NaN near the saturation limit" (source: atlas-mlir@79fd101 python/atlas_mlir/deployment_link.py:1024-1029);
   - the EXACT gate compares real output bytes, so a wrong program shows as MISMATCH.
   - Nothing compares the commit hashes of the two atlas-mlir builds [not checked beyond the route B overlay and `deployment_link.py`].
 
@@ -359,16 +444,16 @@ Then:
 
 ## A.3 atlascc's native path for the same op
 
-Chain: atlas-torchao -> model2MLIR -> Merlin -> atlas-mlir -> Baremetal-IDE [read ucb-bar/atlascc@ac46752 README.md]. Commands: `atlascc deploy EXPORT -o OUT`, then `atlascc run OUT [--simulate]`.
+Chain: atlas-torchao -> model2MLIR -> Merlin -> atlas-mlir -> Baremetal-IDE (source: ucb-bar/atlascc@ac46752 README.md). Commands: `atlascc deploy EXPORT -o OUT`, then `atlascc run OUT [--simulate]`.
 
 1. **Quantize and export (atlas-torchao `eea3fae`).** Turns the PyTorch model into an FP8 export: weights as `uint8` E4M3 codes with one power-of-two exponent per 32 output channels over all K (`weight_codes`, `weight_scale_exp`); activations get a static per-tensor exponent; every file's sha256 is recorded and a changed file is refused. K32 recipe: `atlas_v1_awq_tile_static`. The deploy keeps the original archive for the independent reference.
 2. **FX graph.** Each linear is `atlas.quantize_act` + `atlas.qlinear`; attention is `atlas.qk_matmul` / `atlas.pv_matmul`. Everything else is plain torch ops (ReLU stays `aten.relu`).
 3. **model2MLIR capture (`2893209d5`).** Captures the FX graph into an MLIR bundle, keeping the `atlas.*` ops typed; an unknown op would become an opaque call and be refused.
-4. **Merlin (`fb6ddf93c`) host/device split.** In `atlascc deploy` the split is fixed by atlas-mlir's authored route: device = `atlas.qlinear`, `qconv2d`, `qk_matmul`, `pv_matmul`; every other op (ReLU, softmax, norms, casts) runs on the host. Merlin's `lower` is called once per contraction chain inside atlas-mlir's `publish_application`. [read at atlas-mlir `65c8d22`, and the device-op set again at `79fd101` in the route B overlay; the `lower` call was not re-read at `79fd101`]
+4. **Merlin (`fb6ddf93c`) host/device split.** In `atlascc deploy` the split is fixed by atlas-mlir's authored route: device = `atlas.qlinear`, `qconv2d`, `qk_matmul`, `pv_matmul`; every other op (ReLU, softmax, norms, casts) runs on the host. Merlin's `lower` is called once per contraction chain inside atlas-mlir's `publish_application`. (source: atlas-mlir `65c8d22`, and the device-op set again at `79fd101` in the route B overlay; the `lower` call was not re-read at `79fd101`)
 5. **atlas-mlir lowers `atlas::qlinear` into per-32x32-tile device programs.** For each contraction chain it builds a small bundle of FP8 tiles, runs Merlin's `lower` and the out-of-tree compile: `tile.mlir -> virtual.mlir -> optimized.mlir -> machine.mlir -> llvm.mlir`, `program.bin`, `abi.json` (address, size, order and layout of each operand). Before publishing, the driver decodes and re-encodes every word against the design's ISA, checks forbidden instructions and compares MXU reset and continuation counts with the input tile graph. These are the same back-end passes as A.2.6, run on a tile chain [inferred; `AtlasTileToVirtual.cpp` emits per tile `virtual_mxu_load_weight`, reset or `load_acc_bf16`+`accumulate`, then `readout_bf16`].
-6. **Host C codegen.** atlas-mlir generates the host C: the activation quantize (`atlas_phase_0`), then `_linear` loops `for row in 0..M step 32`, `for col in 0..N step 32`, calls one `atlas_tile_<i>` per K segment, and on the host applies the epilogue in float: `scale = 2^(s_x + s_w[channel])`, `result = bf16(bf16(acc * scale) + bias)` [read atlas-mlir@79fd101 python/atlas_mlir_native/authored_application.py:293-345]. So native launches the device once per (row tile, column tile): 32 launches for the 64x512 perf matmul, 64 for the 256x256 linear, 30 for the 65-row k_proj. ReLU is a separate host phase (`atlas_phase_2`).
-7. **Link and package (Baremetal-IDE `076e2db`).** Deploy stages: admit, build, measure, reference, objects, bind, **EXACT gate with its negative input**, link, package. The host C and device images link into one RISC-V ELF, `chip.elf`, placed in DDR at `0x80000000` by default. The final ELF is checked: it refuses `fence.i`, `vfmv.f.s`, and an FP-register write followed by an FP load of the same register (Shuttle core bugs) [read atlas-mlir@79fd101 docs/deployment.md]. The link also runs `_device_errata_check` (A.2.7). The kit holds `chip.elf`, `SHA256SUMS`, `memory-plan.json`, `loader-manifest.json`, `binding.json`.
-8. **Run harness.** Prints `ATLAS STATUS <rc> CYCLES <n>` (host `rdcycle` span around `merlin_deployment_run()`), then (on counter builds) the PMU lines, then the output hashes, then `ATLAS COMPLETE` [read ucb-bar/atlascc feat/atlas-perf@8c7b151 src/atlascc/perf/pmu.py:1-12].
+6. **Host C codegen.** atlas-mlir generates the host C: the activation quantize (`atlas_phase_0`), then `_linear` loops `for row in 0..M step 32`, `for col in 0..N step 32`, calls one `atlas_tile_<i>` per K segment, and on the host applies the epilogue in float: `scale = 2^(s_x + s_w[channel])`, `result = bf16(bf16(acc * scale) + bias)` (source: atlas-mlir@79fd101 python/atlas_mlir_native/authored_application.py:293-345). So native launches the device once per (row tile, column tile): 32 launches for the 64x512 perf matmul, 64 for the 256x256 linear, 30 for the 65-row k_proj. ReLU is a separate host phase (`atlas_phase_2`).
+7. **Link and package (Baremetal-IDE `076e2db`).** Deploy stages: admit, build, measure, reference, objects, bind, **EXACT gate with its negative input**, link, package. The host C and device images link into one RISC-V ELF, `chip.elf`, placed in DDR at `0x80000000` by default. The final ELF is checked: it refuses `fence.i`, `vfmv.f.s`, and an FP-register write followed by an FP load of the same register (Shuttle core bugs) (source: atlas-mlir@79fd101 docs/deployment.md). The link also runs `_device_errata_check` (A.2.7). The kit holds `chip.elf`, `SHA256SUMS`, `memory-plan.json`, `loader-manifest.json`, `binding.json`.
+8. **Run harness.** Prints `ATLAS STATUS <rc> CYCLES <n>` (host `rdcycle` span around `merlin_deployment_run()`), then (on counter builds) the PMU lines, then the output hashes, then `ATLAS COMPLETE` (source: ucb-bar/atlascc feat/atlas-perf@8c7b151 src/atlascc/perf/pmu.py:1-12).
 
 ## A.4 Route B: how a Triton kernel goes into atlascc's deploy
 
@@ -404,17 +489,17 @@ Every Triton row uses one of these. The device program is the same inside each p
 | **Stock** | Nothing. Native is atlascc's host code; route B is the base overlay with its generic slot packer | Baseline |
 | **Fixes 1+2 (route B parity)** | **Fix 1:** a full FP8 32x32 slot whose strides compose to a plain copy takes a `memcpy` path (a self-check compares it with the generic packer on random data); full output tiles copy back with 64 row `memcpy`s. **Fix 2:** scale and bias vector tiles are built by a row-replication loop, and constant bias tiles are prebuilt at publish into read-only data, outside the timed run ``overlays/route-b-79-fix.diff`` | Native packs each operand with one 1 KiB `memcpy`; route B's generic packer did a memset, a fill and a 1,024-iteration gather per slot (about 34k instructions per slot), and expanded scale and bias to 32x32 tiles on the host. At K32, pre-device packing was 3,979 instructions (native) vs 127,604 (matmul-only) and 180,525 (fused). This is route B's own overhead, so removing it only brings route B back to native's level: **parity, not counted as a gain** |
 | **Shared host fixes ("both")** | On top of fixes 1+2, two fixes applied to **both** arms: (a) the instruction-memory image load moves to `merlin_deployment_bind`, outside the timed run (single-image kits); (b) the host FP8 quantize (`atlas_phase_0`) uses a 4,864-byte table over 19 exponents for BF16 input with a fixed exponent, with inf, NaN, saturation and zero handled separately; publish checks the table against the generic arithmetic for all 65,536 inputs ``overlays/route-b-79-both.diff`` | They help native as much as route B. K32 timed host instructions: native 110,780 -> 82,023; route B matmul-only 79,790; fused 46,686 [measured with Spike instruction counts, not FPGA]. These are candidate upstream changes for atlascc |
-| **Row-copy packer (suite P)** | Route B's packer copies rows the way atlascc's own `atlas_panel` does (32 row `memcpy`s per panel) instead of the element loop, for slots whose row stride is not 32 ``overlays/route-b-dlm.diff`` | Fix 1's fast path needs a contiguous 1 KiB run, so it did not fire when the row stride is not 32 (perf matmul at 256, k_proj at 960). Native's `atlas_panel` costs about 1.8k instructions per panel vs about 34k per slot for the generic packer. **Parity with native, not counted as a gain** |
+| **Row-copy packer (suite P)** | Route B's packer copies rows the way atlascc's own `atlas_panel` does (32 row `memcpy`s per panel) instead of the element loop, for slots whose row stride is not 32 ``overlays/route-b-dlm.diff`` | Fix 1's fast path needs a contiguous 1 KiB run, so it did not fire when the row stride is not 32 (perf matmul at 256, k_proj at 960). Native's `atlas_panel` (native kit `capsule_combined.c:461-468`) costs about 1.8k instructions per panel vs about 34k per slot for the generic packer. **Parity with native, not counted as a gain** |
 
 ## A.6 The gate and the measurement on FireSim TL100
 
 **Gate (runs in `atlascc deploy`, before any board run):**
 - **Positive: EXACT.** The generated host C runs natively on the build machine, each Atlas launch runs in npu_model (the functional model), and outputs must match, byte for byte, the exported model evaluated independently from its atlas-torchao archive.
-- **Negative: one-byte MISMATCH.** The checker flips bit 7 of the first byte of a selected input whose low seven bits are nonzero. If that reaches no declared output, one retry flips the sign of the first nonzero element instead. The run must then report MISMATCH and the flip must influence an output ("negative byte flip did not influence a declared output" is an error) [read atlas-mlir@79fd101 python/atlas_mlir/deployment_gate.py:441-460]. This proves the gate can fail.
+- **Negative: one-byte MISMATCH.** The checker flips bit 7 of the first byte of a selected input whose low seven bits are nonzero. If that reaches no declared output, one retry flips the sign of the first nonzero element instead. The run must then report MISMATCH and the flip must influence an output ("negative byte flip did not influence a declared output" is an error) (source: atlas-mlir@79fd101 python/atlas_mlir/deployment_gate.py:441-460). This proves the gate can fail.
 - **Reference sha256 equal to native's.** For each workload the Triton kit's reference hash equals the native TL100 kit's, which equals the candidate's `expected_sha256`. Examples: K32 `6a7ebc75...`, 65-row k_proj `b608c6e4...`, 256x256 `af671835...`, perf matmul `cadde7b3...`. So identical output is a gate result, not a claim.
 - Also checked per kit: `chip.elf` md5, `SHA256SUMS`, `binding.json` names `firesim-atlas-tl100` and the AFI, status PACKAGED, and the Triton program md5 equals `candidate.json`.
 
-**Board.** FireSim image `penguin26_rpmu_tethered_tl100_frfcfs_f2`, AFI `agfi-01801609946571cda`: Shuttle + Saturn + Atlas with a **228-counter tile PMU** the taped-out chip does not have; FPGA, not silicon, with the FPGA platform's DRAM timing [read ucb-bar/atlascc feat/atlas-perf@8c7b151 docs/perf/PLATFORMS.md]. UART 115200 baud, divisor 4339. Earlier suites used `+max-cycles=2000000000 +fesvr-step-size=128`; the atlascc team's runner sets no cycle cap. One F2 instance per suite, after a pre-flight check (no other users' jobs, names and limits).
+**Board.** FireSim image `penguin26_rpmu_tethered_tl100_frfcfs_f2`, AFI `agfi-01801609946571cda`: Shuttle + Saturn + Atlas with a **228-counter tile PMU** the taped-out chip does not have; FPGA, not silicon, with the FPGA platform's DRAM timing (source: ucb-bar/atlascc feat/atlas-perf@8c7b151 docs/perf/PLATFORMS.md). UART 115200 baud, divisor 4339. Earlier suites used `+max-cycles=2000000000 +fesvr-step-size=128`; the atlascc team's runner sets no cycle cap. One F2 instance per suite, after a pre-flight check (no other users' jobs, names and limits).
 
 **What the harness prints** (parsed by atlascc `perf` `parse_uart`, regexes at `pmu.py:26-33`):
 - `ATLAS STATUS <rc> CYCLES <n>`: `<rc>` 0 is success; `<n>` is `C_run`;
@@ -436,7 +521,7 @@ A run **passes** when status is 0, COMPLETE is seen, 228 counters are present, a
 
 ## A.7 Where autotuning enters
 
-Stock `@triton.autotune(configs=[triton.Config({...})], key=[...])` works on triton-atlas `main` through the driver's benchmarker, which runs the kernel once on penguin-perfmodel and returns its **cycles** (do not pass `warmup`, `rep` or `use_cuda_graph`; those switch to wall-clock) [read triton-atlas@d799bbd python/triton_atlas_backend/driver.py:72-75, 123-133]. It ranks configs by penguin-perfmodel cycles and picks the lowest. Tunable: constexpr block sizes (up to 3x spread) and the compile options in A.2.1.
+Stock `@triton.autotune(configs=[triton.Config({...})], key=[...])` works on triton-atlas `main` through the driver's benchmarker, which runs the kernel once on penguin-perfmodel and returns its **cycles** (do not pass `warmup`, `rep` or `use_cuda_graph`; those switch to wall-clock) (source: triton-atlas@d799bbd python/triton_atlas_backend/driver.py:72-75, 123-133). It ranks configs by penguin-perfmodel cycles and picks the lowest. Tunable: constexpr block sizes (up to 3x spread) and the compile options in A.2.1.
 - Limits at the time: a config the compiler refuses (`AtlasUnsupportedError`) or penguin-perfmodel stops (`VmemBank(2) taken`) aborted the whole tune (fixed by PR #24); configs over the 2,048-word instruction memory fail; penguin-perfmodel is stricter than the chip on the VMEM bank conflict, so interlocked cycles are an upper bound.
 - "Autotuned" means the fastest config that is exact (byte-equal to atlascc's executed output) and passes the errata mask (no FP8 pop). Picks: 256x256x32 -> 256x128x32; 65-row k_proj -> 64x64x64 (122 input slots); perf matmul -> 64x256x128 (2 launches; 200,990 penguin-perfmodel cycles vs 488,576 for default 32x32x32) [penguin-perfmodel only].
 - **The winner is fixed in the kit.** The tune runs offline on penguin-perfmodel. The chosen config's `program.bin` + `manifest.json` become the kit's device image. FireSim runs only that image; nothing is tuned on the board.
@@ -475,49 +560,50 @@ Stock `@triton.autotune(configs=[triton.Config({...})], key=[...])` works on tri
 
 # Deliverable 1: a hand-tuned Triton kernel inside atlascc's flow, same output
 
-**Headline (suite R, 2026-12-04).** With the scale on the host like atlascc's default lowering (same placement), the autotuned Triton kernel takes **3.00× fewer Atlas cycles** on atlascc's `perf_kernels:matmul` (6,006,046 vs 2,001,159; 2 launches vs 32; identical output hash; suite R). Running the scale on Atlas as well costs 16 %, giving 2.58×. Single run (spread from suite T pending); the two sides still use different atlas-mlir pipelines (suite U pending).
+**Headline (suite R, 2026-12-04).** With the scale on the host like atlascc's default lowering (same placement), the autotuned Triton kernel takes **3.00× fewer Atlas cycles** on atlascc's `perf_kernels:matmul` (native `7294b8bd` 6,006,046 vs Triton matmul-only `517d1739` 2,001,159; 2 launches vs 32; identical output hash; suite R) and **1.35× fewer whole-run cycles** at the same placement (34,967,127 vs 25,908,525). Running the scale on Atlas as well costs 16 % more Atlas cycles, giving 2.58× ‡ (native `7294b8bd` vs Triton `2dacdf0b`, suite P). atlascc's default lowering uses untuned 32×32 tiles and the unscheduled pipeline; ours is autotuned and uses the scheduled pipeline. With both sides on the scheduled pipeline the same-placement ratio is **2.92×** (suite U: atlascc's tile 5,835,971 vs 2,001,159), so the pipeline explains about 3% of the 3.00× (section 1.3.1). Single run per kit; the suite R repeats (r1) of native-both and of the row-copy fused kit equal their originals to the cycle, and address-shifted builds for the spread are queued (suite T).
 
-**Outcome.** On atlascc's own `perf_kernels:matmul` (x[1,64,256] @ W[256,512], `ucb-bar/atlascc feat/atlas-perf@8c7b151 examples/perf/perf_kernels.py`), with the same host fixes and the same host packing method on both sides, the autotuned Triton kernel uses **2.58x fewer Atlas cycles and 3.18x fewer whole-run cycles, with 2 launches against 32 and an identical output hash** [measured on FireSim, suites N and P]. Default 32x32x32 blocks give 0.92x on Atlas time and 0.81x on the whole run (suite N), so the gain is the autotuned blocks. Atlas time is the grade; the whole-run gain comes from the launch count [inferred].
+**Outcome.** On atlascc's own `perf_kernels:matmul` (x[1,64,256] @ W[256,512], `ucb-bar/atlascc feat/atlas-perf@8c7b151 examples/perf/perf_kernels.py`), with the same host fixes and the same host packing method on both sides, the autotuned Triton kernel uses **2.58x fewer Atlas cycles ‡ and 3.18x fewer whole-run cycles ‡, with 2 launches against 32 and an identical output hash** (native `7294b8bd` vs Triton `2dacdf0b`; both include the epilogue moving from host to Atlas; at the same placement, suite R, they are 3.00x and 1.35x) [measured on FireSim, suites N and P]. The same kernel at default 32x32x32 blocks takes more Atlas cycles than atlascc's default lowering (0.92x ‡, suite N); the tuned blocks take 2.81x fewer Atlas cycles and 2.59x fewer whole-run cycles than the default blocks of that kernel (same packer, same suite N), so the gain is the autotuned blocks. atlascc's default lowering uses untuned 32x32 tiles and the unscheduled pipeline. Atlas time is the grade; the whole-run gain comes from the launch count [inferred].
 
 ## 1.0 How a gain is counted
-- **Grade 1: Atlas time, identical output.** Only the compiled device program differs. The gain is explained by stack features: large blocks reload operands less (fewer DRAM bytes), the autotuner picks the block. Running the scale, bias and ReLU on the VPU is **not** a reason for the gain: it adds Atlas time.
+- **Grade 1: Atlas time, identical output.** The two sides differ in the compiled device program, in the atlas-mlir pipeline that compiled it (unscheduled for atlascc's deploy, scheduled for ours) and, for the whole run, in route B's host packing. The gain is explained by stack features: large blocks reload operands less (fewer DRAM bytes), the autotuner picks the block. Running the scale, bias and ReLU on the VPU is **not** a reason for the gain: it adds Atlas time.
 - **Moving work between host and device is not a gain.** Our kernels run the epilogue (scale, and bias/ReLU where present) on Atlas; atlascc's partitioner put it on the host for these layers, although its stack can place such ops on the device. That is a placement choice, and it costs Atlas time: at K=32, same 32³ block, 1 launch each, same host, matmul-only (host epilogue) uses 51,792 Atlas cycles and fused (device epilogue) 105,863 (2.04×, suite M). The Atlas-time gain holds although our side carries this extra work; it comes from larger blocks and fewer launches, which these runs do not separate.
-- **Whole-run ratios that include a placement difference are labelled.** perf_kernels 3.18x and k_proj 1.42x include blocking, launch count and the epilogue leaving the host; only the first two are Triton's. A same-placement run (matmul-only Triton, scale kept on atlascc's host) and 3 repeats per headline kit are queued.
+- **Whole-run ratios that include a placement difference are labelled.** perf_kernels 3.18x and k_proj 1.42x include blocking, launch count and the epilogue leaving the host; only the first two are Triton's. The same-placement run (matmul-only Triton, scale kept on atlascc's host) ran in suite R: 3.00x fewer Atlas cycles and 1.35x fewer whole-run cycles. Address-shifted builds of the headline kits, for the spread, are queued.
 - **Grade 2: launch count.** One Triton program grid covers the layer (2 launches at 64x256x512); atlascc launches once per 32x32 tile (32). Paying per-launch host setup fewer times is ours.
-- **Host fixes 1+2 and the row-copy packer are not counted as a gain.** They remove overhead that route B itself added, and are applied so that both arms pack operands the same way. A whole-run comparison is either "same host fixes on both sides" or route B without fixes against stock native (suite I).
+- **Host fixes 1+2 and the row-copy packer are not counted as a gain.** They remove overhead that route B itself added, and are applied so that both arms pack operands the same way. A whole-run comparison is either "same host fixes on both sides" or route B without fixes against stock native (suite I; 256² 1.42x ‡).
 
 ## 1.0.1 Each gain, one by one
-Rule: each claimed gain names one cause and a comparison that changes only that cause, on Atlas time (C_atlas), with an identical output hash. All numbers are FireSim TL100. One run per row; one repeat measured 0 cycles of spread (256² tuned, suites L and M); suite R (pending) runs once (r2/r3 cancelled); spread will come from address-shifted builds. Ratio = native (or default) cycles / Triton (or tuned) cycles. ‡ = the Triton kernel does work on Atlas (VPU busy > 0) that atlascc's default lowering does on the host.
+Rule: each claimed gain names one cause and a comparison that changes only that cause, on Atlas time (C_atlas), with an identical output hash. All numbers are FireSim TL100. One run per row; one repeat measured 0 cycles of spread (256² tuned, suites L and M); suite R's matmul-only kit ran once (r2/r3 cancelled), and the suite R r1 repeats of native-both and of the row-copy fused kit equal their originals to the cycle; spread will come from address-shifted builds (suite T, queued). Ratio = native (or default) cycles / Triton (or tuned) cycles. ‡ = the Triton kernel does work on Atlas (VPU busy > 0) that atlascc's default lowering does on the host.
 
 | # | Gain | Cause | Isolating comparison | Result |
 |---|---|---|---|---|
 | W1 | Autotuned blocks | Larger blocks: each operand is loaded from DRAM fewer times, and the grid needs fewer launches (the two come together and are not separated in these runs) | Triton default 32³ blocks vs Triton autotuned blocks; same compiler, same placement (‡ in both), same host | perf_kernels:matmul 6,519,583 → 2,322,320 = **2.81×** (suite N; DRAM bytes read 589,824 → 196,608). 256×256×32: 6,490,411 → 1,524,533 = **4.26×** (suite L); 6,409,444 → 1,523,455 = 4.21× (suite M, same host). k_proj 65×960×320: 17,948,599 → 12,175,154 = **1.47×** (suite I) |
-| W2 | The autotuner finds those blocks | `@triton.autotune` ranks 24 configs (MXU1) on penguin-perfmodel (penguin-perfmodel only), output byte-checked | penguin-perfmodel's pick deployed on FireSim | perf_kernels pick 64×256×128 on MXU1: 200,990 vs 488,576 penguin-perfmodel cycles for default blocks (2.43× on penguin-perfmodel); FireSim gives 2.81×, the same order. FireSim agreed with penguin-perfmodel on the order of every config we ran there (2 on this matmul, 2–3 on k_proj, 3 on 256×256×32); the full 24-config sweep was ranked only on penguin-perfmodel |
-| W3 | Fewer Atlas cycles than atlascc's default lowering at the same placement | Triton's block choice plus 1 launch vs 64 | Triton matmul-only (epilogue stays on atlascc's host, VPU busy 0 both) vs atlascc native, same host fixes both sides | 256×256×32: 2,867,130 → 1,166,977 = **2.46×** (suite M). This matmul-only kernel is 1 launch, not the 2-launch autotuned 256×128×32. **perf_kernels:matmul, autotuned 64×256×128 blocks, scale on the host like atlascc: 6,006,046 → 2,001,159 = 3.00×** (suite R, 2 launches vs 32, DMA read 524,288 → 163,840 B, VPU 0 both, hash cadde7b3…); pipelines still differ (suite U pending) |
-| W4 | Fewer Atlas cycles even while carrying extra device work ‡ | W1 + W5 outweigh the epilogue we added | Triton fused (scale, bias on Atlas) vs native (epilogue on host), same host | perf_kernels 6,006,046 → 2,323,737 = **2.58×** (suite P); 256² 2,867,130 → 1,523,455 = 1.88× (suite M); k_proj 1.48× (suite M); s512 decoder layer, 7 linears, 1.34× (suite Q) |
+| W2 | The autotuner finds those blocks | `@triton.autotune` ranks 24 configs (MXU1) on penguin-perfmodel (penguin-perfmodel only), output byte-checked | penguin-perfmodel's pick deployed on FireSim | perf_kernels pick 64×256×128 on MXU1: 200,990 vs 488,576 penguin-perfmodel cycles for default blocks (2.43× on penguin-perfmodel); FireSim gives 2.81×, the same order. FireSim's order matched penguin-perfmodel's for the 2–4 configs per workload run on FireSim; the full 24-config ranking is being checked on FireSim (suite Y), so penguin-perfmodel's pick is not yet confirmed as FireSim's fastest of the 24 |
+| W3 | Fewer Atlas cycles than atlascc's default lowering at the same placement | Triton's block choice plus 1 launch vs 64 | Triton matmul-only (epilogue stays on atlascc's host, VPU busy 0 both) vs atlascc native, same host fixes both sides | 256×256×32: 2,867,130 → 1,166,977 = **2.46×** (suite M). This matmul-only kernel is 1 launch, not the 2-launch autotuned 256×128×32. **perf_kernels:matmul, autotuned 64×256×128 blocks, scale on the host like atlascc: 6,006,046 → 2,001,159 = 3.00×** (native `7294b8bd` vs Triton matmul-only `517d1739`, suite R, 2 launches vs 32, DMA read 524,288 → 163,840 B, VPU 0 both, hash cadde7b3…); pipelines differ (unscheduled for atlascc's default lowering, scheduled for ours); with both scheduled it is 2.92× (suite U, section 1.3.1), so the pipeline explains about 3% and atlascc's default lowering uses untuned 32×32 tiles |
+| W4 | Fewer Atlas cycles even while carrying extra device work ‡ | W1 + W5 outweigh the epilogue we added | Triton fused (scale, bias on Atlas) vs native (epilogue on host), same host | perf_kernels 6,006,046 → 2,323,737 = **2.58×** (native `7294b8bd` vs Triton `2dacdf0b`, suite P; same untuned-vs-autotuned and unscheduled-vs-scheduled differences as W3); 256² 2,867,130 → 1,523,455 = 1.88× (suite M); k_proj 1.48× (suite M); s512 decoder layer, 7 linears, 1.34× (suite Q) |
 | W5 | Fewer launches | One program grid covers the layer | Launch counts in the same runs | perf_kernels 32 → 2 (device launches; the gate manifest's 32 counts host tile calls); 256² 64 → 2; k_proj 30 → 10; s512 layer 164 → 72. Not separated from W1 on Atlas time; on the whole run it is mixed with placement (see 1.0) |
 
 Whole run, stated as measured with attribution. Host time = C_run − C_atlas.
-- perf_kernels:matmul, same host fixes both sides (native from suite N, Triton from suite P): whole run 34,967,127 → 10,982,584 = **3.18×**; Atlas 6,006,046 → 2,323,737 = 2.58× (W1 + W5, net of the epilogue cost, ‡); host 28,961,081 → 8,658,847 = 3.34×: fewer launches, plus the epilogue moved off the host (‡), not separated. Suite R's matmul-only run (same placement) has a whole run of 25,908,525 cycles vs native 34,967,127 = 1.35× at the same placement (both run the epilogue on the host). Every op runs on the same side in both kits; the host sides differ only in how route B feeds the layer: 2 × (pack, launch, unpack into a cache), then 32 cached 2 KiB tile copies, vs native's 32 × (pack, launch, unpack); atlascc's epilogue runs 32 times on both sides. The extra cache copies are ours and count against us. So 1.35× is the whole-run effect of the Triton program plus route B's way of feeding it (host time 23.9 M vs native 29.0 M; fused 8.66 M). Of the fused kit's 3.18× whole run, the same-placement part is 1.35×; the rest is the epilogue leaving the host.
-- Other same-host whole runs, all ‡: 256² 2.43× (suite M, 23,478,913 → 9,648,081); s512 decoder layer 1.29× (suite Q); k_proj 1.42× (native suite M, Triton suite P). 256² 1.42× (suite I) is stock atlascc vs route B without host fixes.
+- perf_kernels:matmul, same host fixes both sides (native `7294b8bd` from suite N, Triton `2dacdf0b` from suite P): whole run 34,967,127 → 10,982,584 = **3.18× ‡**; Atlas 6,006,046 → 2,323,737 = 2.58× (W1 + W5, net of the epilogue cost, ‡); host 28,961,081 → 8,658,847 = 3.34×: fewer launches, plus the epilogue moved off the host (‡), not separated. Suite R's matmul-only run (same placement) has a whole run of 25,908,525 cycles vs native 34,967,127 = 1.35× at the same placement (native `7294b8bd` vs Triton `517d1739`) (both run the epilogue on the host). Every op runs on the same side in both kits; the host sides differ only in how route B feeds the layer: 2 × (pack, launch, unpack into a cache), then 32 cached 2 KiB tile copies, vs native's 32 × (pack, launch, unpack); atlascc's epilogue runs 32 times on both sides. The extra cache copies are ours and count against us. So 1.35× is the whole-run effect of the Triton program plus route B's way of feeding it (host time 23.9 M vs native 29.0 M; fused 8.66 M). Of the fused kit's 3.18× whole run, the same-placement part is 1.35×; the rest is the epilogue leaving the host.
+- Other same-host whole runs, all ‡: 256² 2.43× (suite M, 23,478,913 → 9,648,081); s512 decoder layer 1.29× (suite Q); k_proj 1.42× (native suite M, Triton suite P). 256² 1.42× ‡ (suite I) is stock atlascc vs route B without host fixes.
 - penguin-perfmodel vs FireSim at equal tiling: penguin-perfmodel 3,150 vs 3,270 cycles per tile (1.04×, penguin-perfmodel only); FireSim 0.97× (suite M). Both within 4 %: a tie.
 - Extra DRAM bytes: the tuned program reads 96 KiB per launch = 16 KiB x + 64 KiB w + 16 KiB of scale tiles (8 bf16 inputs in its IR); Triton default blocks read 2 KiB more per launch than native, one scale tile.
 
 Measurement limits (from an independent audit of the methodology, each item re-checked against the run data):
-- **Ties.** The same device program in a different host build moves C_atlas by up to 5 % (tuned kernels only 0.06–0.10 %). So K32 0.97×, TinyLlama k/v 1.04×, down 1.03× and k_proj default 1.00× are ties, not small gains or losses.
-- **One-sided tuning.** atlascc's default lowering uses fixed 32×32 tiles and is not tuned; our kernel is hand-written and autotuned over 24 configs on MXU1 (BM {32,64} × BN {32,64,128,256} × BK {32,64,128}; the script can add MXU0 for 48, whose configs are not exact; the presented run used `UNITS=mxu1`, `COMMANDS.md:106`). Every tuned ratio says so. atlascc's deploy has no tile or launch option to tune: `atlascc deploy` takes only EXPORT, -o, --jtag and --allow-host-vector (`cli.py:33-36`); `TileABI.derive` raises unless (m,n,k) is 32³ (`atlas_mlir_native/tile_abi.py:53-66`); launches are one 32×32 output tile each (`authored_application.py:303-340`). Reuse and launch-grouping options exist only in internal provider/resident tools that deploy never selects (`options.py:23-25`); Merlin has no Atlas FP8 tiling option. So no atlascc-tuned baseline can be built from deploy.
-- **Compiler pipeline differs.** Our kernels are compiled with atlas-mlir's `--atlas-compile` (with its schedulers); atlascc's deploy uses `--atlas-compile-unscheduled` (section 0.2). W1 (Triton default vs tuned) uses one pipeline on both sides and is clean on this axis; W3, W4 and the equal-tiling ties also differ in pipeline. Same-pipeline controls (penguin-perfmodel only so far, penguin-perfmodel `bb2d5cd`): the scheduler saves 1.11× on native's tile (15,255 → 13,695 cycles per launch), 1.18× on our tuned kernel (237,902 → 200,990) and 1.12× on our default blocks (548,000 → 488,576). With the same pipeline on both sides penguin-perfmodel still gives ours 2.18× fewer cycles (scheduled) and 2.05× (unscheduled), so the scheduler is a small part of the gain; block size and launches carry the rest. FireSim kits for both directions (native tile scheduled `88edcc44…`, our kernel unscheduled `e7a60c7b…`) are gated and waiting for a run.
+- **Ties.** The same device program in a different host build moves C_atlas by up to 5 % (tuned kernels only 0.06–0.31 %: perf_kernels 0.31 %, k_proj 0.11 %, 256² 0.10 %). So K32 0.97×, TinyLlama k/v 1.04×, down 1.03× and k_proj default 1.00× are ties, not small gains or losses.
+- **One-sided tuning.** atlascc's default lowering uses fixed 32×32 tiles and is not tuned; our kernel is hand-written and autotuned over 24 configs on MXU1 (BM {32,64} × BN {32,64,128,256} × BK {32,64,128}; the script can add MXU0 for 48, none of whose configs is exact in our penguin-perfmodel byte check (penguin-perfmodel only, our programs); the presented run used `UNITS=mxu1`, `COMMANDS.md:106`). Every tuned ratio says so. atlascc's deploy has no tile or launch option to tune: `atlascc deploy` takes only EXPORT, -o, --jtag and --allow-host-vector (`cli.py:33-36`); `TileABI.derive` raises unless (m,n,k) is 32³ (`atlas_mlir_native/tile_abi.py:53-66`); launches are one 32×32 output tile each (`authored_application.py:303-340`). Reuse and launch-grouping options exist only in internal provider/resident tools that deploy never selects (`options.py:23-25`); we found no Atlas FP8 tiling option in Merlin. So no atlascc-tuned baseline can be built from deploy.
+- **Compiler pipeline differs.** Our kernels are compiled with atlas-mlir's `--atlas-compile` (with its schedulers); atlascc's deploy uses `--atlas-compile-unscheduled` (section 0.2). W1 (Triton default vs tuned) uses one pipeline on both sides and is clean on this axis; W3, W4 and the equal-tiling ties also differ in pipeline. **On FireSim (suite U, section 1.3.1) the pipeline moves each side by about 3%:** atlascc's tile takes 2.8% fewer Atlas cycles scheduled, and ours 2.9% more unscheduled. With both sides scheduled the same-placement ratio is 2.92×, and with both unscheduled the fused ratio is 2.51× ‡. penguin-perfmodel overestimated the effect; its numbers were: the scheduler saves 1.11× on native's tile (15,255 → 13,695 cycles per launch), 1.18× on our tuned kernel (237,902 → 200,990) and 1.12× on our default blocks (548,000 → 488,576). With the same pipeline on both sides penguin-perfmodel still gives ours 2.18× fewer cycles (scheduled) and 2.05× (unscheduled), so the scheduler is a small part of the gain; block size and launches carry the rest. FireSim kits for both directions (native tile scheduled `88edcc44…`, our kernel unscheduled `e7a60c7b…`) are gated and waiting for a run.
 - **Same matrix unit on both sides.** Every native kit compared here uses MXU1, as do our Triton kernels: unit = 1 on every `atlas.mxu_push`/matmul/pop in the native kits' `compiled/oot/tile-*/compiled/machine.mlir` (perf_kernels matmul 17 ops, k_proj m65 61, s512 decoder layer 130, full-width decoder layer 365). The MXU is not a difference in any pair. atlascc's own resident runs (R1–R4) used MXU0, which matters only when comparing our resident utilization with their published numbers.
 - **Workload names.** Our TinyLlama-named exports use bias=True (real TinyLlama linears have none); k/v 2048→256 is the real shape, "down 32×5632×256" is an N=256 slice of the real 5632→2048.
-- **Values check.** One input vector per kit; the negative test (changed input gives MISMATCH) ran in the offline gate, not on F2. A second input with extreme values is being built.
+- **Values check.** One input vector per kit; the negative test (changed input gives MISMATCH) ran in the offline gate, not on F2. The second-input (`in2`) kits are built and queued in suite T; this label stays until they run.
+- **Failed run.** The native `pmulaunch` run (kit `00bf27b7…`, per-launch PMU) FAILED: "simulation timed out after 2000000001 cycles", 1,049 of 7,296 log lines, because of printing over the UART; the runner's log (`suiteRa.log:34`) records rc=0 for it, which we have asked the FireSim AWS session about. Both Triton `pmulaunch` logs have STATUS 0 and hash `cadde7b3…`. No number here uses these runs. A no-cap rerun of the native one now exists (`notes/firesim/research/logs/2026-12-04-roofline-tl100-perfmatmul-native-both-pmulaunch-nocap-tl100.uartlog`: STATUS 0, COMPLETE;; hash exact, its 32 launches sum to 5,987,827, the whole-run Atlas time; section 1.3.1).
 - **Host parity.** Native rebuilt under each later overlay (ov79dlm, ov79mmo, ov79pmu off) is `cmp`-identical to the native kit's chip.elf.
-- **Roofline counts** (window, compulsory bytes for x, amplification below 1, busy window): under re-check; section 2 numbers may change.
+- **Roofline counts.** Fixed: the scorecard shows efficiency over both windows (kernel scope over C_atlas, application scope over C_run), busy over both C_run and C_atlas, and counts x as FP8 codes (212,992 compulsory bytes) for the perf_kernels rows (section 2.5).
 
 Not gains (stated so nobody counts them):
-- **Equal tiling ties.** When Triton uses atlascc's tile shape and placement, the device program costs about the same: K=32 0.97× (suite M, 50,333 vs 51,792, VPU 0 both); TinyLlama K=2048 1.04× (suite L); K=5632 1.03× (suite M, 27,488,069 vs 26,567,955, VPU 0 both). So the gain is not "Triton code is faster per tile"; it is the choice of block.
+- **Equal tiling ties.** When Triton uses atlascc's tile shape and placement, the device program costs about the same (the two still differ in pipeline, scheduled vs unscheduled, section 0.2): K=32 0.97× (suite M, 50,333 vs 51,792, VPU 0 both); TinyLlama K=2048 1.04× (suite L); K=5632 1.03× (suite M, 27,488,069 vs 26,567,955, VPU 0 both). So the gain is not "Triton code takes fewer cycles per tile"; it is the choice of block.
 - **Placement costs us.** Putting the epilogue on Atlas adds Atlas time: K32, same block and launch count, matmul-only 51,792 vs fused 105,863 Atlas cycles (2.04×, suite M; suite L agrees, 51,964 vs 106,793). At the headline shape the cost is smaller: perf_kernels fused 2,323,737 vs matmul-only 2,001,159 Atlas cycles, +16.1 % (32 VPU commands, 2,080 VPU-active cycles, plus 32 KiB of scale tiles read; suite R). So the fused 2.58× is conservative; at the same placement it is 3.00×.
 - **Host fixes 1 and 2** remove overhead route B added; parity only.
-- **Default blocks take more Atlas cycles:** perf_kernels 0.92×, 256² 0.45×, K=32 0.48× (suites M/N). These Triton kernels also carry the epilogue on Atlas (‡). At K=32 the same block without the epilogue is 0.97×, so most of that gap is placement. Triton without tuning is not a gain. k_proj default blocks tie at 1.00× (suite M, ‡).
+- **Default blocks take more Atlas cycles:** perf_kernels 0.92× ‡, 256² 0.45×, K=32 0.48× (suites M/N). These Triton kernels also carry the epilogue on Atlas (‡). At K=32 the same block without the epilogue is 0.97×, so most of that gap is placement. Triton without tuning is not a gain. k_proj default blocks tie at 1.00× (suite M, ‡).
 - **Bias on MXU1** costs 11 % more Atlas time than bias on the VPU (1,692,271 vs 1,524,533, same 256×128×32 block, suite M).
 - **Softmax** 0.51× Atlas time is against a different reference; not like-for-like, kept out of gains.
 - **Whole-run ratios** (3.18×, 1.42×, 1.29×) mix W1, W5 and a placement difference; they are shown labelled, not as a gain. 256² matmul-only at the same placement is **0.88× whole run** (26,783,350 vs 23,478,913, suite M): route B's host path (element-loop packer, suite M, before suite P's row-copy fix) costs more host cycles than atlascc's; both sides run the epilogue on the host.
@@ -526,14 +612,14 @@ Not gains (stated so nobody counts them):
 What does a hand-tuned Triton kernel, compiled by triton-atlas and placed inside atlascc's own flow, give on the FPGA for one layer, with output identical to atlascc's?
 
 ## 1.2 Method
-1. atlascc deploys the workload natively (the reference run).
+1. atlascc deploys the workload natively (the reference run). The `-both` native kits are atlascc's generator output plus our two shared host fixes (A.5).
 2. Route B swaps the device program for the Triton kernel's program in the same deploy (atlascc `ac46752`, atlas-mlir `79fd101`, Merlin `fb6ddf93c`, plus the route B overlay).
 3. Each kit passes the gate: positive EXACT, one-byte-corrupted run MISMATCH, reference sha256 equal to native's.
 4. We run the kits on TL100 and re-parse each UART log with atlascc `perf` `parse_uart`: status 0, COMPLETE, 228 counters, hash equal.
 5. Sanity check: native K32 reproduces atlascc's published run (316,495 vs 314,635 cycles, +0.6%).
 
 ## 1.2.1 The headline kernel: hand-written code, autotuned block sizes
-**Outcome.** The Triton kernel behind the 2.58× result is written by hand. Autotuning chose only its block sizes and matmul unit. The same code at the default 32×32×32 blocks is slightly slower than atlascc (0.92× Atlas time), so the gain needs both the hand-written kernel and the tuned blocks.
+**Outcome.** The Triton kernel behind the 2.58× ‡ result (3.00× at the same placement) is written by hand. Autotuning chose only its block sizes and matmul unit. The same kernel at the default 32×32×32 blocks takes more Atlas cycles than atlascc's default lowering (0.92× ‡), and the tuned blocks take 2.81× fewer Atlas cycles than the default blocks of the same kernel (same packer, same suite N), so the gain is the tuned blocks.
 
 The code (from `kernels/perf-matmul-tuned/kernel_source_tune.py`, shown without the `HAS_BIAS`/`RELU` branches, which `perf_kernels:matmul` does not use):
 
@@ -558,17 +644,17 @@ def qlinear(X, W, S, Y, M, N, K, BM: tl.constexpr, BN: tl.constexpr, BK: tl.cons
 |---|---|---|
 | Tiling into BM×BN output blocks, the loop over K, the FP8 dot | hand-written | the kernel above |
 | The scale step on Atlas (`acc.to(bf16) * scale[n]`) | hand-written, written to match atlascc's rounding: bf16 readout times 2^e, then a round-to-nearest-even bias add | atlascc does this step on the host |
-| BM, BN, BK and `matmul_unit` | autotuned | BM in (32, 64), BN in (32, 64, 128, 256), BK in (32, 64, 128), unit in (mxu1, mxu0): 48 configs |
+| BM, BN, BK and `matmul_unit` | autotuned | BM in (32, 64), BN in (32, 64, 128, 256), BK in (32, 64, 128), unit mxu1 in the presented run (`UNITS=mxu1`): 24 configs; the script's default also tries mxu0 (48 configs), but none of our MXU0 programs was exact in the penguin-perfmodel byte check (penguin-perfmodel only, our programs) |
 
 **How the tuning ran**:
 1. Each config is compiled through triton-atlas and run once on penguin-perfmodel. Its output is compared byte for byte with atlascc's reference output (`kit/reference/output_000.bin`). Each config's program is also checked against the errata rule atlascc's linker applies: no FP8 pop from an MXU.
 2. Only configs that are exact, run on plain penguin-perfmodel and pass the errata check go to stock `@triton.autotune(configs=[...], key=["M", "N", "K"])`. It ranks them by penguin-perfmodel cycles.
 3. Pick: **BM64 BN256 BK128**. That is 2 programs, 200,990 penguin-perfmodel cycles, against 488,576 for the default 32³ (one program per 32×32 output tile).
-4. FireSim TL100 then measured both, with the same host fixes on both sides: tuned 2.58× Atlas time / 3.18× whole run (whole run includes a placement difference) against atlascc's default lowering; default 32³ 0.92× / 0.81× (suite N, before the row-copy packer).
+4. FireSim TL100 then measured, with the same host fixes on both sides: the tuned kernel with the row-copy packer (suite P) 2.58× Atlas time ‡ / 3.18× whole run ‡ against atlascc's default lowering (suite N), which uses untuned 32×32 tiles and the unscheduled pipeline; the default 32³ blocks (suite N) 0.92× Atlas time ‡. Tuned vs default blocks of the same Triton kernel (suite N, same packer): 2.81× Atlas time, 2.59× whole run.
 
 **Why the tuned blocks help** (section 2.5): a 64×256 block reads each activation row once per 256 columns instead of once per 32, so fewer DRAM bytes move. Atlas spends about 99 % of its time waiting on DMA. Two launches instead of 32 also cut host setup.
 
-**Reproduce.** `kernels/perf-matmul-tuned/kernel_source_tune.py`, commands in `COMMANDS.md` there. A rebuild from this folder gives tuned `program.bin` md5 `ba6e1a1d…` and the default to `91f35918…`. The chip ELFs match the ones that ran on F2: native `7294b8bd…`, Triton `a01af1e8…`. To build just the winner without re-tuning: `CONFIG=bm64-bn256-bk128-mxu1 ... python kernel_source_tune.py perf-matmul OUT` (COMMANDS.md section 4); it reproduces `program.bin` md5 `ba6e1a1d…` in about 8 s (default `CONFIG=bm32-bn32-bk32-mxu1` gives `91f35918…`), output exact.
+**Reproduce.** `kernels/perf-matmul-tuned/kernel_source_tune.py`, commands in `COMMANDS.md` there. A rebuild from this folder gives tuned `program.bin` md5 `ba6e1a1d…` and the default to `91f35918…`. The chip ELFs match the ones that ran on F2, and each number names the ELF that backs it: native `7294b8bd…` (suite N, the baseline for every perf_kernels ratio); Triton fused with the row-copy packer `2dacdf0b…` (suite P: 2.58× Atlas time ‡, 3.18× whole run ‡); Triton fused with the original packer `a01af1e8…` (suite N: 2.59× Atlas time ‡, 2.10× whole run ‡); Triton matmul-only `517d1739…` (suite R: 3.00× fewer Atlas cycles, 1.35× fewer whole-run cycles, both at the same placement). The kits and their logs are in the bundle, with a `kits.tsv` row for each. To build just the winner without re-tuning: `CONFIG=bm64-bn256-bk128-mxu1 ... python kernel_source_tune.py perf-matmul OUT` (COMMANDS.md section 4); it reproduces `program.bin` md5 `ba6e1a1d…` in about 8 s (default `CONFIG=bm32-bn32-bk32-mxu1` gives `91f35918…`), output exact.
 
 ## 1.2.2 What was marked to use the kernel, and atlascc's own path for the same layer
 **Outcome.** One environment variable marks the layer. In `perf_kernels:matmul` the only linear, one `atlas::qlinear` node in the exported graph, is swapped at capture for an `atlas::triton_region` node that names our kernel by its sha256. atlascc's default path runs that layer as 32 launches of one 168-word 32×32 tile program, with the scale applied on the host. Ours is 2 launches of one 2,094-word program that computes 64×256 outputs and applies the scale on Atlas. Everything else in the deploy is atlascc's.
@@ -584,7 +670,7 @@ def qlinear(X, W, S, Y, M, N, K, BM: tl.constexpr, BN: tl.constexpr, BK: tl.cons
    - The kernel's sha256 is `498e994b…`. The same value is in the kit's `application/tiles/0/triton-kernel.json`.
 4. Limit: the rule picks the first matching qlinear. Choosing a layer by name exists only in the decoder-layer overlays (`ov79dl`, `ov79dlm`), which select per site id.
 
-**The two paths for this layer, from the shipped kits**:
+**The two paths for this layer, from the shipped suite N kits**:
 
 | | atlascc default lowering (native-both) | tuned Triton kernel (triton-b-both) |
 |---|---|---|
@@ -594,7 +680,7 @@ def qlinear(X, W, S, Y, M, N, K, BM: tl.constexpr, BN: tl.constexpr, BK: tl.cons
 | Output per launch | 2 KiB (one 32×32 BF16 tile) | 32 KiB (sixteen 32×32 BF16 tiles) |
 | Scale `2^(s_x+s_w[c])` | on the host, per element, after each tile | on Atlas (VPU); the host builds the 512-entry scale table once |
 | Generated host C | `handoff/capsule_combined.c:496-537` (`atlas_tile_0`), `:565-598` (`atlas_phase_1`) | `handoff/capsule_combined.c:646` (`atlas_region_pack`), `:738-780` (`atlas_phase_1`) |
-| `chip.elf` md5 | `7294b8bd…` | `a01af1e8…` |
+| `chip.elf` md5 | `7294b8bd…` | `a01af1e8…` (this suite N kit has the original packer; the row-copy kit `perf-matmul-triton-b-both-rowpack-tl100` is `2dacdf0b…` and differs only in host packing) |
 
 atlascc's generated host loop for this layer (native `capsule_combined.c:565-598`, shortened):
 
@@ -629,7 +715,7 @@ for (py = 0; py < 2; ++py) {                                 // grid (1,2,1) -> 
 - deploy stages, the EXACT gate and its negative;
 - link, ELF checks and the harness.
 
-Only the device program and the host code for this one layer differ.
+Only the device program (compiled by a different atlas-mlir pipeline) and the host code for this one layer differ.
 
 ## 1.3 Headline: atlascc `perf_kernels:matmul` 64x256x512 (hash `cadde7b3...` for every row)
 
@@ -642,37 +728,81 @@ Only the device program and the host code for this one layer differ.
 | native, stock host (`perf-matmul-native-tl100`) | 32 | 34,929,309 | 6,045,494 | 28.88 M | N |
 | Triton autotuned, fixes 1+2 only (`perf-matmul-triton-b-fix-tl100`) | 2 | 16,619,053 | 2,316,455 | 14.30 M | N |
 
-- **Autotuned (suite P) vs native, same fixes: 3.18x whole run (includes a placement difference: the epilogue leaves the host), 2.58x Atlas time** (34,967,127 / 10,982,584 and 6,006,046 / 2,323,737) [measured on FireSim]. The suite N run with the original packer gave 2.59x on Atlas time (2,322,320 cycles); Atlas time does not depend on the packer to within 0.1%.
-- **Default blocks (suite N): 0.81x whole run, 0.92x Atlas time.** Same launch count as native, so the gain comes from the block choice, not from "inserting Triton".
+- **Autotuned (suite P, md5 `2dacdf0b`) vs native (suite N, md5 `7294b8bd`), same fixes: 3.18x whole run ‡ (includes a placement difference: the epilogue leaves the host), 2.58x Atlas time ‡** (34,967,127 / 10,982,584 and 6,006,046 / 2,323,737) [measured on FireSim]. The suite N run with the original packer gave 2.59x on Atlas time (2,322,320 cycles); Atlas time does not depend on the packer to within 0.1%.
+- **Default blocks (suite N): 0.92x Atlas time ‡** (1.09x the Atlas cycles of atlascc's default lowering). Tuned vs default blocks of the same Triton kernel, same packer, same suite N: **2.81x Atlas time** (6,519,583 / 2,322,320) and **2.59x whole run** (43,208,983 / 16,655,914). So the gain comes from the block choice, not from "inserting Triton". (The default-block whole run is not compared with native: it uses route B's original packer and native uses atlas_panel.)
 - **Why Atlas time drops [measured on FireSim]:** DRAM bytes read fall 2.67x (196,608 vs 524,288). Atlas is DMA-bound on both sides (DMA-fence stall about 99% of Atlas cycles), so traffic sets Atlas time.
+- **At the same placement (suite R, matmul-only kit `517d1739`):** Atlas time 6,006,046 → 2,001,159 = **3.00x**; whole run 34,967,127 → 25,908,525 = **1.35x**. atlascc's default lowering here uses untuned 32x32 tiles and the unscheduled pipeline.
 - **Why the whole run drops [inferred]:** two launches instead of 32 cut host time from 28.96 M to 8.66 M cycles. The row-copy packer only makes the packing method equal to native's; the host gain comes from the launch count.
 - Same host fixes move each side by at most 0.2% here (native 34,929,309 stock vs 34,967,127 with fixes).
 
+## 1.3.1 Suites S and U and the per-launch rerun (FireSim TL100, 2026-12-04)
+
+All six runs: STATUS 0, the exact expected hash, no FAILED or timed-out line; MXU1 on both sides. Ratios are atlascc's default lowering / Triton ("× fewer cycles"). Each is a single run; the spread comes from suite T (pending).
+
+**Same-pipeline control (suite U), perf_kernels:matmul.** It answers the pipeline caveat:
+
+| Both sides on | atlascc's default lowering | Triton | Ratio | Placement |
+|---|---|---|---|---|
+| `--atlas-compile` (scheduled) | 5,835,971 (88edcc44) | matmul-only 2,001,159 (suite R; our kernels are always scheduled) | **2.92×** | same (VPU 0 both); across two suites, so a host-build band applies |
+| `--atlas-compile` (scheduled) | 5,835,971 | fused rowpack 2,323,737 (suite P) | 2.51× | ‡ |
+| `--atlas-compile-unscheduled` | 6,006,046 (native-both) | fused rowpack 2,390,683 (e7a60c7b) | 2.51× | ‡ |
+
+- **What the pipeline moves on FireSim:** atlascc's tile takes 2.8% fewer Atlas cycles when scheduled; ours takes 2.9% more when unscheduled. So the pipeline difference explains about 3% of the 3.00× headline; the blocks and launch count explain the rest.
+- **penguin-perfmodel overestimated the effect:** it predicted −10.2% / +18.4%. This is one more case where penguin-perfmodel's ratios don't carry over to FireSim.
+- **Caveat:** the U ELFs are new builds that differ from the originals only in the image bytes, so a host-build band applies (suite T).
+- **Slide wording:** "with both sides on the same atlas-mlir pipeline: 2.92× fewer Atlas cycles (scheduled, same placement) and 2.51× ‡ (fused)".
+
+**Full-width decoder layer, 6 of 7 linears on Triton (suite S1, c44aa204 vs suite O 41a5ee12).** All results here are ‡: our side carries the scale (VPU 32,240 vs 0), so it is conservative.
+
+| Metric | atlascc's default lowering | Triton | Ratio |
+|---|---|---|---|
+| Atlas time | 837,647,759 | 568,922,463 | **1.47× ‡** |
+| Whole run | 4,256,768,629 | 2,959,217,616 | 1.44× ‡ |
+| Launches | 784 | 350 | — |
+| DMA read | 88.6 MB | 61.2 MB | — |
+
+- **Tiles and pipeline:** ours are autotuned blocks compiled with `--atlas-compile`. atlascc's are default untuned 32×32 tiles compiled with `--atlas-compile-unscheduled`.
+- **Deviation:** a window lift (up to 584 input slots) in our overlay.
+- **Down projection:** it stays on atlascc's lowering on both sides.
+
+**Full-width k shape alone, 32×2048×256 (S2 54a26a19 vs S3 f1b20ea0).**
+
+| Metric | atlascc's default lowering | Triton | Ratio |
+|---|---|---|---|
+| Atlas time | 9,881,317 | 5,557,074 | **1.78× ‡** |
+| Whole run | 47,169,866 | 28,943,902 | 1.63× ‡ |
+| Launches | 8 | 1 | — |
+| DMA read | 1,048,576 B | 606,208 B | — |
+
+VPU is 520 vs 0. Tile and pipeline labels are the same as for S1.
+
+**atlascc's per-launch rerun (00bf27b7, no cycle cap).** Its 32 launches sum to exactly 5,987,827, which equals the whole-run core.run_cycles. Each launch takes 184,870–189,541 cycles (2.5% range). Its Atlas time is 0.30% below r1 (6,006,046): a host-build effect of the per-launch-counter build.
+
 ## 1.4 Other workloads (all same output hash as native)
 
-Native baselines (stock atlascc): synthetic 256x256x32 linear 23,630,299 / 2,877,559 (C_run / C_atlas); SmolVLA k_proj 63,900,859 / 18,052,064; K32 316,495 / 52,185; TinyLlama k/v projection 47,184,624 / 9,887,418. Where a "same fixes" native exists, the table compares with it. Ratios are native / Triton. "Fixes" means fixes 1+2. [measured on FireSim, TL100, one run per row]
+Native baselines (stock atlascc): synthetic 256x256x32 linear 23,630,299 / 2,877,559 (C_run / C_atlas); SmolVLA k_proj 63,900,859 / 18,052,064; K32 316,495 / 52,185; TinyLlama k/v projection 47,184,624 / 9,887,418. Where a "same fixes" native exists, the table compares with it. Ratios are native / Triton cycles ("N× fewer cycles"). "Fixes" means fixes 1+2. ‡ = the Triton kernel does work on Atlas (VPU busy > 0) that atlascc's default lowering does on the host, so both ratios of that row include a placement difference; rows without ‡ (matmul only, TinyLlama) have the same placement. [measured on FireSim, TL100, one run per row]
 
 | Workload (atlascc / layer name) | Triton variant | Launches (Triton / native) | Triton C_run | Triton C_atlas | Whole run | Atlas time | Compared with |
 |---|---|---|---:|---:|---:|---:|---|
-| **SmolVLA VLM k_proj 65x960x320** | **autotuned 64x64x64, row-copy packer** (suite P) | 10 / 30 | 44,712,403 | 12,188,054 | **1.42x** | **1.47x** | native, same fixes: 63,714,388 / 17,961,432 |
-| SmolVLA VLM k_proj | autotuned 64x64x64, original packer (suite M) | 10 / 30 | 79,481,342 | 12,174,312 | 0.80x | 1.48x | native, same fixes |
-| SmolVLA VLM k_proj | default 32x32x32 + same fixes | 30 / 30 | 124,869,440 | 17,973,154 | 0.51x | 1.00x | native, same fixes |
-| SmolVLA VLM k_proj | looped 64x64x32 (`keep_k_loop`) + fixes | 10 / 30 | 83,129,771 | 12,279,739 | n/a | 1.47x | native Atlas time 18,052,064 |
+| **SmolVLA VLM k_proj 65x960x320** | **autotuned 64x64x64, row-copy packer** (suite P) ‡ | 10 / 30 | 44,712,403 | 12,188,054 | **1.42x** | **1.47x** | native, same fixes: 63,714,388 / 17,961,432 |
+| SmolVLA VLM k_proj | autotuned 64x64x64, original packer (suite M) ‡ | 10 / 30 | 79,481,342 | 12,174,312 | 0.80x | 1.48x | native, same fixes |
+| SmolVLA VLM k_proj | default 32x32x32 + same fixes ‡ | 30 / 30 | 124,869,440 | 17,973,154 | 0.51x | 1.00x | native, same fixes |
+| SmolVLA VLM k_proj | looped 64x64x32 (`keep_k_loop`) + fixes ‡ | 10 / 30 | 83,129,771 | 12,279,739 | n/a | 1.47x | native Atlas time 18,052,064 |
 | TinyLlama k/v projection 32x2048x256 | default blocks | 8 / 8 | 46,570,609 | 9,541,768 | 1.01x | 1.04x | native, atlascc's own packing in both |
 | TinyLlama down projection 32x5632x256 | default blocks (K chained in 3 segments) | 24 / 24 | 123,108,655 | 26,567,955 | 1.01x | 1.03x | native 124,666,720 / 27,488,069, same host |
 | K32 tile (`merlin-k32` class) | matmul only | 1 / 1 | 346,045 | 51,792 | 0.96x | 0.97x | native, same fixes: 331,519 / 50,333 |
-| K32 tile | default blocks (fused) | 1 / 1 | 369,079 | 105,863 | 0.90x | 0.48x | native, same fixes |
-| Softmax 32x64 as its own kernel | Triton on the device | 3 / 2 | 950,764 | 179,608 | 1.55x vs host `expf` | 0.51x | **not identical output** (below) |
-| *Synthetic* 256x256x32 linear (no atlascc counterpart) | autotuned 256x128x32 | 2 / 64 | 9,648,081 | 1,523,455 | 2.43x | 1.88x | native, same fixes: 23,478,913 / 2,867,130 |
-| *Synthetic* 256x256x32 linear | default 32x32 | 64 / 64 | 18,286,651 | 6,409,444 | 1.28x | 0.45x | native, same fixes |
-| *Synthetic* 256x256x32 linear | ranking check 32x64x32 | 32 / 64 | 17,307,658 | 5,306,467 | 1.36x | 0.54x | native, same fixes |
+| K32 tile | default blocks (fused) ‡ | 1 / 1 | 369,079 | 105,863 | 0.90x | 0.48x | native, same fixes |
+| Softmax 32x64 as its own kernel | Triton on the device ‡ | 3 / 2 | 950,764 | 179,608 | 1.55x vs host `expf` | 0.51x | **not identical output** (below) |
+| *Synthetic* 256x256x32 linear (no atlascc counterpart) | autotuned 256x128x32 ‡ | 2 / 64 | 9,648,081 | 1,523,455 | 2.43x | 1.88x | native, same fixes: 23,478,913 / 2,867,130 |
+| *Synthetic* 256x256x32 linear | default 32x32 ‡ | 64 / 64 | 18,286,651 | 6,409,444 | 1.28x | 0.45x | native, same fixes |
+| *Synthetic* 256x256x32 linear | ranking check 32x64x32 ‡ | 32 / 64 | 17,307,658 | 5,306,467 | 1.36x | 0.54x | native, same fixes |
 | *Synthetic* 256x256x32 linear | matmul only (atlascc's host epilogue kept) | 1 / 64 | 26,783,350 | 1,166,977 | 0.88x | 2.46x | native, same fixes |
 
 - **The synthetic 256x256x32 linear is a shape we chose because configs differ there. It matches no atlascc workload.** Without any host fix, route B autotuned is 1.42x on the whole run and 1.89x on Atlas time against stock native (16,669,124 / 1,522,986 vs 23,630,299 / 2,877,559, suite I).
-- **Softmax.** Native runs softmax on the host with `expf`; the Triton kit runs it on the device with atlas-mlir's device softmax policy. The two references differ on 1,756 of 2,048 values by design. Each kit matched its own reference, so this is a "faster for what each produces" row, not identical output.
+- **Softmax.** Native runs softmax on the host with `expf`; the Triton kit runs it on the device with atlas-mlir's device softmax policy. The two references differ on 1,756 of 2,048 values by design. Each kit matched its own reference, so this is a "fewer cycles for what each produces" row, not identical output.
 - **k_proj with the row-copy packer** was 0.80x on the whole run before and is 1.42x after. The cause was the slow packer, not the device program (see 1.6).
 
-**Whole decoder layer (suite Q, 2026-12-04).** An s512 decoder layer, a size change from atlascc's `perf_kernels:decoder_layer`, with all 7 linears as tuned Triton kernels inside atlascc. It uses **1.34× fewer Atlas cycles** (57,456,482 → 42,860,183) and **1.29× fewer whole-run cycles** (322,859,863 → 249,775,023), with 72 launches against 164. Host fixes are the same on both sides, both runs are COMPLETE with exact hash `7c4dc490…`, and host-only cycles are 265.4 M against 206.9 M. This is the closest result to a model-level number. The full-width layer waits on the 128-slot limit (section 1.7). Logs: `logs/` (decoder-layer-s512 rows in `kits.tsv`).
+**Whole decoder layer (suite Q, 2026-12-04).** An s512 decoder layer, a size change from atlascc's `perf_kernels:decoder_layer`, with all 7 linears as tuned Triton kernels inside atlascc. It uses **1.34× fewer Atlas cycles ‡** (57,456,482 → 42,860,183) and **1.29× fewer whole-run cycles ‡** (322,859,863 → 249,775,023), with 72 launches against 164. Host fixes are the same on both sides, both runs are COMPLETE with exact hash `7c4dc490…`, and host-only cycles are 265.4 M against 206.9 M. This is the closest result to a model-level number. The full-width layer waits on the 128-slot limit (section 1.7). Logs: `logs/` (decoder-layer-s512 rows in `kits.tsv`).
 
 ## 1.5 Suite P and the host-overhead story
 
@@ -689,7 +819,7 @@ Native baselines (stock atlascc): synthetic 256x256x32 linear 23,630,299 / 2,877
 
 - **Cause 1.** Route B's generic slot packer handles each operand element by element (memset, fill, a 1,024-iteration gather with a function call per element). Native does one 1 KiB `memcpy` per operand.
 - **Cause 2 (fused only).** Scale and bias vectors are expanded to 32x32 tiles on the host.
-- **Cause 3 (every kit, atlascc's own).** The device image is written into instruction memory inside the timed region.
+- **Cause 3 (every kit, atlascc's own).** The device image is written into instruction memory inside the timed region: `atlas_tile_0` calls `atlas_host_ensure_loaded` (`capsule_combined.c:530`), which writes the words with `write_word` (`:113-116, 151-166`) in the stock native kit. The shared-fix kits move this call to `merlin_deployment_bind`.
 - **Fix 1, Fix 2:** see A.5. After: matmul-only 234,507 -> 108,575 instructions, fused 258,672 -> 77,361, native 110,780 (Spike).
 - **On the FPGA (whole run).** Synthetic 256x256x32 autotuned 16,669,124 -> 9,976,334 (-40%); default 31,912,848 -> 17,960,500 (-44%); ranking check 30,289,165 -> 17,179,238 (-43%); K32 fused 614,028 -> 384,730 (-37%); Atlas time within 5%.
 - **Fixes 1+2 do not help when the row stride is not 32.** The 65x960 k_proj got only fix 2, and the perf matmul (row stride 256) only partly. A Spike trace for k_proj gave host totals of 43.35 M instructions (route B) vs 5.56 M (native); on FireSim 67.31 M vs 45.75 M cycles. Launch count, quantize, dequant and M padding were not the cause.
@@ -697,11 +827,11 @@ Native baselines (stock atlascc): synthetic 256x256x32 linear 23,630,299 / 2,877
 - **A second, labelled pair.** The "both" fixes (image load at bind time; table-driven FP8 quantize) help native as much as route B. Stock native stays the headline baseline; "same host fixes" is the second pair.
 
 ## 1.6 Where tuning does not help yet, and why
-- **K32 (one tile, one launch).** Matmul-only is 0.97x on Atlas time (a tie). The fused kit is 0.48x: the fused device phase takes twice the Atlas time [read from PMU counters; reason not broken down].
-- **256x256x32 matmul-only, whole run.** 0.88x: Atlas time is 2.46x better, but atlascc's host epilogue (which this variant keeps) dominates the run [inferred].
+- **K32 (one tile, one launch).** Matmul-only is 0.97x on Atlas time (a tie). The fused kit is 0.48x: the fused device phase takes twice the Atlas time (from PMU counters; reason not broken down).
+- **256x256x32 matmul-only, whole run.** 0.88x: Atlas time is 2.46x fewer cycles. Both sides run the epilogue on the host, so that is not the cause; route B's element-loop packer (before suite P's row-copy fix) costs more host cycles than atlascc's [inferred].
 - **Default and ranking-check blocks** take more Atlas time (0.44x to 0.54x at 256x256x32; 0.92x on perf matmul): 32x32 tiles mean many launches and operands reloaded many times. Only the larger autotuned blocks help.
 - **TinyLlama K=2048 and K=5632, a tie.** penguin-perfmodel predicted 11.8% fewer cycles per tile at K=2048 (97,824 vs 110,903, penguin-perfmodel only). On FireSim it is 3.5% on Atlas time and 1.3% on the whole run. The platform is DRAM-bound, so shared DMA and launch cost swamp the compute gain [inferred; not broken down]. K=5632 (24 launches per run) is the first chip run of chained-K images; it passed.
-- **penguin-perfmodel's call flips at 256x256x32.** penguin-perfmodel only: the autotuned kernel looked 1.33x slower than atlascc (277,530 vs 209,280 device cycles). On FireSim it is 1.89x faster on Atlas time: fewer launches move less data, and DRAM time dominates.
+- **penguin-perfmodel's call flips at 256x256x32.** penguin-perfmodel only: the autotuned kernel looked to take 1.33x the device cycles of atlascc (277,530 vs 209,280). On FireSim it is 1.89x fewer Atlas cycles ‡: fewer launches move less data, and DRAM time dominates.
 
 ## 1.7 Which atlascc workloads have a Triton point
 
@@ -779,38 +909,40 @@ Metrics that grade a compiler, not a workload, all from the same TL100 runs with
 
 **Headline workload, `perf_kernels:matmul`** [measured on FireSim, `perf` values]:
 
-| Run | Launches | Utilization streamed | Roofline efficiency | Amplification | VPU busy | C_atlas vs native |
+| Run | Launches | Utilization streamed | Roofline efficiency (Atlas time) | Amplification | VPU busy | C_atlas, native / Triton |
 |---|---:|---:|---:|---:|---:|---:|
 | native (same host fixes) | 32 | 0.0682% | 30.0% § (perf printed 32.5%) | 2.769 § (2.571) | 0 | 1.00 |
-| Triton autotuned (same host fixes) | 2 | 0.1764% | 77.7% § (perf printed 83.9%) | 1.231 § (1.143) | 0.0125% | 0.39 time (2.59x speedup, suite N) |
-| Triton default 32x32x32 | 32 | 0.0628% | 29.9% | 2.857 | 0.0048% | 1.09 time (0.92x speedup) |
+| Triton autotuned (same host fixes, suite N) | 2 | 0.1764% | 77.7% § (perf printed 83.9%) | 1.231 § (1.143) | 0.0125% | 2.59 ‡ (2.59x fewer Atlas cycles) |
+| Triton default 32x32x32 (suite N) | 32 | 0.0628% | 27.7% § (perf printed 29.9%) | 3.077 § (2.857) | 0.0048% | 0.92 ‡ (Triton takes 1.09x the Atlas cycles) |
 
-**The first ten suite I runs.** Cells marked (c) carry the read-count correction of 2.6. Values are `perf`'s [read `perf` output; the correction by us]:
+**The first ten suite I runs.** Cells marked (c) carry the read-count correction of 2.6. Values are `perf`'s (`perf` output; the correction by us):
 
-| Run | Launches | Util streamed | Roofline efficiency (Atlas time) | Amplification | MXU1 busy | VPU busy | DMA busy | C_atlas vs native |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| K32 native | 1 | 0.0307% | 68.0% | 0.954 | 0.0107% | 0 | 16.4% | 1.00 |
-| K32 Triton (c) | 1 | 0.0157% | 34.9% | 1.909 | 0.0055% | 0.70% | 16.0% | 1.95 |
-| k_proj native | 30 | 0.0540% | 19.9% | 4.617 | 0.0479% | 0 | 28.1% | 1.00 |
-| k_proj Triton default | 30 | 0.0543% | 20.0% | 4.766 | 0.0206% | 0.0013% | 12.1% | 0.99 |
-| k_proj Triton autotuned | 10 | 0.0801% | 29.5% | 3.277 | 0.0435% | 0.0028% | 12.9% | 0.67 |
-| 256x256x32 native | 64 | 0.0356% | 40.4% | 1.759 | 0.0092% | 0 | 12.1% | 1.00 |
-| 256x256x32 Triton default (c) | 64 | 0.0160% | 18.2% | 3.519 | 0.0068% | 0.86% | 19.3% | 2.22 |
-| 256x256x32 Triton autotuned (c) | 2 | 0.0672% | 76.3% | 1.265 | 0.0129% | 1.43% | 9.1% | 0.53 |
-| 256x256x32 Triton ranking check (c) | 32 | 0.0195% | 22.2% | 3.299 | 0.0072% | 0.84% | 17.3% | 1.82 |
-| 256x256x32 Triton matmul only | 1 | not corrected (0.0882%) | not corrected (100.1%) | not corrected (0.990) | 0.0077% | 0 | 4.2% | 0.40 |
+| Run | Launches | Util streamed | Roofline eff., Atlas time | Roofline eff., whole run | Amplification | MXU1 busy, C_run / C_atlas | VPU busy, C_run / C_atlas | DMA busy, C_run / C_atlas | C_atlas, native / Triton |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| K32 native | 1 | 0.0307% | 68.0% | 14.1% | 0.954 | 0.0107% / 0.0652% | 0 / 0 | 16.4% / 99.6% | 1.00 |
+| K32 Triton (c) | 1 | 0.0157% | 34.9% | 7.3% | 1.909 | 0.0055% / 0.0334% | 0.70% / 4.21% | 16.0% / 96.5% | 0.51 ‡ |
+| k_proj native | 30 | 0.0540% | 19.9% | 6.5% | 4.617 | 0.0479% / 0.1695% | 0 / 0 | 28.1% / 99.3% | 1.00 |
+| k_proj Triton default | 30 | 0.0543% | 20.0% | 2.8% | 4.766 | 0.0206% / 0.1705% | 0.0013% / 0.0109% | 12.1% / 100.0% | 1.01 ‡ |
+| k_proj Triton autotuned | 10 | 0.0801% | 29.5% | 4.4% | 3.277 | 0.0435% / 0.3351% | 0.0028% / 0.0214% | 12.9% / 99.9% | 1.48 ‡ |
+| 256x256x32 native | 64 | 0.0356% | 40.4% | 5.2% | 1.759 | 0.0092% / 0.0756% | 0 / 0 | 12.1% / 99.5% | 1.00 |
+| 256x256x32 Triton default (c) | 64 | 0.0160% | 18.2% | 3.9% | 3.519 | 0.0068% / 0.0341% | 0.86% / 4.29% | 19.3% / 96.4% | 0.45 ‡ |
+| 256x256x32 Triton autotuned (c) | 2 | 0.0672% | 76.3% | 7.4% | 1.265 | 0.0129% / 0.1417% | 1.43% / 15.65% | 9.1% / 99.6% | 1.89 ‡ |
+| 256x256x32 Triton ranking check (c) | 32 | 0.0195% | 22.2% | 4.1% | 3.299 | 0.0072% / 0.0415% | 0.84% / 4.88% | 17.3% / 100.0% | 0.55 ‡ |
+| 256x256x32 Triton matmul only | 1 | not corrected (0.0882%) | not corrected (100.1%) | not corrected (4.4%) | not corrected (0.990) | 0.0077% / not available | 0 / not available | 4.2% / not available | 2.48 |
+
+Efficiency is shown over Atlas time (kernel scope, T_sol / C_atlas) and over the whole run (application scope, T_sol / C_run, the window of atlascc's TinyLlama 6.06%); the two are not on one scale. Busy is shown over C_run (perf's print) and over C_atlas (busy x C_run / C_atlas, equal to perf's own `busy_atlas`). The last column is native cycles / Triton cycles on Atlas time; ‡ = the Triton kernel does work on Atlas that atlascc's default lowering does on the host.
 
 What the scorecard shows:
-- **The autotuned kernel scores higher than the default lowering on every grade.** perf matmul: 77.7% roofline efficiency vs 30.0%, amplification 1.23 vs 2.77 (§). 256x256x32: 76.3% vs 40.4%, 1.27 vs 1.76. It loads each operand fewer times.
+- **The autotuned kernel scores higher than the default lowering on every grade.** perf matmul: 77.7% roofline efficiency over Atlas time vs 30.0%, amplification 1.23 vs 2.77 (§). 256x256x32: 76.3% vs 40.4% (over the whole run 7.4% vs 5.2%), 1.27 vs 1.76. It loads each operand fewer times.
 - **Default 32x32 is the worst.** Amplification 2.9 to 4.8; efficiency 18% to 30%.
-- **Busy is tiny everywhere.** MXU1 is busy 0.005% to 0.05% of the run: the chip waits on DRAM.
+- **Busy is tiny everywhere.** MXU1 is busy 0.005% to 0.05% of the whole run (0.03% to 0.34% of Atlas time), while the DMA engine is active 96% to 100% of Atlas time on every row: the chip waits on DRAM.
 - **Triton uses the VPU, native does not.** Triton's epilogue (scale, bias, ReLU) runs on the VPU (0.7% to 1.4% busy); native does it on the host [inferred].
 - **256x256x32 matmul-only reads as on the DRAM roof.** `perf` reports efficiency 100.1% and flags the window: the PMU span differs from the run by 1,121 cycles (allowed under 1,024). This is a different cause from 2.6; we do not correct or plot it.
-- **Looped k_proj kits** (`keep_k_loop`) cannot get a census: `perf` refuses programs with control flow (`word 8: JAL`). Only PMU-only values are scored (`mfu_atlas` 0.0794% for the 64x64x32 loop).
+- **Looped k_proj kits** (`keep_k_loop`) cannot get a census: `perf` refuses programs with control flow (`word 8: JAL`; `src/atlascc/perf/compiled.py:355, 371` at `feat/atlas-perf@8c7b151`). Only PMU-only values are scored (`mfu_atlas` 0.0794% for the 64x64x32 loop).
 - **Compute utilization with data on chip** (`kernel_utilization_resident`) is not available: every window has DMA. Runs with resident data are not done.
-- **Bias on MXU1** (triton-atlas `d799bbd`, 256x256x32 autotuned): 1.70x on Atlas time vs 1.88x without it; whole run 9,598,997 vs 9,976,334 cycles (3.8% faster, since no host bias add is needed) [measured on FireSim].
+- **Bias on MXU1** (triton-atlas `d799bbd`, 256x256x32 autotuned): Atlas time +11.0% (1,692,271 vs 1,524,533 cycles, same 256x128x32 block). The whole-run difference (9,598,997 vs 9,976,334 cycles) comes from different host builds, not from where the bias is added [measured on FireSim].
 
-atlascc's own measured TinyLlama run, for context (whole deployment window, TL100 PMU image) [read ucb-bar/atlascc feat/atlas-perf@8c7b151 docs/perf/results/summary.md:174-182, 250-266]:
+atlascc's own measured TinyLlama run, for context (whole deployment window, TL100 PMU image) (source: ucb-bar/atlascc feat/atlas-perf@8c7b151 docs/perf/results/summary.md:174-182, 250-266):
 
 | Metric | atlascc's value |
 |---|---:|
@@ -829,7 +961,7 @@ The run spends 99.3% of Atlas time stalled on a DMA fence (waiting for data): th
 | Operational intensity (model FLOPs ÷ DRAM bytes) | 28.4 FLOP/B | 64.0 FLOP/B |
 | DRAM bytes ÷ compulsory bytes | 2.77 § | 1.23 § |
 | Fraction of roofline, kernel scope (over Atlas time) | 30.0 % § | 77.7 % § |
-| Fraction of roofline, application scope (over the whole run; the window atlascc's TinyLlama 6.06 % uses) | 5.2 % | 10.8 % |
+| Fraction of roofline, application scope (over the whole run; the window atlascc's TinyLlama 6.06 % uses) | 5.2 % | 16.4 % § (suite P; 10.8 % § for the suite N original-packer kit) |
 | Compute utilization, data on chip (`kernel_utilization_resident`) | being measured | being measured |
 | Streamed utilization (`kernel_utilization_streamed`, data from DRAM; not the cross-team compute utilization) | 0.068 % | 0.176 % |
 
@@ -841,8 +973,8 @@ The roofline view accounts for memory: the tuned kernel reaches 78 % of the time
 
 **Outcome.** atlascc's `perf` over-counts matrix-register reads for two-input VPU operations whose operands are the same register. It charges 128 rows; the chip reads 64. We report corrected census values, labelled as corrected by us. We have not filed this upstream yet.
 
-- **Tool side.** `VPU_OPS` charges every VADD, VSUB, VMUL, VMIN and VMAX 128 matrix-register rows read [read ucb-bar/atlascc feat/atlas-perf@8c7b151 src/atlascc/perf/compiled.py:93-94].
-- **RTL side.** When both operands hit the same bank and row, the second read is suppressed and port 0's response is reused: one read of 64 rows [read tapeout-chipyard@48c3a7d1, generators/sp26-atlas-acc@2ae0bef src/main/scala/atlas/vector/VectorEngineTop.scala:94-103, and VectorFSM.scala:451].
+- **Tool side.** `VPU_OPS` charges every VADD, VSUB, VMUL, VMIN and VMAX 128 matrix-register rows read (source: ucb-bar/atlascc feat/atlas-perf@8c7b151 src/atlascc/perf/compiled.py:93-94).
+- **RTL side.** When both operands hit the same bank and row, the second read is suppressed and port 0's response is reused: one read of 64 rows (source: tapeout-chipyard@48c3a7d1, generators/sp26-atlas-acc@2ae0bef src/main/scala/atlas/vector/VectorEngineTop.scala:94-103, and VectorFSM.scala:451).
 - **Where it bites.** Triton's epilogue multiplies a tile by itself (`VMUL_BF16 dest 46, lhs 34, rhs 34`) once per matmul tile. Native programs have none.
 - **The count matches exactly.** Aliased ops per launch x 64 equals `perf`'s gap per launch in all ten programs:
 
@@ -856,16 +988,16 @@ The roofline view accounts for memory: the tuned kernel reaches 78 % of the time
   Predicted vs measured totals: K32 Triton 7,296 vs 7,232; 256x256x32 default 466,944 vs 462,848; ranking check 464,896 vs 460,800; autotuned 456,192 vs 452,096.
 - **How we apply it.** We lower the predicted `mreg.read_rows` by 64 per launch for each such op (counted with `perf`'s own decoder) in the census handed to `perf`. `perf` then computes every metric itself and prints them consistent. **Values do not change**; only the INCONSISTENT flag clears. After correction, 21 of 23 rows are consistent; the two left (K32 default with host fixes, 256x256x32 matmul-only) fail on a PMU span gap, not the census. Before and after values are equal because the over-count enters only the predicted `mreg.read_rows` counter that `perf` compares with the PMU [inferred; no printed rate metric depends on that counter].
 - **Footnote for slides:** "corrected by us: matrix-register reads of x*x vector ops counted once per RTL".
-- **Not corrected:** the VPU execution-utilization cells (perf prints 0.5716%, 0.7039%, 0.7417% and 1.3476% for K32, 256x256x32 default, ranking check and autotuned) because their input is the census VPU timing, which we did not trace for this dependence [not checked]. The tables above use VPU busy (PMU-measured), which needs no correction.
+- **VPU execution-utilization cells.** perf's printed 0.5716%, 0.7039%, 0.7417% and 1.3476% (K32, 256x256x32 default, ranking check, autotuned) are the values computed from the corrected census, and are final. The tables above use VPU busy (PMU-measured), which needs no correction.
 
 ## 2.7 Plots
 
 All plots draw from `perf` outputs and use FLOP/cycle with the slides' 0.113 B/cycle read roof. Caption on each: "FireSim TL100 FPGA, not silicon" ``plots/``:
 - `a-roofline.png`: the atlascc team's slide workloads (recorded) and our kernels;
-- `b-tuning-gain-vs-default-lowering.png`: C_atlas speedup vs native (the grade), grouped by workload, perf matmul first, launches under each bar;
+- `b-tuning-gain-vs-default-lowering.png`: C_atlas ratio, native / Triton (the grade), grouped by workload, perf matmul first, launches under each bar;
 - `c-host-overhead-before-after.png`: route B host overhead removed (fixes 1+2): C_run and C_atlas before and after. Overhead removal, not a speedup;
 - `d-lowering-scorecard.png`: roofline efficiency, traffic amplification, unit busy;
-- `e-autotune-model-vs-firesim.png`: autotune configs, penguin-perfmodel cycles vs FireSim C_atlas.
+- `e-autotune-model-vs-firesim.png` (the file name says "model"; it is penguin-perfmodel): autotune configs, penguin-perfmodel cycles vs FireSim C_atlas.
 
 Perf's roofline command has no FLOP/cycle option and refuses INCONSISTENT files, so we draw from `perf`'s PMU-only numbers (`mfu_atlas` x 4,096, `OI_pmu`). The TinyLlama measured point is atlascc's recorded bound, not re-scored.
 
@@ -873,11 +1005,11 @@ Perf's roofline command has no FLOP/cycle option and refuses INCONSISTENT files,
 - FPGA, not silicon. The DRAM roof is the probe's measured rate on this image.
 - C_run includes host work (launcher, quantize, ReLU, copies); only C_atlas is Atlas time.
 - The Triton census uses the K32 design directory as ISA view, not a per-program record.
-- Suite P points are not scored through `perf` yet [not checked].
+- Scored through `perf`: suites I, K, L, M, N, O, P, Q (49 runs). Not yet scored: R, S, U. Pending: T, V, W, X, Y.
 
 # Deliverable 3: autotuning
 
-**Outcome.** Stock `@triton.autotune` works on triton-atlas `main` with no code change. It ranks configurations by cycles. On the FPGA, autotuned kernels use fewer Atlas cycles than atlascc's deploy, and the ranking of configs is the same as penguin-perfmodel's.
+**Outcome.** Stock `@triton.autotune` works on triton-atlas `main` with no code change. It ranks configurations by cycles. On the FPGA, autotuned kernels use fewer Atlas cycles than atlascc's deploy (‡, see below). FireSim's order matched penguin-perfmodel's for the 2–4 configs per workload run on FireSim; the full 24-config ranking is being checked on FireSim.
 
 ## 3.1 What autotuning means here
 - **Autotuning.** Trying several settings of a kernel (block sizes, which matrix unit, rounding mode) and keeping the fastest. A block size sets how large an output tile one program computes. Larger blocks mean fewer launches and less reloading of operands.
@@ -887,13 +1019,13 @@ Perf's roofline command has no FLOP/cycle option and refuses INCONSISTENT files,
   - PR #24 (`a33d51b`): refused or stopped configs rank last instead of aborting the tune.
   - PR #26 (`6e24809`): a config that fails the values check ranks last; only values-checked configs can be picked.
   - PR #29 (`8a1d535`): `keep_k_loop` configs are allowed on MXU1 after a FireSim run showed the looped kit gives the same hash.
-- **Exactness filter.** A pick must be byte-exact against atlascc's executed output and free of an instruction the atlascc link refuses (the FP8 pop). On MXU0 no config is exact, so picks are MXU1.
+- **Exactness filter.** A pick must be byte-exact against atlascc's executed output and free of an instruction the atlascc link refuses (the FP8 pop). None of our MXU0 programs was exact in the penguin-perfmodel byte check (penguin-perfmodel only, our programs), so picks are MXU1.
 - **Input-slot limit.** Route B accepts at most 128 input slots per tile program, so k_proj's 128x64x64 pick (776,620 penguin-perfmodel cycles) was replaced by 64x64x64 (1,029,790 penguin-perfmodel cycles).
 
 ## 3.2 FireSim results
-TL100, FPGA, one run per row, identical output hash on every row. Atlas time (C_atlas) is the grade; "faster" is native / Triton. Rows before suite P use route B's original packer; C_atlas does not depend on the packer to within 0.1%.
+TL100, FPGA, one run per row, identical output hash on every row. Atlas time (C_atlas) is the grade; the ratios are native / Triton cycles ("N× fewer cycles"). Every Triton row carries ‡: these Triton kernels run the epilogue on Atlas, so ratios against native include a placement difference. Rows before suite P use route B's original packer; C_atlas does not depend on the packer to within 0.1%.
 
-| Workload | Variant | Launches | C_atlas | Faster than native | Faster than default |
+| Workload | Variant | Launches | C_atlas | Fewer Atlas cycles than native (×) | Fewer Atlas cycles than default (×) |
 |---|---|---:|---:|---:|---:|
 | perf_kernels:matmul 64x256x512 | native, same fixes | 32 | 6,006,046 | 1.00 | |
 | perf_kernels:matmul | Triton default 32x32x32 | 32 | 6,519,583 | 0.92 | 1.00 |
@@ -907,30 +1039,29 @@ TL100, FPGA, one run per row, identical output hash on every row. Atlas time (C_
 | *Synthetic* 256x256x32 | ranking check 32x64x32 | 32 | 5,239,852 | 0.55 | 1.22 |
 | *Synthetic* 256x256x32 | Triton autotuned 256x128x32 | 2 | 1,522,986 | 1.89 | 4.19 |
 
-- **Ranking holds.** 256x256x32: autotuned is faster than the ranking check, which is faster than default, as on penguin-perfmodel. k_proj and perf matmul: autotuned is faster than default. With the host fixes the 256x256x32 order is the same (1,524,533 < 5,293,170 < 6,490,411).
+- **FireSim's order matched penguin-perfmodel's for the 2–4 configs per workload run on FireSim; the full 24-config ranking is being checked on FireSim.** 256x256x32: autotuned takes fewer Atlas cycles than the ranking check, which takes fewer than default, as on penguin-perfmodel. k_proj and perf matmul: autotuned takes fewer than default. With the host fixes the 256x256x32 order is the same (1,524,533 < 5,293,170 < 6,490,411).
 - **penguin-perfmodel vs FireSim ratio.** perf matmul default-to-autotuned: 2.81x on FireSim, 2.43x on penguin-perfmodel (penguin-perfmodel only: 488,576 vs 200,990 cycles).
-- **Looped vs unrolled on k_proj.** Autotuned 64x64x64 is 0.9% faster than the looped 64x64x32 pick (12,175,154 vs 12,279,739); penguin-perfmodel said 1.3% (1,029,790 vs 1,043,600). No flip.
-- **Model comparison (penguin-perfmodel only).** Default to autotuned penguin-perfmodel cycles: 256x256x32 610,176 -> 277,530 (2.2x), k_proj 1,449,570 -> 1,029,790 (1.41x). FireSim shows a larger gain at 256x256x32 (4.19x) and about the same at k_proj (1.47x).
+- **Looped vs unrolled on k_proj.** Autotuned 64x64x64 takes 0.9% fewer Atlas cycles than the looped 64x64x32 pick (12,175,154 vs 12,279,739); penguin-perfmodel said 1.3% (1,029,790 vs 1,043,600). No flip.
+- **penguin-perfmodel comparison (penguin-perfmodel only).** Default to autotuned penguin-perfmodel cycles: 256x256x32 610,176 -> 277,530 (2.2x), k_proj 1,449,570 -> 1,029,790 (1.41x). FireSim shows a larger gain at 256x256x32 (4.19x) and about the same at k_proj (1.47x).
 
 ## 3.3 The penguin-perfmodel-versus-FireSim gap
 - **Absolute level.** FireSim cycles are about 12x penguin-perfmodel's. On FireSim the run is DMA-bound: for k_proj autotuned, `dma.active_cycles` 12,157,554 is about equal to the run's cycles, and 1,269,760 bytes in 12.16 million cycles is about 0.104 B/cycle, close to TL100's 0.113 roof. penguin-perfmodel's DRAM is about 1.36 B/cycle [inferred].
-- **Consequence.** penguin-perfmodel cycles rank configs well but do not predict the comparison with atlascc. At 256x256x32 penguin-perfmodel said the autotuned kernel was 1.33x slower than atlascc; FireSim says 1.89x faster.
+- **Consequence.** penguin-perfmodel cycles rank configs well but do not predict the comparison with atlascc. At 256x256x32 penguin-perfmodel put the autotuned kernel at 1.33x the device cycles of atlascc; FireSim gives 1.89x fewer Atlas cycles ‡.
 - **In short:** penguin-perfmodel chooses, the FPGA measures.
 
 ## 3.4 Limits
-- **One run per row.** One kit (256x256x32 autotuned with fixes) was repeated on a second F2 instance and matched to the cycle; other rows have no repeat.
+- **One run per row.** One kit (256x256x32 autotuned with fixes) was repeated on a second F2 instance and matched to the cycle; the suite R r1 repeats of native-both and of the row-copy fused kit also equal their originals; other rows have no repeat. A different host build around the same device program moves C_atlas by up to 5.0% (K32 fused), 3.7% (K32 native), 1.7% (256x256x32 default), 0.66% (perf matmul native), but only 0.06–0.31% for the tuned kernels (perf matmul 0.31%, k_proj 0.11%, 256x256x32 0.10%); ratios within that range are ties.
 - **Interlocked picks are upper bounds on penguin-perfmodel.** Several picks need `--interlocked` in penguin-perfmodel, which is stricter than the chip (the chip stalls a DMA write to a busy bank instead). This affects penguin-perfmodel cycles, not FireSim numbers.
-- **Large blocks stop compiling once an RNE bias add is on-device.** 256x256 compiles for the matmul and matmul-plus-scale variants only; the RNE add costs most of the cycles (matmul + scale about 119 k, with bias 403 k, penguin-perfmodel only). Bias on MXU1 (PR #31, `d799bbd`) addresses it; its 256x256x32 kit ran on FireSim (above).
+- **Our 256x256 + RNE-bias program does not compile.** The compile stops at atlas-mlir's stream-timing work budget (100,000,000); this is a failure of our program at that block size, not a finding about atlas-mlir. 256x256 compiles for the matmul and matmul-plus-scale variants only; the RNE add costs most of the cycles (matmul + scale about 119 k, with bias 403 k, penguin-perfmodel only). Bias on MXU1 (PR #31, `d799bbd`) addresses it; its 256x256x32 kit ran on FireSim (above).
 - **Whole-model autotuning is not done.** Autotuning is reported at kernel level only.
 
 # What is not done yet
 
 - **TinyLlama whole model and attention block.** No Triton point; the whole model needs a checkpoint and the atlas-torchao setup.
-- **SmolVLA prefix.** Not buildable by atlascc's Merlin pipeline; only k_proj is a Triton point.
+- **SmolVLA prefix.** Not buildable by atlascc's Merlin pipeline (atlascc's own README, `docs/perf/results/README.md:74-83`, see section 1.7); only k_proj is a Triton point.
 - **Suite P is two kits.** The row-copy packer has not been run on K=2048, K=5632, or the 256x256x32 shapes. Suite P points are not yet scored through `perf`.
 - **`merlin-k64`**, and runs with data resident on chip (`kernel_utilization_resident`).
-- **More than one run per row.** Only one kit has a repeat.
-- **Corrected VPU execution-utilization cells** (2.6) are not recomputed.
+- **More than one run per row.** Only a few kits have a repeat; address-shifted builds are queued.
 - **Upstream items, deliberately not filed yet:** (1) the `perf` read-count over-count (2.6); (2) penguin-perfmodel's stricter VMEM bank behaviour; (3) three host items for atlascc: load the device image at bind time, a table-driven FP8 quantize, and a `memcpy`/row-copy path for slots already in tile layout.
 - **Softmax** is not an identical-output comparison; keep it out of the identical-output results.
 
@@ -966,7 +1097,7 @@ Route B itself (the atlas-mlir overlay that puts a Triton program into atlascc's
 | atlascc `ac46752` | deploy stack, pinned submodules | `ucb-bar/atlascc` `README.md`, `git submodule status` |
 | atlascc `feat/atlas-perf@8c7b151` | `perf` metrics, UART parser, platforms, census code, atlascc's measured TinyLlama run, `perf_kernels:matmul` | `ucb-bar/atlascc`: `docs/perf/METRICS.md`, `METHODOLOGY.md`, `PLATFORMS.md`, `docs/perf/results/summary.md:174-182, 250-266`, `docs/perf/results/README.md:74-83`, `src/atlascc/perf/pmu.py`, `src/atlascc/perf/compiled.py:88-95, 613, 647`, `examples/perf/perf_kernels.py` |
 | Merlin `fb6ddf93c`, model2MLIR `2893209d5`, atlas-torchao `eea3fae`, Baremetal-IDE `076e2db` | the native chain | `ucb-bar/merlin`, `ucb-bar/model2MLIR`, atlas-torchao, `ucb-ee194-tapeout/Baremetal-IDE` |
-| penguin-perfmodel `bb2d5cd` | the Atlas model used by the autotuner (`--features rtl-numerics`) | `ucb-ee194-tapeout/penguin-perfmodel` |
+| penguin-perfmodel `bb2d5cd` | the team's Atlas simulator used by the autotuner (`--features rtl-numerics`) | `ucb-ee194-tapeout/penguin-perfmodel` |
 | RTL | a two-input vector op on one register reads 64 rows | `tapeout-chipyard@48c3a7d1`, `generators/sp26-atlas-acc@2ae0bef`, `src/main/scala/atlas/vector/VectorEngineTop.scala:94-103`, `VectorFSM.scala:451` |
 | atlascc team slides, 2026-12-04 | slide workloads and roofline points (MXU 1.89 / 8 / 56.7 / 993 FLOP/B; VPU 0.0137 / 0.0734 / 1.25) | shared with us by the atlascc team |
-| Our FireSim runs, suites I, K, L, M, N, P (2026-12-04) | every FireSim number | ``kits.tsv``, ``logs/`` |
+| Our FireSim runs, suites I, K, L, M, N, P, R (2026-12-04) | every FireSim number | ``kits.tsv``, ``logs/`` |
