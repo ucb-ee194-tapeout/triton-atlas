@@ -12,7 +12,8 @@
 # same stages and skip triton.compile, which needs a jit function.
 #
 # LAUNCHES then run some of these kernels with kernel[grid](...) under TRITON_ATLAS_TARGET=npu, on penguin-perfmodel,
-# and compare the outputs with torch. They are skipped, with a note, when torch or the perfmodel binary is missing
+# and compare the outputs with torch. INDUCTOR_LAUNCHES do the same for whole models compiled with
+# torch.compile(backend="atlas"). They are skipped, with a note, when torch or the perfmodel binary is missing
 # (make setup.perfmodel provides both).
 #
 # Run it with lit (make test T=test/from-jit) or alone: python test/from-jit/test_from_jit.py, with triton-atlas-opt
@@ -117,7 +118,8 @@ def file_row(path, passes_ok=LAST, first_error=None):
 
 
 # The rows run with the default options plus add_rounding="truncate". A BF16 dot stops them in pass 1 (its operand
-# transpose, and a dot with no dot_fp8_scales entry), since the files have no source locations to name a dot by.
+# transpose, and a dot with no dot_fp8_scales entry), since the files have no source locations to name a dot by; the
+# launches below compile the same kernels with dot_bf16_operands="quantize_fp8".
 TRANS = r"unsupported tt\.trans: transposes bf16"
 F32_LOAD = r"unsupported tt\.load: an f32 source"
 FILE_ROWS = [
@@ -193,6 +195,16 @@ def launch_skipped():
     return None
 
 
+def compare(name, cycles, out, expected, tolerance):
+    """Prints the cycles and the largest error; returns a list of failure messages."""
+    error = (out.float() - expected.float()).abs().max().item()
+    limit = tolerance * expected.float().abs().max().item()
+    print(f"     {cycles} cycles, max error {error:.4g} (allowed {limit:.4g})")
+    if not cycles > 0:
+        return [f"{name}: get_benchmarker reported {cycles} cycles"]
+    return [f"{name}: max error {error} exceeds {limit}"] if error > limit else []
+
+
 def check_launch(r):
     """Returns a list of failure messages for the launch."""
     import torch
@@ -201,13 +213,47 @@ def check_launch(r):
     inputs = r["inputs"]()
     out = r["out"](torch)
     cycles = driver.active.get_benchmarker()(lambda: r["fn"][r["grid"]](*inputs, out, **r["constexprs"]))
-    expected = r["reference"](*inputs)
-    error = (out.float() - expected).abs().max().item()
-    limit = r["tolerance"] * expected.abs().max().item()
-    print(f"     {cycles} cycles, max error {error:.4g} (allowed {limit:.4g})")
-    if not cycles > 0:
-        return [f"{r['name']}: get_benchmarker reported {cycles} cycles"]
-    return [f"{r['name']}: max error {error} exceeds {limit}"] if error > limit else []
+    return compare(r["name"], cycles, out, r["reference"](*inputs), r["tolerance"])
+
+
+# Whole models from examples/inductor_models.py, compiled with torch.compile(backend="atlas", dynamic=False) and run on
+# penguin-perfmodel. Each dot's operands are quantized to FP8 with exponents 0 (the models' values are of order 1).
+# `tolerance` is a fraction of the eager output's largest magnitude. Measured max error against the eager BF16 model
+# (seeded weights and input): mlp1 0.0938 (0.048 of the maximum), mlp2 0.0449 (0.052), mlp3 0.0291
+# (0.064), all under 0.08. The error is FP8's 3-bit mantissa on each operand plus the MXU's BF16 accumulator; relative
+# to the output it grows with depth. mlp1's pre-activations are negative for 48% of the elements (minimum -2.2), so a
+# missing ReLU there would be an error of that size, far above the tolerance. The dots' site keys come from the
+# backend's dump mode. add_rounding="truncate": under the default rne, the pinned penguin-perfmodel stops every mlp
+# kernel at a VMEM bank conflict ("dma.load ... VmemBank(2) taken") in a schedule the pinned atlas-mlir made, a
+# mismatch between the two pins; run with the model's --interlocked option, the rne kernels finish and match.
+INDUCTOR_LAUNCHES = [
+    dict(name="inductor mlp1", model="mlp1", tolerance=0.08),
+    dict(name="inductor mlp2", model="mlp2", tolerance=0.08),
+    dict(name="inductor mlp3", model="mlp3", tolerance=0.08),
+]
+
+
+def check_inductor_launch(r):
+    """Returns a list of failure messages for the model launch."""
+    import torch
+    from triton.runtime import driver
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
+    import inductor_models
+    with tempfile.TemporaryDirectory() as dump:
+        inductor_models.compile_to(r["model"], dump)
+        sites = [line for f in sorted(Path(dump).glob("*.dot-sites.txt")) for line in f.read_text().split()]
+    options = {
+        "add_rounding": "truncate", "dot_bf16_operands": "quantize_fp8", "dot_fp8_scales":
+        [(site, 0, 0) for site in sites]
+    }
+    model, x = inductor_models.build(r["model"])
+    torch._dynamo.reset()
+    with torch.no_grad():
+        compiled = torch.compile(model, backend="atlas", dynamic=False, options=options)
+        out = compiled(x)
+        cycles = driver.active.get_benchmarker()(lambda: compiled(x))
+        expected = model(x)
+    return compare(r["name"], cycles, out, expected, r["tolerance"])
 
 
 def check_overlap_refused():
@@ -318,6 +364,19 @@ def main():
         os.environ["TRITON_ATLAS_TARGET"] = "npu"
         for r in LAUNCHES:
             got = check_launch(r)
+            print(("FAIL " if got else "ok   ") + "launch " + r["name"])
+            failures += got
+        for r in INDUCTOR_LAUNCHES:
+            try:
+                got = check_inductor_launch(r)
+            except Exception as e:  # noqa: BLE001 (a refusal or crash is the launch's result)
+                # Dynamo wraps the cause; its message's first line that isn't Dynamo's own is the cause's.
+                cause = e.__cause__ or e
+                lines = [
+                    line for line in str(cause).splitlines()
+                    if line.strip() and not line.startswith(("Set TORCHDYNAMO", "backend="))
+                ]
+                got = [f"{r['name']}: {type(cause).__name__}: {lines[0] if lines else ''}"]
             print(("FAIL " if got else "ok   ") + "launch " + r["name"])
             failures += got
         got = check_overlap_refused()
