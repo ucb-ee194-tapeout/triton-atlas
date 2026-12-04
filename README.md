@@ -342,7 +342,7 @@ Stock `@triton.autotune(configs=[triton.Config({...})], key=[...])` works on tri
 - **Host fixes 1+2 and the row-copy packer are not counted as a gain.** They remove overhead that route B itself added, and are applied so that both arms pack operands the same way. A whole-run comparison is either "same host fixes on both sides" or route B without fixes against stock native (suite I).
 
 ## 1.0.1 Each gain, one by one
-Rule: each claimed win names one cause and a comparison that changes only that cause, on Atlas time (C_atlas), with an identical output hash. All numbers are FireSim TL100. One run per row; one repeat measured 0 cycles of spread (256² tuned, suites L and M); 3-repeat runs (suite R) pending. Ratio = native (or default) cycles / Triton (or tuned) cycles. ‡ = the Triton kernel does work on Atlas (VPU busy > 0) that atlascc's default lowering does on the host.
+Rule: each claimed win names one cause and a comparison that changes only that cause, on Atlas time (C_atlas), with an identical output hash. All numbers are FireSim TL100. One run per row; one repeat measured 0 cycles of spread (256² tuned, suites L and M); suite R (pending) runs once (r2/r3 cancelled); spread will come from address-shifted builds. Ratio = native (or default) cycles / Triton (or tuned) cycles. ‡ = the Triton kernel does work on Atlas (VPU busy > 0) that atlascc's default lowering does on the host.
 
 | # | Gain | Cause | Isolating comparison | Result |
 |---|---|---|---|---|
@@ -357,6 +357,14 @@ Whole run, stated as measured with attribution. Host time = C_run − C_atlas.
 - Other same-host whole runs, all ‡: 256² 2.43× (suite M, 23,478,913 → 9,648,081); s512 decoder layer 1.29× (suite Q); k_proj 1.42× (native suite M, Triton suite P). 256² 1.42× (suite I) is stock atlascc vs route B without host fixes.
 - Model vs FireSim at equal tiling: model 3,150 vs 3,270 cycles per tile (1.04×, model only); FireSim 0.97× (suite M). Both within 4 %: a tie.
 - Extra DRAM bytes: the tuned program reads 96 KiB per launch = 16 KiB x + 64 KiB w + 16 KiB of scale tiles (8 bf16 inputs in its IR); Triton default blocks read 2 KiB more per launch than native, one scale tile [inferred; suite R matmul-only, expected 163,840 B, checks it].
+
+Measurement limits (from an independent audit of the methodology, each item re-checked against the run data):
+- **Ties.** The same device program in a different host build moves C_atlas by up to 5 % (tuned kernels only 0.06–0.10 %). So K32 0.97×, TinyLlama k/v 1.04×, down 1.03× and k_proj default 1.00× are ties, not small wins or losses.
+- **One-sided tuning.** atlascc's default lowering uses fixed 32×32 tiles and is not tuned; our kernel is hand-written and autotuned over 48 configs (2 units × BM {32,64} × BN {32,64,128,256} × BK {32,64,128}) [read `kernel_source_tune.py:29-30, 136-137`]. Every tuned ratio says so. atlascc's deploy has no tile or launch option to tune: `atlascc deploy` takes only EXPORT, -o, --jtag and --allow-host-vector (`cli.py:33-36`); `TileABI.derive` raises unless (m,n,k) is 32³ (`atlas_mlir_native/tile_abi.py:53-66`); launches are one 32×32 output tile each (`authored_application.py:303-340`). Reuse and launch-grouping options exist only in internal provider/resident tools that deploy never selects (`options.py:23-25`); Merlin has no Atlas FP8 tiling option. So no atlascc-tuned baseline can be built from deploy.
+- **Workload names.** Our TinyLlama-named exports use bias=True (real TinyLlama linears have none); k/v 2048→256 is the real shape, "down 32×5632×256" is an N=256 slice of the real 5632→2048.
+- **Values check.** One input vector per kit; the negative test (changed input gives MISMATCH) ran in the offline gate, not on F2. A second input with extreme values is being built.
+- **Host parity.** Native rebuilt under each later overlay (ov79dlm, ov79mmo, ov79pmu off) is `cmp`-identical to the native kit's chip.elf.
+- **Roofline counts** (window, compulsory bytes for x, amplification below 1, busy window): under re-check; section 2 numbers may change.
 
 Not gains (stated so nobody counts them):
 - **Equal tiling ties.** When Triton uses atlascc's tile shape and placement, the device program costs about the same: K=32 0.97× (suite M, 50,333 vs 51,792, VPU 0 both); TinyLlama K=2048 1.04× (suite L); K=5632 1.03× (suite M, 27,488,069 vs 26,567,955, VPU 0 both). So the gain is not "Triton code is faster per tile"; it is the choice of block.
