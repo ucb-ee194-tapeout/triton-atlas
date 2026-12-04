@@ -18,6 +18,12 @@ namespace mlir::triton {
 // index.
 struct SlotTables {
   std::map<int32_t, ttatlas::SlotAttr> inputs, outputs;
+  // The bias on MXU1 (schema v6): the packer derives a scale_shifted_bf16 slot
+  // from its bias_pieces_fp8 slot (`companion`, input index to input index),
+  // and range-checks a scale_shifted_bf16 or bias_shift_bf16 slot against the
+  // contraction length `k`.
+  std::map<int32_t, int32_t> companion;
+  std::map<int32_t, int64_t> k;
 };
 
 // Builds the Atlas function for `source` before `source` in its module, and
@@ -32,7 +38,7 @@ FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables,
 // kSlotBytes.
 std::optional<int64_t> inputDramBase(ModuleOp module);
 
-// Adds the DRAM bases and ttatlas.kernel (JSON, schema v5) to `function`.
+// Adds the DRAM bases and ttatlas.kernel (JSON, schema v6) to `function`.
 LogicalResult attachKernelMetadata(func::FuncOp function,
                                    const SlotTables &tables);
 

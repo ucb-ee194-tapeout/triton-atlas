@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "name": "matmul_relu_kernel",
   "dram_base": {
     "input": 2415919104,
@@ -172,6 +172,10 @@
     "options": {
       "add_rounding": {
         "value": "rne",
+        "explicit": false
+      },
+      "bias_on_mxu": {
+        "value": true,
         "explicit": false
       },
       "dot_bf16_operands": {

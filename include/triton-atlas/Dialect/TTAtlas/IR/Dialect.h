@@ -38,6 +38,10 @@ void registerExportManifestPass();
 // the typed attributes above.
 inline constexpr llvm::StringLiteral kKChain =
     "ttatlas.k_chain"; // #ttatlas.k_chain, on tt.dot (pass 2, read by pass 3)
+inline constexpr llvm::StringLiteral kBiasRoute =
+    "ttatlas.bias_route"; // i64 K, on the bias add and its scale multiply that
+                          // bias_on_mxu lowers on MXU1 (pass 2, read by passes
+                          // 6 and 7); K is the chain's contraction length
 inline constexpr llvm::StringLiteral kSlot =
     "ttatlas.slot"; // #ttatlas.slot, on direct tile loads/stores or boundary
                     // slices (pass 6)
@@ -77,7 +81,7 @@ inline constexpr llvm::StringLiteral kNumericsRules =
     "ttatlas.numerics_rules"; // [{id, site, count, loc, domain?}] sorted by
                               // id, site; on the module
 inline constexpr llvm::StringLiteral kKernel =
-    "ttatlas.kernel"; // JSON string (schema v5), on the function (pass 7)
+    "ttatlas.kernel"; // JSON string (schema v6), on the function (pass 7)
 // Precision policies the passes know. Names are versioned, so changing what a
 // policy does means a new name.
 inline constexpr llvm::StringLiteral kPrecisionPolicies[] = {"fp8-bf16-v1"};

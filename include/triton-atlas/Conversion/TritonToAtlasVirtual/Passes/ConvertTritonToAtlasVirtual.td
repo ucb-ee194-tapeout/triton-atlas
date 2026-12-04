@@ -7,7 +7,7 @@ def ConvertTritonToAtlasVirtual : Pass<"convert-triton-to-atlas-virtual", "mlir:
     over the specialized linalg ops. tt.func becomes an argument-free func.func: virtual_start, one virtual_input_* /
     virtual_output_bf16 per slot threaded on the state token, func.return of the final token; casts, loads,
     stores and address math are removed. The function carries atlas.input_dram_base / output_dram_base and
-    ttatlas.kernel (JSON, schema v5). An op with no pattern is an error naming it. With keep_k_loop, K chains of input
+    ttatlas.kernel (JSON, schema v6). An op with no pattern is an error naming it. With keep_k_loop, K chains of input
     tiles stay run-time loops (cf blocks that carry the BF16 partial sums); the function then has several blocks.
   }];
 

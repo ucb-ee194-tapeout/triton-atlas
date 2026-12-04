@@ -272,9 +272,9 @@ static LogicalResult verifyKernelJson(Operation *op, Attribute value) {
            << kKernel
            << " is not valid JSON: " << llvm::toString(parsed.takeError());
   const llvm::json::Object *object = parsed->getAsObject();
-  if (!object || object->getInteger("version") != 5)
+  if (!object || object->getInteger("version") != 6)
     return op->emitOpError()
-           << kKernel << " must be a JSON object with \"version\": 5";
+           << kKernel << " must be a JSON object with \"version\": 6";
   return success();
 }
 
@@ -468,6 +468,12 @@ static LogicalResult verifyTag(Operation *op, NamedAttribute attr) {
     return isSlot(value) || (list && llvm::all_of(list, isSlot))
                ? success()
                : fail("a #ttatlas.slot or a list of them");
+  }
+  if (name == kBiasRoute) {
+    auto k = dyn_cast<IntegerAttr>(value);
+    return k && k.getType().isSignlessInteger(64) && k.getInt() >= 1
+               ? success()
+               : fail("a positive i64 contraction length");
   }
   if (name == kKChain)
     return isa<KChainAttr>(value) ? success() : fail("a #ttatlas.k_chain");

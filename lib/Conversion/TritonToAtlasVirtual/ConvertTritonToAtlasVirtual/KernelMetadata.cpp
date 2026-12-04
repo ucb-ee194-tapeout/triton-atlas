@@ -1,4 +1,4 @@
-// Pass 7: the DRAM bases and ttatlas.kernel (schema v5), from the slots the
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v6), from the slots the
 // emission walk read and the numerics tags on the module.
 #include "Emitter.h"
 #include "triton-atlas/Target/AtlasTarget.h"
@@ -28,7 +28,7 @@ llvm::json::Array array(ArrayRef<int64_t> values) {
   return out;
 }
 
-llvm::json::Object slotJson(ttatlas::SlotAttr slot) {
+llvm::json::Object slotJson(ttatlas::SlotAttr slot, const SlotTables &tables) {
   llvm::json::Object out;
   bool constant = slot.getKind() == ttatlas::SlotKind::constant;
   out["index"] = slot.getIndex();
@@ -62,12 +62,29 @@ llvm::json::Object slotJson(ttatlas::SlotAttr slot) {
   out["valid_pid"] = std::move(validCoefficients);
   out["row_stride"] = slot.getRowStride();
   out["col_stride"] = slot.getColStride();
+  int32_t index = slot.getIndex();
+  if (auto it = tables.companion.find(index); it != tables.companion.end())
+    out["companion"] = it->second;
+  if (auto it = tables.k.find(index); it != tables.k.end())
+    out["k"] = it->second;
   // The raw bits of `other` in the tile dtype (it may be written in the host
-  // dtype); absent means 0.
+  // dtype); absent means 0. A bias-route slot keeps the host dtype: the packer
+  // derives its tile from the host values.
   if (FloatAttr other = slot.getOther()) {
     APFloat value = other.getValue();
     bool lost;
-    value.convert(cast<FloatType>(slot.getTileDtype()).getFloatSemantics(),
+    Type bitsType = slot.getTileDtype();
+    switch (slot.getRole()) {
+    case ttatlas::SlotRole::bias_pieces_fp8:
+    case ttatlas::SlotRole::bias_shift_bf16:
+    case ttatlas::SlotRole::bias_unshift_bf16:
+    case ttatlas::SlotRole::scale_shifted_bf16:
+      bitsType = slot.getHostDtype();
+      break;
+    default:
+      break;
+    }
+    value.convert(cast<FloatType>(bitsType).getFloatSemantics(),
                   APFloat::rmNearestTiesToEven, &lost);
     out["other"] = static_cast<int64_t>(value.bitcastToAPInt().getZExtValue());
   } else {
@@ -97,7 +114,7 @@ const ttatlas::numerics::RuleInfo &ruleOf(StringRef id) {
   return ttatlas::numerics::ruleInfo(*rule);
 }
 
-// The manifest's `numerics` block (schema: ttatlas.kernel.v5.schema.json):
+// The manifest's `numerics` block (schema: ttatlas.kernel.v6.schema.json):
 // every option's effective value and whether the user set it, the options whose
 // value differs from the option's default, the rules the lowering applied with
 // what each reports (status, authority, flags, bound), and the type changes
@@ -227,7 +244,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return failure();
 
   llvm::json::Object manifest;
-  manifest["version"] = 5;
+  manifest["version"] = 6;
   manifest["name"] = function.getSymName();
   manifest["dram_base"] =
       llvm::json::Object{{"input", base}, {"output", outputBase}};
@@ -237,7 +254,7 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
         {"outputs", &tables.outputs}}) {
     llvm::json::Array slots;
     for (const auto &entry : *table)
-      slots.push_back(slotJson(entry.second));
+      slots.push_back(slotJson(entry.second, tables));
     manifest[name] = std::move(slots);
   }
   manifest["numerics"] = numericsJson(module);
