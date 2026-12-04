@@ -127,6 +127,8 @@ def dot_bf16_operands : Option<"dot_bf16_operands", ["refuse", "quantize_fp8"], 
     "a BF16 tl.dot operand is refused, or quantized to FP8 with the scales in dot_fp8_scales">;
 def fold_bias_into_dot : BoolOption<"fold_bias_into_dot", "false",
     "seed the MXU accumulator with the bias">;
+def bias_on_mxu : BoolOption<"bias_on_mxu", "true",
+    [{add a column bias on MXU1, exactly: a bias add that follows a K chain (through one multiply by a loaded column scale) is one more MXU1 instruction per output tile instead of the 59-op VPU add. It has no effect unless matmul_unit=mxu1 and add_rounding=rne, nor with fold_bias_into_dot on. Data outside the rule's domain makes the host packer raise; false keeps the exact add.}]>;
 def dot_fp8_scales : DotScalesOption<"dot_fp8_scales",
     [{one (loc, s_x, s_w) entry per tt.dot that dot_bf16_operands=quantize_fp8 quantizes: the dot's source location as the manifest writes it, then the power-of-two exponents of its two operands. A missing, extra or duplicate loc is refused. Used only with dot_bf16_operands=quantize_fp8}],
     Setting<dot_bf16_operands, "quantize_fp8">>;
@@ -890,18 +892,37 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_true : Rule {  // triton-at
   let Because = [S_hw_tt_dot_f8_seed_by_hw, S_triton_atlas_authorities_strict];
 }
 
-def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false : Rule {  // triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false
+def R_triton_atlas_tt_dot_f8_bias_bias_on_mxu_false_fold_bias_into_dot_false : Rule {  // triton-atlas/tt.dot:f8.bias@bias_on_mxu=false,fold_bias_into_dot=false
   let Subject = Site_tt_dot_f8;
   let Role = "refines";
   let Aspect = "bias";
-  let When = [Setting<fold_bias_into_dot, "false">];
+  let When = [Setting<fold_bias_into_dot, "false">, Setting<bias_on_mxu, "false">];
   let Authority = Auth_triton_atlas;
+  let Replaces = ["triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false"];
   let Status = "implemented";
   let Meaning = [{a separate bias add after a K chain stays an add, lowered per the add rule of add_rounding. A bias that Triton's combine fold already put into the accumulator is pushed (triton-atlas/tt.dot:f8.seed).}];
   let Lowering = [{the K chain, then the BF16 add of the active add_rounding.}];
   let Domain = [{as that add entry.}];
-  let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "hw/arith.subf:bf16.result@add_rounding=truncate", "torch/arith.addf:bf16.result@add_rounding=rne", "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"];
+  let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "hw/arith.subf:bf16.result@add_rounding=truncate", "torch/arith.addf:bf16.result@add_rounding=rne", "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true", "triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false"];
   let Because = [S_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false_by_export, S_triton_atlas_bias_add_and_fold_option];
+}
+
+def R_triton_atlas_tt_dot_f8_bias_bias_on_mxu_true_fold_bias_into_dot_false : Rule {  // triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false
+  let Subject = Site_tt_dot_f8;
+  let Role = "refines";
+  let Aspect = "bias";
+  let When = [Setting<fold_bias_into_dot, "false">, Setting<bias_on_mxu, "true">];
+  let Authority = Auth_triton_atlas;
+  let Status = "implemented";
+  let Meaning = [{under matmul_unit=mxu1 and add_rounding=rne, a bias add after a K chain that starts from zero is rounded once to the nearest BF16, ties to even, as torch/arith.addf:bf16.result@add_rounding=rne does, with the add done on MXU1. The add is `y + b`. y is the chain's result through exact casts, optionally multiplied by one column scale `s` that is a loaded vector (`acc.to(bf16) * tl.load(S + n)[None, :]`). b is a loaded column vector (`tl.load(B + n)[None, :]`). Any other bias add keeps the add of add_rounding. With another matmul_unit or add_rounding the option has no effect.}];
+  let Lowering = [{per 32x32 output tile, after the chain's readout: z = y * 2^t on the VPU (the host packs the scale as s * 2^t, or a loaded 2^t vector multiplies when there is no scale), z pushed into the MXU1 accumulator, one MXU1 instruction that adds the two pieces of b * 2^t (hi and lo, each one FP8 weight, times a constant selector tile), the readout, then a VPU multiply by 2^-t, a loaded vector. 2 or 3 VPU ops and one MXU1 instruction instead of the 59-op add. The host packer derives t, the pieces and the vectors from the scale and bias arguments.}];
+  let Domain = [{every FP8 code the chain accepts, and per output column a finite bias b, a scale s that is zero or a normal number with s and s * 2^t in [2^-107, 2^127 / (K * 480^2 * (1 + 2^-8)^(K/32))] in magnitude (no scale: s = 1), where K is the kernel's contraction length. The packer checks this when it packs the kernel's inputs and raises a ValueError that names the column and bias_on_mxu=false. Inside it, y and z are never infinite, NaN or subnormal.}];
+  let AssumesDomain = 1;
+  let DiffersFromTorch = [{only the sum -0 + -0 gives +0: a -0 bias added to a -0 y (a negative scale on an all-zero dot) returns +0, because MXU1 never returns -0, where torch gives -0.}];
+  let DiffersFromAtlascc = [{only -0 + -0 gives +0, where atlascc's host add keeps -0 (atlascc/float.result).}];
+  let Note = [{Why one MXU1 rounding equals the exact add: the anchor tree truncates the aligned terms 17 bits below the result's last bit, and a BF16 bias spans 8 bits, so a truncated bit cannot turn a sum just above half an ulp into a tie. Every BF16 y (all 65,536 codes) with every finite BF16 b (65,280 codes) matches IEEE round-to-nearest-even except the -0 + -0 pair and the pairs whose y * 2^t is not zero or normal, which the domain's bounds keep out; the matches include sums that round to a subnormal and sums that overflow to infinity, since the unshift multiply rounds them as the IEEE add does: every nonzero MXU1 result is a multiple of 2^-19 and below K * 480^2 * (1 + 2^-8)^(K/32) (480 is the largest FP8 magnitude the MXU multiplies, and each K32 instruction rounds once). Checked on penguin-perfmodel@bb2d5cd with rtl-numerics, with the pieces and shifts of this packer. Infinity and NaN cannot reach y: the dot saturates.}];
+  let See = ["torch/arith.addf:bf16.result@add_rounding=rne", "hw/tt.dot:f8.result@matmul_unit=mxu1", "triton-atlas/tt.dot:f8.bias@bias_on_mxu=false,fold_bias_into_dot=false"];
+  let Because = [S_triton_atlas_tt_dot_f8_bias_on_mxu, S_hw_vmatmul_mxu1_result, S_hw_vmatmul_mxu1_bias];
 }
 
 def R_triton_atlas_tt_dot_f8_fusion : Rule {  // triton-atlas/tt.dot:f8.fusion

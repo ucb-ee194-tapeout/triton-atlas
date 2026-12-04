@@ -17,6 +17,11 @@ numerics::Options moduleOptions(ModuleOp module) {
   if (StringRef(#kind) != "dot_scales")                                        \
     numerics::setOption(options, name, numericsOption(module, name));
 #include "triton-atlas/Target/Numerics/numerics_options.inc"
+  // bias_on_mxu has no effect off mxu1 or off rne (Numerics.td): the rules see
+  // it off, so the bias add keeps its add rule.
+  if (options.matmul_unit != numerics::matmul_unit_v::v_mxu1 ||
+      options.add_rounding != numerics::add_rounding_v::v_rne)
+    options.bias_on_mxu = numerics::bias_on_mxu_v::v_false;
   return options;
 }
 

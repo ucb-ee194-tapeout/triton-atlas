@@ -77,6 +77,11 @@ def S_hw_vmatmul_mxu1_result : Source<"hw/vmatmul.mxu1.result", Auth_hw,
     [Ref<Repo_penguin_perfmodel, "rtl-math/src/mxu.rs", "67-130",
          [{inner_product_dot: products and BF16 partial aligned to an integer anchor, summed in a wrapping accumulator, rounded once to BF16 (nearest even); 32-bit accumulator at K = 32}]>]>;
 
+def S_hw_vmatmul_mxu1_bias : Source<"hw/vmatmul.mxu1.bias", Auth_hw,
+    [{MXU1 truncates each aligned product to the accumulator's width (a 17-bit window below the result's last bit at K = 32), rounds the sum once to BF16 (nearest even), flushes a result with exponent 0 or below to +0 and saturates at 0x7F7F. The same anchor tree is in the RTL: tapeout-chipyard generators/sp26-atlas-acc@2ae0bef src/main/scala/atlas/mxu/ipt/AnchorAccumulationTree.scala:53-132 and src/main/scala/atlas/mxu/FPUtils.scala:184-300.}],
+    [Ref<Repo_penguin_perfmodel, "rtl-math/src/mxu.rs", "67-140",
+         [{inner_product_dot: truncating alignment (shr), one round-to-nearest-even to BF16, +0 for a result with exponent 0 or below (never -0), saturation at 0x7F7F}]>]>;
+
 def S_hw_vmatmul_mxu1_result_by_atlas_mlir : Source<"hw/vmatmul.mxu1.result#atlas-mlir", Auth_atlas_mlir,
     "MXU1 anchor arithmetic, BF16 RNE readout per instruction.",
     [Ref<Repo_atlas_mlir, "docs/fp8-numerical-contract.md", "75-83",
@@ -723,8 +728,13 @@ def S_triton_atlas_fp8_load_fold : Source<"triton-atlas/fp8-load-fold", Auth_tri
 }
 
 def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-fold-option", Auth_triton_atlas,
-    [{A separate bias add after the K chain is rounded per add_rounding; folding it into the accumulator is the option fold_bias_into_dot, off by default. A bias Triton already folded is lowered as given.}]> {
+    [{A separate bias add after the K chain is rounded per add_rounding; folding it into the accumulator is the option fold_bias_into_dot, off by default; adding a per-column bias on MXU1 after the scaled dot is the option bias_on_mxu, on by default (rule triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false). A bias Triton already folded is lowered as given.}]> {
   let Reason = "Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.";
+}
+
+def S_triton_atlas_tt_dot_f8_bias_on_mxu : Source<"triton-atlas/bias-on-mxu", Auth_triton_atlas,
+    [{A bias add after a K chain, through one multiply by a loaded column scale, is one more MXU1 instruction per output tile (the bias as two FP8 pieces times a constant selector tile, on top of the pushed result), so its single BF16 rounding is the exact add's. It is exact inside the packer's range check, so the check raises instead of falling back.}]> {
+  let Reason = "The 59-op VPU add per tile bounds the speed of the quantized-linear kernel; one MXU1 instruction gives the same bits, and data outside the check is refused at pack time instead of changing silently.";
 }
 
 def S_atlascc_matmul_fp8_device : Source<"atlascc/matmul.fp8.device", Auth_atlascc,
