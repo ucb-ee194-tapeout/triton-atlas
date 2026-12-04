@@ -1008,7 +1008,7 @@ Perf's roofline command has no FLOP/cycle option and refuses INCONSISTENT files,
 - FPGA, not silicon. The DRAM roof is the probe's measured rate on this image.
 - C_run includes host work (launcher, quantize, ReLU, copies); only C_atlas is Atlas time.
 - The Triton census uses the K32 design directory as ISA view, not a per-program record.
-- Scored through `perf`: suites I, K, L, M, N, O, P, Q (49 runs). Not yet scored: R, S, U. Pending: T, V, W, X, Y.
+- Scored through `perf`: suites I, K, L, M, N, O, P, Q (49 runs). Not yet scored through `perf`: R, S, U (their cycle counts are in the tables above). Resident runs for compute utilization with data on chip: W, parsed separately (section 2.5). Still running after the presentation: T, V, X, Y.
 
 # Deliverable 3: autotuning
 
