@@ -1,0 +1,20 @@
+[
+ {
+  "name": "bm64-bn256-bk128-mxu1",
+  "BM": 64,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 173750,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1732,
+  "errata_ok": true,
+  "needs_interlocked": false
+ }
+]

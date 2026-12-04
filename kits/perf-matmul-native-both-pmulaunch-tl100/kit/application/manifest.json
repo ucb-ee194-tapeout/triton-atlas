@@ -1,0 +1,15 @@
+{
+  "mixed_sha256": "4b4f48f4fc8e34cbab51a6541f19ddbee948916034bd82e6f5fefe36dee6b185",
+  "schema": "atlas.oot.application.v1",
+  "stage_artifacts": {
+    "application-c.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "deployment.json": "108d196406a6872a242a171eb91a6a40754a29274bd15d6fdc30933ec3dd5a1c",
+    "handoff/abi.json": "efb041e4fabc3ce8ed682a53c946e20632c7f5d3ef84bc259a14c832df3d20ef",
+    "handoff/capsule_combined.c": "83eda0f885bf055f150db55fcad61b5ab2462793f869c8423fff61eccbb4ede9",
+    "handoff/capsule_combined.h": "c8532c264e3f02c5f701e2f5e50d761ea96ff6b5f936ddb0c4bfbae7bb2d2b6b",
+    "handoff/deployment_adapter.h": "c480357272933ff297c591d0c70edae29f22a9dd1ab136ba13e8d250d4b81692",
+    "handoff/parameters.bin": "3f472f6a8c24d1ec215f0194fc2e34f7695bdf6b85a04e1ab22a91151b31683d",
+    "tiles/0/execution_plan.json": "34951dd309d3be72388a41b614510f856636ab9fa638cf94e5b2b8e9880a5ccb",
+    "tiles/0/program.bin": "967f960d53823f8188837703fae81a4badc168031494c8366a14b5676b89a90e"
+  }
+}

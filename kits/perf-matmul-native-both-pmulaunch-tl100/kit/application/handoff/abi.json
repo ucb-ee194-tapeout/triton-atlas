@@ -1,0 +1,5 @@
+{
+  "header": "capsule_combined.h",
+  "host_phases": [],
+  "source": "capsule_combined.c"
+}

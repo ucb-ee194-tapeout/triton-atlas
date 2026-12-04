@@ -1,0 +1,265 @@
+Script started on 2026-12-04 17:54:35+00:00 [COMMAND="stty intr ^] && sudo ./FireSim-f2 +permissive   +macaddr0=00:12:6D:00:00:02 +niclog0=niclog0  +trace-select=1 +trace-start=0 +trace-end=-1 +trace-output-format=0 +dwarf-file-name=p26-jonathan-tl100-perfmatmul-native-both-r10-jonathan-tl100-perfmatmul-native-both-r1.elf-dwarf +autocounter-readrate=0 +autocounter-filename-base=AUTOCOUNTERFILE  +print-start=0 +print-end=-1 +linklatency0=6405 +netbw0=200 +shmemportname0=default +max-cycles=2000000000 +fesvr-step-size=128 +slotid=0 +permissive-off +prog0=p26-jonathan-tl100-perfmatmul-native-both-r10-jonathan-tl100-perfmatmul-native-both-r1.elf   && stty intr ^c" TERM="screen" TTY="/dev/pts/6" COLUMNS="80" LINES="24"]
+AFI ID for Slot  0: agfi-01801609946571cda
+AFI PCI  Vendor ID: 0x1d0f, Device ID 0xf002
+Attached to BAR0 (OCL)
+Attached to BAR4 (PCIS)
+UART0 is here (stdin/stdout).
+command line for program 0. argc=20:
++permissive +macaddr0=00:12:6D:00:00:02 +niclog0=niclog0 +trace-select=1 +trace-start=0 +trace-end=-1 +trace-output-format=0 +dwarf-file-name=p26-jonathan-tl100-perfmatmul-native-both-r10-jonathan-tl100-perfmatmul-native-both-r1.elf-dwarf +autocounter-readrate=0 +autocounter-filename-base=AUTOCOUNTERFILE +print-start=0 +print-end=-1 +linklatency0=6405 +netbw0=200 +shmemportname0=default +max-cycles=2000000000 +fesvr-step-size=128 +slotid=0 +permissive-off p26-jonathan-tl100-perfmatmul-native-both-r10-jonathan-tl100-perfmatmul-native-both-r1.elf 
+entered simulation flow execution
+finished waiting
+FireSim fingerprint: 0x46697265
+Commencing simulation.
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+tsibridge_t::tick skipping tick
+ATLAS STATUS 0 CYCLES 34967127
+ATLAS PMU core.instructions_retired 5344
+ATLAS PMU core.run_cycles 6006046
+ATLAS PMU dma.active_cycles 5968574
+ATLAS PMU dma.beats_completed 18432
+ATLAS PMU dma.beats_issued 18432
+ATLAS PMU dma.commands 576
+ATLAS PMU dma.fence_wait_cycles 5968574
+ATLAS PMU dma.limit_blocked_cycles 0
+ATLAS PMU dma.outstanding_cycles 5967870
+ATLAS PMU dma.read.bytes_completed 524288
+ATLAS PMU dma.read.latency_0_15 0
+ATLAS PMU dma.read.latency_1024_plus 15291
+ATLAS PMU dma.read.latency_128_255 0
+ATLAS PMU dma.read.latency_16_31 0
+ATLAS PMU dma.read.latency_256_511 380
+ATLAS PMU dma.read.latency_32_63 0
+ATLAS PMU dma.read.latency_512_1023 713
+ATLAS PMU dma.read.latency_64_127 0
+ATLAS PMU dma.read.latency_cycles_sum 28290557
+ATLAS PMU dma.read.response_backpressure_cycles_sum 0
+ATLAS PMU dma.read.response_latency_cycles_sum 28290557
+ATLAS PMU dma.read.transactions_completed 16384
+ATLAS PMU dma.read.transactions_issued 16384
+ATLAS PMU dma.request_backpressure_cycles 5007985
+ATLAS PMU dma.response_wait_beat_cycles 30976806
+ATLAS PMU dma.saturated_cycles 0
+ATLAS PMU dma.vmem_stall_cycles 0
+ATLAS PMU dma.write.bytes_completed 65536
+ATLAS PMU dma.write.latency_0_15 0
+ATLAS PMU dma.write.latency_1024_plus 1860
+ATLAS PMU dma.write.latency_128_255 0
+ATLAS PMU dma.write.latency_16_31 0
+ATLAS PMU dma.write.latency_256_511 63
+ATLAS PMU dma.write.latency_32_63 0
+ATLAS PMU dma.write.latency_512_1023 125
+ATLAS PMU dma.write.latency_64_127 0
+ATLAS PMU dma.write.latency_cycles_sum 2686249
+ATLAS PMU dma.write.response_backpressure_cycles_sum 0
+ATLAS PMU dma.write.response_latency_cycles_sum 2686249
+ATLAS PMU dma.write.transactions_completed 2048
+ATLAS PMU dma.write.transactions_issued 2048
+ATLAS PMU imem.fetch_cycles 6005982
+ATLAS PMU imem.half_0.fetch_cycles 6005982
+ATLAS PMU imem.half_0.host_write_words 0
+ATLAS PMU imem.half_0.host_write_words_while_running 0
+ATLAS PMU imem.half_0.instructions_retired 5344
+ATLAS PMU imem.half_1.fetch_cycles 0
+ATLAS PMU imem.half_1.host_write_words 0
+ATLAS PMU imem.half_1.host_write_words_while_running 0
+ATLAS PMU imem.half_1.instructions_retired 0
+ATLAS PMU imem.host_busy_cycles 0
+ATLAS PMU imem.host_read_blocked_by_fetch_cycles 0
+ATLAS PMU imem.host_read_requests 0
+ATLAS PMU imem.host_write_stall_cycles 0
+ATLAS PMU imem.host_write_words 0
+ATLAS PMU imem.host_write_words_while_running 0
+ATLAS PMU imem.load_overlap_cycles 0
+ATLAS PMU imem.observation_cycles 34967159
+ATLAS PMU imem.response_backpressure_cycles 0
+ATLAS PMU lsu.scalar_busy_cycles 0
+ATLAS PMU lsu.scalar_load_completions 0
+ATLAS PMU lsu.scalar_loads 0
+ATLAS PMU lsu.scalar_stores 0
+ATLAS PMU lsu.vload_active_cycles 17408
+ATLAS PMU lsu.vload_commands 512
+ATLAS PMU lsu.vload_lines_issued 16384
+ATLAS PMU lsu.vload_rows_written 16384
+ATLAS PMU lsu.vstore_active_cycles 2176
+ATLAS PMU lsu.vstore_commands 64
+ATLAS PMU lsu.vstore_lines_written 2048
+ATLAS PMU lsu.vstore_rows_read 2048
+ATLAS PMU mreg.bank_00.read_contended_cycles 0
+ATLAS PMU mreg.bank_00.read_cycles 9216
+ATLAS PMU mreg.bank_00.write_contended_cycles 0
+ATLAS PMU mreg.bank_00.write_cycles 9216
+ATLAS PMU mreg.bank_01.read_contended_cycles 0
+ATLAS PMU mreg.bank_01.read_cycles 9216
+ATLAS PMU mreg.bank_01.write_contended_cycles 0
+ATLAS PMU mreg.bank_01.write_cycles 9216
+ATLAS PMU mreg.bank_02.read_contended_cycles 0
+ATLAS PMU mreg.bank_02.read_cycles 0
+ATLAS PMU mreg.bank_02.write_contended_cycles 0
+ATLAS PMU mreg.bank_02.write_cycles 0
+ATLAS PMU mreg.bank_03.read_contended_cycles 0
+ATLAS PMU mreg.bank_03.read_cycles 0
+ATLAS PMU mreg.bank_03.write_contended_cycles 0
+ATLAS PMU mreg.bank_03.write_cycles 0
+ATLAS PMU mreg.bank_04.read_contended_cycles 0
+ATLAS PMU mreg.bank_04.read_cycles 0
+ATLAS PMU mreg.bank_04.write_contended_cycles 0
+ATLAS PMU mreg.bank_04.write_cycles 0
+ATLAS PMU mreg.bank_05.read_contended_cycles 0
+ATLAS PMU mreg.bank_05.read_cycles 0
+ATLAS PMU mreg.bank_05.write_contended_cycles 0
+ATLAS PMU mreg.bank_05.write_cycles 0
+ATLAS PMU mreg.bank_06.read_contended_cycles 0
+ATLAS PMU mreg.bank_06.read_cycles 0
+ATLAS PMU mreg.bank_06.write_contended_cycles 0
+ATLAS PMU mreg.bank_06.write_cycles 0
+ATLAS PMU mreg.bank_07.read_contended_cycles 0
+ATLAS PMU mreg.bank_07.read_cycles 0
+ATLAS PMU mreg.bank_07.write_contended_cycles 0
+ATLAS PMU mreg.bank_07.write_cycles 0
+ATLAS PMU mreg.bank_08.read_contended_cycles 0
+ATLAS PMU mreg.bank_08.read_cycles 0
+ATLAS PMU mreg.bank_08.write_contended_cycles 0
+ATLAS PMU mreg.bank_08.write_cycles 0
+ATLAS PMU mreg.bank_09.read_contended_cycles 0
+ATLAS PMU mreg.bank_09.read_cycles 0
+ATLAS PMU mreg.bank_09.write_contended_cycles 0
+ATLAS PMU mreg.bank_09.write_cycles 0
+ATLAS PMU mreg.bank_10.read_contended_cycles 0
+ATLAS PMU mreg.bank_10.read_cycles 0
+ATLAS PMU mreg.bank_10.write_contended_cycles 0
+ATLAS PMU mreg.bank_10.write_cycles 0
+ATLAS PMU mreg.bank_11.read_contended_cycles 0
+ATLAS PMU mreg.bank_11.read_cycles 0
+ATLAS PMU mreg.bank_11.write_contended_cycles 0
+ATLAS PMU mreg.bank_11.write_cycles 0
+ATLAS PMU mreg.bank_12.read_contended_cycles 0
+ATLAS PMU mreg.bank_12.read_cycles 0
+ATLAS PMU mreg.bank_12.write_contended_cycles 0
+ATLAS PMU mreg.bank_12.write_cycles 0
+ATLAS PMU mreg.bank_13.read_contended_cycles 0
+ATLAS PMU mreg.bank_13.read_cycles 0
+ATLAS PMU mreg.bank_13.write_contended_cycles 0
+ATLAS PMU mreg.bank_13.write_cycles 0
+ATLAS PMU mreg.bank_14.read_contended_cycles 0
+ATLAS PMU mreg.bank_14.read_cycles 0
+ATLAS PMU mreg.bank_14.write_contended_cycles 0
+ATLAS PMU mreg.bank_14.write_cycles 0
+ATLAS PMU mreg.bank_15.read_contended_cycles 0
+ATLAS PMU mreg.bank_15.read_cycles 0
+ATLAS PMU mreg.bank_15.write_contended_cycles 0
+ATLAS PMU mreg.bank_15.write_cycles 0
+ATLAS PMU mreg.bank_16.read_contended_cycles 0
+ATLAS PMU mreg.bank_16.read_cycles 0
+ATLAS PMU mreg.bank_16.write_contended_cycles 0
+ATLAS PMU mreg.bank_16.write_cycles 0
+ATLAS PMU mreg.bank_17.read_contended_cycles 0
+ATLAS PMU mreg.bank_17.read_cycles 0
+ATLAS PMU mreg.bank_17.write_contended_cycles 0
+ATLAS PMU mreg.bank_17.write_cycles 0
+ATLAS PMU mreg.bank_18.read_contended_cycles 0
+ATLAS PMU mreg.bank_18.read_cycles 0
+ATLAS PMU mreg.bank_18.write_contended_cycles 0
+ATLAS PMU mreg.bank_18.write_cycles 0
+ATLAS PMU mreg.bank_19.read_contended_cycles 0
+ATLAS PMU mreg.bank_19.read_cycles 0
+ATLAS PMU mreg.bank_19.write_contended_cycles 0
+ATLAS PMU mreg.bank_19.write_cycles 0
+ATLAS PMU mreg.bank_20.read_contended_cycles 0
+ATLAS PMU mreg.bank_20.read_cycles 0
+ATLAS PMU mreg.bank_20.write_contended_cycles 0
+ATLAS PMU mreg.bank_20.write_cycles 0
+ATLAS PMU mreg.bank_21.read_contended_cycles 0
+ATLAS PMU mreg.bank_21.read_cycles 0
+ATLAS PMU mreg.bank_21.write_contended_cycles 0
+ATLAS PMU mreg.bank_21.write_cycles 0
+ATLAS PMU mreg.bank_22.read_contended_cycles 0
+ATLAS PMU mreg.bank_22.read_cycles 0
+ATLAS PMU mreg.bank_22.write_contended_cycles 0
+ATLAS PMU mreg.bank_22.write_cycles 0
+ATLAS PMU mreg.bank_23.read_contended_cycles 0
+ATLAS PMU mreg.bank_23.read_cycles 0
+ATLAS PMU mreg.bank_23.write_contended_cycles 0
+ATLAS PMU mreg.bank_23.write_cycles 0
+ATLAS PMU mreg.bank_24.read_contended_cycles 0
+ATLAS PMU mreg.bank_24.read_cycles 0
+ATLAS PMU mreg.bank_24.write_contended_cycles 0
+ATLAS PMU mreg.bank_24.write_cycles 0
+ATLAS PMU mreg.bank_25.read_contended_cycles 0
+ATLAS PMU mreg.bank_25.read_cycles 0
+ATLAS PMU mreg.bank_25.write_contended_cycles 0
+ATLAS PMU mreg.bank_25.write_cycles 0
+ATLAS PMU mreg.bank_26.read_contended_cycles 0
+ATLAS PMU mreg.bank_26.read_cycles 0
+ATLAS PMU mreg.bank_26.write_contended_cycles 0
+ATLAS PMU mreg.bank_26.write_cycles 0
+ATLAS PMU mreg.bank_27.read_contended_cycles 0
+ATLAS PMU mreg.bank_27.read_cycles 0
+ATLAS PMU mreg.bank_27.write_contended_cycles 0
+ATLAS PMU mreg.bank_27.write_cycles 0
+ATLAS PMU mreg.bank_28.read_contended_cycles 0
+ATLAS PMU mreg.bank_28.read_cycles 0
+ATLAS PMU mreg.bank_28.write_contended_cycles 0
+ATLAS PMU mreg.bank_28.write_cycles 0
+ATLAS PMU mreg.bank_29.read_contended_cycles 0
+ATLAS PMU mreg.bank_29.read_cycles 0
+ATLAS PMU mreg.bank_29.write_contended_cycles 0
+ATLAS PMU mreg.bank_29.write_cycles 0
+ATLAS PMU mreg.bank_30.read_contended_cycles 0
+ATLAS PMU mreg.bank_30.read_cycles 0
+ATLAS PMU mreg.bank_30.write_contended_cycles 0
+ATLAS PMU mreg.bank_30.write_cycles 0
+ATLAS PMU mreg.bank_31.read_contended_cycles 0
+ATLAS PMU mreg.bank_31.read_cycles 0
+ATLAS PMU mreg.bank_31.write_contended_cycles 0
+ATLAS PMU mreg.bank_31.write_cycles 0
+ATLAS PMU mxu0.commands 0
+ATLAS PMU mxu0.compute_cycles 0
+ATLAS PMU mxu0.data_cycles 0
+ATLAS PMU mxu1.commands 544
+ATLAS PMU mxu1.compute_cycles 8704
+ATLAS PMU mxu1.data_cycles 9216
+ATLAS PMU vmem.bank_00.contended_cycles 0
+ATLAS PMU vmem.bank_00.read_cycles 16384
+ATLAS PMU vmem.bank_00.write_cycles 16384
+ATLAS PMU vmem.bank_01.contended_cycles 0
+ATLAS PMU vmem.bank_01.read_cycles 2048
+ATLAS PMU vmem.bank_01.write_cycles 2048
+ATLAS PMU vmem.bank_02.contended_cycles 0
+ATLAS PMU vmem.bank_02.read_cycles 0
+ATLAS PMU vmem.bank_02.write_cycles 0
+ATLAS PMU vmem.bank_03.contended_cycles 0
+ATLAS PMU vmem.bank_03.read_cycles 0
+ATLAS PMU vmem.bank_03.write_cycles 0
+ATLAS PMU vmem.bank_04.contended_cycles 0
+ATLAS PMU vmem.bank_04.read_cycles 0
+ATLAS PMU vmem.bank_04.write_cycles 0
+ATLAS PMU vmem.bank_05.contended_cycles 0
+ATLAS PMU vmem.bank_05.read_cycles 0
+ATLAS PMU vmem.bank_05.write_cycles 0
+ATLAS PMU vpu.active_cycles 0
+ATLAS PMU vpu.commands 0
+ATLAS PMU xlu.active_cycles 0
+ATLAS PMU xlu.commands 0
+ATLAS PMU xlu.mreg_write_rows 0
+ATLAS HASH op1_0 public_output cadde7b376f1056766aa90f5f2b789e05946e1b8ed020700ff13367a29930631
+ATLAS COMPLETE
+
+Simulation complete.
+*** PASSED *** after 450526338 cycles
+
+Emulation Performance Summary
+------------------------------
+Wallclock Time Elapsed: 30.1 s
+Host Frequency: 30.000 MHz
+Target Cycles Emulated: 450526338
+Effective Target Frequency: 14.985 MHz
+FMR: 2.00
+Note: The latter three figures are based on the fastest target clock.
+
+Script done on 2026-12-04 17:55:06+00:00 [COMMAND_EXIT_CODE="0"]
