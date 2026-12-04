@@ -11,11 +11,8 @@ namespace mlir::ttatlas {
 
 numerics::Options moduleOptions(ModuleOp module) {
   numerics::Options options;
-  numerics::setOption(options, "numerics_profile",
-                      numericsOption(module, "numerics_profile"));
-  options = numerics::defaultsFor(options.numerics_profile);
-  // numericsOption already falls back to the profile's default, so every choice
-  // option can be read the same way.
+  // numericsOption falls back to the option's default, so every choice option
+  // can be read the same way.
 #define TTATLAS_NUMERICS_OPTION(name, kind, def, values)                       \
   if (StringRef(#kind) != "dot_scales")                                        \
     numerics::setOption(options, name, numericsOption(module, name));
@@ -24,7 +21,7 @@ numerics::Options moduleOptions(ModuleOp module) {
 }
 
 void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
-                Location loc) {
+                Location loc, bool outsideDomain) {
   Builder b(module.getContext());
   StringRef id = numerics::ruleInfo(rule).id;
   SmallVector<Attribute> records;
@@ -36,12 +33,15 @@ void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
     return {cast<StringAttr>(d.get("id")).getValue(),
             cast<StringAttr>(d.get("site")).getValue()};
   };
-  auto record = [&](int64_t count, StringRef where) {
-    return b.getDictionaryAttr(
-        {b.getNamedAttr("id", b.getStringAttr(id)),
-         b.getNamedAttr("site", b.getStringAttr(site)),
-         b.getNamedAttr("count", b.getI64IntegerAttr(count)),
-         b.getNamedAttr("loc", b.getStringAttr(where))});
+  auto record = [&](int64_t count, StringRef where, bool domain) {
+    NamedAttrList fields;
+    fields.append("id", b.getStringAttr(id));
+    fields.append("site", b.getStringAttr(site));
+    fields.append("count", b.getI64IntegerAttr(count));
+    fields.append("loc", b.getStringAttr(where));
+    if (domain)
+      fields.append("domain", b.getBoolAttr(true));
+    return b.getDictionaryAttr(fields);
   };
   Key wanted{id, site};
   auto at = llvm::lower_bound(
@@ -49,23 +49,21 @@ void recordRule(ModuleOp module, numerics::Rule rule, llvm::StringRef site,
   if (at != records.end() && key(*at) == wanted) {
     auto old = cast<DictionaryAttr>(*at);
     *at = record(cast<IntegerAttr>(old.get("count")).getInt() + 1,
-                 cast<StringAttr>(old.get("loc")).getValue());
+                 cast<StringAttr>(old.get("loc")).getValue(),
+                 outsideDomain || old.contains("domain"));
   } else {
-    records.insert(at, record(1, locationKey(loc)));
+    records.insert(at, record(1, locationKey(loc), outsideDomain));
   }
   module->setAttr(kNumericsRules, b.getArrayAttr(records));
 }
 
-std::string ruleRefusal(ModuleOp module, numerics::Rule rule) {
+std::string ruleRefusal(numerics::Rule rule) {
   const numerics::RuleInfo &info = numerics::ruleInfo(rule);
   if (info.status == "refused")
     return (Twine("refused by numerics rule ") + info.id).str();
-  if (info.status == "planned" &&
-      numericsOption(module, "numerics_profile") == "torch")
-    return (Twine("numerics rule ") + info.id +
-            " is planned: numerics_profile = torch refuses an op whose rule "
-            "has no lowering yet")
-        .str();
+  // A planned rule that gives a site its value has no lowering.
+  if (info.status == "planned" && info.slot == numerics::Slot::value)
+    return (Twine("numerics rule ") + info.id + " is not lowered yet").str();
   return "";
 }
 

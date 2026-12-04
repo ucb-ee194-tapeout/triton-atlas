@@ -75,7 +75,8 @@ def fp8_matmul(A, B, C, LAYOUT: ttgl.constexpr):
 def compile_kernel(kernel, signature, **constexprs):
     source = gluon.GluonASTSource(kernel, signature={**signature, **dict.fromkeys(constexprs, "constexpr")},
                                   constexprs=constexprs)
-    compiled = triton.compile(source, target=GPUTarget("atlas", "virtual", 1))
+    # Several kernels add; the default (rne) add is not lowered yet.
+    compiled = triton.compile(source, target=GPUTarget("atlas", "virtual", 1), options={"add_rounding": "truncate"})
     assert b"ttatlas.kernel" in compiled.asm["atlas_virtual"], kernel.__name__
     return compiled
 

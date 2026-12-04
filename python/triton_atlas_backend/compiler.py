@@ -17,7 +17,6 @@ import uuid
 import warnings
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
 
 from jsonschema import Draft202012Validator
 
@@ -91,7 +90,7 @@ def _export_kernel_metadata(mod, metadata, options=None):
 
 # The numerics spec as JSON, generated at build time by numerics-tblgen from
 # include/triton-atlas/Target/Numerics/Numerics.td and installed next to the plugin, so this file keeps no copy of the
-# options' values, defaults or profile rules.
+# options' values or defaults.
 _NUMERICS_FILE = PLUGIN_LIBRARY.parent / "numerics.json"
 _NUMERICS = json.loads(_NUMERICS_FILE.read_text())
 _NUMERICS_OPTIONS = _NUMERICS["options"]
@@ -108,24 +107,15 @@ def _value_text(value):
 
 
 def _check_numerics(options):
-    """Checks the numerics options against the generated tables. Returns the values to fill in for unset (None)
-    options: the profile's default, else the option's."""
-    resolved = {}
-    profile = options.numerics_profile
+    """Checks the numerics options against the generated tables."""
     for name, spec in _NUMERICS_OPTIONS.items():
         if spec["type"] == "dot_scales":
             continue
         value = getattr(options, name)
-        if value is None:
-            value = _NUMERICS["profile_defaults"].get(profile, {}).get(name, spec["default"])
-            resolved[name] = value
         kind = bool if spec["type"] == "bool" else str
         if type(value) is not kind or value not in spec["values"]:
             choices = ", ".join(_value_text(v) for v in spec["values"])
             raise ValueError(f"unsupported {name}={value!r}; choose one of {choices}")
-        if f"{name}={_value_text(value)}" in _NUMERICS["profile_forbids"].get(profile, []):
-            raise ValueError(f"{name}={_value_text(value)} is not available with numerics_profile={profile!r}")
-    return resolved
 
 
 def _check_dot_scales(options):
@@ -182,9 +172,9 @@ class AtlasUnsupportedError(RuntimeError):
 class AtlasNumericsWarning(UserWarning):
     """What differs numerically in a compiled kernel, one warning per kernel, raised when Triton compiles the kernel (not on a cache hit), built from the manifest's numerics.rules
     flags (docs/numerics.md). It goes through `warnings`, so a caller can filter it or turn it into an error
-    (warnings.simplefilter("error", AtlasNumericsWarning)). Under numerics_profile="isa" an op means what its Atlas
-    instructions compute, so only planned rules and type changes are reported; under "torch" the ops that differ from
-    torch, approximate it, assume an input domain or are planned are."""
+    (warnings.simplefilter("error", AtlasNumericsWarning)). Reports planned rules and type changes; the per-rule flags
+    (differs_torch, differs_atlas_mlir, differs_atlascc, approx, assumes_domain) are in the manifest's
+    numerics.rules."""
 
 
 def _ops(count):
@@ -192,33 +182,22 @@ def _ops(count):
 
 
 def _warn_numerics(parsed):
-    """Warns once for the kernel `parsed` (its manifest), by summing the flags of its rules. Silent when there is
-    nothing to report."""
+    """Warns once for the kernel `parsed` (its manifest) about its planned rules and type changes. Silent when there
+    is nothing to report."""
     numerics = parsed["numerics"]
-    torch = numerics["options"]["numerics_profile"]["value"] == "torch"
-    rules = numerics["rules"]
-
-    def ops(keep):
-        entries = [r for r in rules if keep(r)]
-        return sum(r["count"] for r in entries), sorted({r["site"] for r in entries})
+    planned = [r for r in numerics["rules"] if r["status"] == "planned"]
 
     parts = []
-    if torch:
-        for flag, text in (("differs_torch", "differing from torch"), ("approx", "approximating torch"),
-                           ("assumes_domain", "assuming an input domain")):
-            count, sites = ops(lambda r: r["flags"][flag])
-            if count:
-                parts.append(f"{_ops(count)} {text}: {', '.join(sites)}")
-    count, sites = ops(lambda r: r["status"] == "planned")
-    if count:
-        parts.append(f"{count} planned: {', '.join(sites)}")
+    if planned:
+        sites = ", ".join(sorted({r["site"] for r in planned}))
+        parts.append(f"{sum(r['count'] for r in planned)} planned: {sites}")
     changes = numerics["type_changes"]
     if changes:
         kinds = sorted({c["change"] for c in changes})
         parts.append(f"{_ops(sum(c['count'] for c in changes))} retyped {', '.join(kinds)}")
     if parts:
         warnings.warn(
-            AtlasNumericsWarning(f"kernel {parsed['name']}: {'; '.join(parts)} (details: numerics.rules in "
+            AtlasNumericsWarning(f"kernel {parsed['name']}: {'; '.join(parts)} (flags per rule: numerics.rules in "
                                  "the kernel's manifest)"), stacklevel=2)
 
 
@@ -285,15 +264,13 @@ class AtlasOptions:
     # which pass 2 reads.
     fold_bias_into_dot: bool = False
     # Numerics options (the Option records of include/triton-atlas/Target/Numerics/Numerics.td, which say what each
-    # value means; the README shows them in use). The profile sets what every op means; the rest are switches inside it.
-    # Each is written on the module as ttatlas.<name>. The defaults here must equal the spec's (a test checks it);
-    # values, profile_forbids, profile_defaults, requires and used_with are read from the generated numerics.json.
-    numerics_profile: str = "isa"
+    # value means; the README shows them in use). Each is written on the module as ttatlas.<name>. The defaults here
+    # must equal the spec's (a test checks it); values, requires and used_with are read from the generated
+    # numerics.json.
+    add_rounding: str = "rne"
     matmul_unit: str = "mxu1"
-    # None: the profile's choice (true under isa; torch forbids true); __post_init__ fills it in.
-    exp_clamp: Optional[bool] = None
-    # None: the profile's choice ("refuse" under torch, else "bf16"); __post_init__ fills it in.
-    f32_arithmetic: Optional[str] = None
+    exp_clamp: bool = True
+    f32_arithmetic: str = "bf16"  # f32 element-wise work runs in BF16 (and is reported) or is refused
     dot_bf16_operands: str = "refuse"
     # (loc, s_x, s_w) per tt.dot that quantize_fp8 quantizes; stored sorted, as a tuple so the options stay hashable.
     dot_fp8_scales: tuple = ()
@@ -307,8 +284,7 @@ class AtlasOptions:
     dram_base: int = 0x90000000
 
     def __post_init__(self):
-        for name, value in _check_numerics(self).items():
-            object.__setattr__(self, name, value)
+        _check_numerics(self)
         object.__setattr__(self, "dot_fp8_scales", _check_dot_scales(self))
         _check_links(self)
         explicit = set(self.numerics_explicit)

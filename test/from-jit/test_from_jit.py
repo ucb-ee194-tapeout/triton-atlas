@@ -103,14 +103,16 @@ ROWS = [
 def make_ttir(r):
     """Triton's front end plus our backend's ttir stage, as text."""
     backend = make_backend(TARGET)
-    options = backend.parse_options({})
+    options = backend.parse_options({"add_rounding": "truncate"})
     context = ir.context()
     ir.load_dialects(context)
     backend.load_dialects(context)
     src = ASTSource(fn=r["fn"], signature=r["signature"], constexprs=r["constexprs"])
     mod = src.make_ir(TARGET, options, backend.get_codegen_implementation(options), backend.get_module_map(), context)
     mod = backend.make_ttir(mod, {}, options)
-    return mod.str_nodebug() if hasattr(mod, "str_nodebug") else str(mod)
+    text = mod.str_nodebug() if hasattr(mod, "str_nodebug") else str(mod)
+    # The opt tool takes the option as a module attribute; the default (rne) add is not lowered yet.
+    return text.replace("module {", 'module attributes {ttatlas.add_rounding = "truncate"} {', 1)
 
 
 def run_stage(opt, path, k):
@@ -152,7 +154,7 @@ def check_row(opt, r, tmp):
             os.dup2(log.fileno(), 2)
             try:
                 compiled = triton.compile(ASTSource(fn=r["fn"], signature=r["signature"], constexprs=r["constexprs"]),
-                                          target=TARGET)
+                                          target=TARGET, options={"add_rounding": "truncate"})
                 error = None
             except Exception as e:  # noqa: BLE001 (any compile failure is a test failure)
                 error = f"{type(e).__name__}: {str(e).splitlines()[0]}"

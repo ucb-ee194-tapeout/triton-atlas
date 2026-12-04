@@ -85,7 +85,7 @@ const ttatlas::numerics::RuleInfo &ruleOf(StringRef id) {
 
 // The manifest's `numerics` block (schema: ttatlas.kernel.v4.schema.json):
 // every option's effective value and whether the user set it, the options whose
-// value differs from the profile's default, the rules the lowering applied with
+// value differs from the option's default, the rules the lowering applied with
 // what each reports (status, authority, flags, bound), and the type changes
 // (recordRule in Numerics.h). The module's tags were verified when they were
 // set.
@@ -97,15 +97,6 @@ llvm::json::Object numericsJson(ModuleOp module) {
       return value.getAsString() == name;
     });
   };
-
-  // The value an option has under the profile when the user sets nothing: the
-  // profile's default, else the option's own.
-  StringRef profile = ttatlas::numericsOption(module, "numerics_profile");
-  std::map<std::string, std::string> profileDefaults;
-#define TTATLAS_NUMERICS_PROFILE_DEFAULT(p, name, value)                       \
-  if (profile == p)                                                            \
-    profileDefaults[name] = value;
-#include "triton-atlas/Target/Numerics/numerics_options.inc"
 
   llvm::json::Object options;
   llvm::json::Array changed;
@@ -125,15 +116,11 @@ llvm::json::Object numericsJson(ModuleOp module) {
       dflt = llvm::json::Array();
     } else {
       StringRef text = ttatlas::numericsOption(module, name);
-      auto found = profileDefaults.find(name.str());
-      StringRef dfltText =
-          found == profileDefaults.end() ? optionDefault : found->second;
-      differs = text != dfltText;
+      differs = text != optionDefault;
       value = typed(text);
-      dflt = typed(dfltText);
+      dflt = typed(optionDefault);
     }
-    // The profile is what the defaults are of, so it is not one of them.
-    if (differs && name != "numerics_profile")
+    if (differs)
       changed.push_back(llvm::json::Object{{"name", name.str()},
                                            {"value", value},
                                            {"default", std::move(dflt)}});
@@ -162,8 +149,10 @@ llvm::json::Object numericsJson(ModuleOp module) {
            llvm::json::Object{
                {"differs_torch", !rule.differsFromTorch.empty()},
                {"differs_atlas_mlir", !rule.differsFromAtlasMlir.empty()},
-               {"approx", rule.authority == "atlas-mlir"},
-               {"assumes_domain", rule.assumesDomain}}},
+               {"differs_atlascc", !rule.differsFromAtlascc.empty()},
+               {"approx", rule.approx},
+               {"assumes_domain",
+                rule.assumesDomain || record.contains("domain")}}},
           {"bound", rule.differsFromTorch}});
       if (!rule.retype.empty())
         typeChanges.push_back(llvm::json::Object{{"site", site},

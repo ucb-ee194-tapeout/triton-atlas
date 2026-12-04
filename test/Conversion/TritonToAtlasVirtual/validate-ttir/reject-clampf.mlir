@@ -8,14 +8,3 @@ tt.func @clampf(%x: tensor<32x32xf32>) {
   %r = math.clampf %x to [%x, %x] : tensor<32x32xf32>
   tt.return
 }
-
-// -----
-
-// A clamp is refused under torch: the rule's text says atlas-mlir refuses the BF16 sign clamp at -0 and NaN.
-module attributes {ttatlas.numerics_profile = "torch"} {
-  tt.func @clamp(%a: tensor<32x32xbf16>, %lo: tensor<32x32xbf16>, %hi: tensor<32x32xbf16>) {
-    // expected-error @below {{atlas: unsupported tt.clampf: refused by numerics rule triton-atlas/tt.clampf:bf16.support}}
-    %c = tt.clampf %a, %lo, %hi, propagateNan = none : tensor<32x32xbf16>
-    tt.return
-  }
-}

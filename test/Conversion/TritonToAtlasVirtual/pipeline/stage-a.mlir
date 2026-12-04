@@ -1,5 +1,5 @@
 // RUN: triton-atlas-opt %S/../../../inputs/matmul_relu.ttir.mlir --ttatlas-pipeline | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}'
-// RUN: sed 's/^module {/module attributes {ttatlas.numerics_profile = "torch"} {/' %S/../../../inputs/mm32.ttir.mlir | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=KLOOP
+// RUN: triton-atlas-opt %S/../../../inputs/mm32.ttir.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=KLOOP
 // RUN: triton-atlas-opt %s --ttatlas-pipeline | FileCheck %s --check-prefix=ELEMENTWISE
 
 // The full pipeline (the order in lib/Conversion/TritonToAtlasVirtual/Pipeline.cpp) turns the matmul + ReLU kernel into
@@ -20,22 +20,22 @@
 // CHECK: atlas.virtual_output_bf16
 // CHECK-SAME: index = 0
 
-// Under numerics_profile = "torch", mm32's K loop (zero start, one dot per iteration) goes through every pass, and its
-// manifest lists the loop, the zero constant, the cast and the export's dot rule, sorted by id.
+// mm32's K loop (zero start, one dot per iteration) goes through every pass, and its manifest lists the dot's rule,
+// the zero constant, the cast and the loop, sorted by id.
 // KLOOP: func.func @mm32
-// KLOOP-SAME: \22id\22:\22export/tt.dot:f8.result\22
-// KLOOP-SAME: \22id\22:\22torch/arith.truncf:f32->bf16.result\22
-// KLOOP-SAME: \22id\22:\22triton-atlas/arith.constant:f32.result@f32_arithmetic=refuse\22
+// KLOOP-SAME: \22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22
+// KLOOP-SAME: \22id\22:\22triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16\22
+// KLOOP-SAME: \22id\22:\22triton-atlas/arith.truncf:f32->bf16.result\22
 // KLOOP-SAME: \22id\22:\22triton-atlas/scf.for.result\22
 
 // A softmax (a row max, a subtract, an exp, a row sum, a divide), a negate then clamp (pass 2 shows the rewrite
 // in normalize/clamp-neg.mlir), the table functions and three composites, as TTIR, through every pass
-// under isa. The composites (sigmoid, the tanh form of GELU, RMSNorm) have no rule of their own: the manifest lists
-// each of their ops' rules.
+// with add_rounding = truncate (the default, rne, is not lowered yet). The composites (sigmoid, the tanh form of GELU,
+// RMSNorm) have no rule of their own: the manifest lists each of their ops' rules.
 // ELEMENTWISE: module attributes
-// ELEMENTWISE-SAME: id = "hw/arith.addf:bf16.result"
+// ELEMENTWISE-SAME: id = "hw/arith.addf:bf16.result@add_rounding=truncate"
 // ELEMENTWISE-SAME: id = "hw/arith.mulf:bf16.result"
-// ELEMENTWISE-SAME: id = "hw/arith.subf:bf16.result"
+// ELEMENTWISE-SAME: id = "hw/arith.subf:bf16.result@add_rounding=truncate"
 // ELEMENTWISE-SAME: id = "hw/math.exp2:bf16.result"
 // ELEMENTWISE-SAME: id = "hw/math.sqrt:bf16.result"
 // ELEMENTWISE-SAME: id = "hw/math.tanh:bf16.result"
@@ -82,7 +82,7 @@
 // ELEMENTWISE: kind = "sqrt"
 // ELEMENTWISE-NEXT: kind = "recip"
 // ELEMENTWISE: kind = "mul"
-module {
+module attributes {ttatlas.add_rounding = "truncate"} {
   tt.func public @softmax_kernel(%arg0: !tt.ptr<bf16> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<bf16> {tt.divisibility = 16 : i32}) {
     %cst_0 = arith.constant dense<32> : tensor<32x1xi32>
     %0 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
