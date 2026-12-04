@@ -713,3 +713,324 @@ module {
     tt.return
   }
 }
+
+// -----
+
+// The next two cases are IR dumped after --ttatlas-assign-slots, with slot indices edited by hand (Triton cannot produce
+// an irregular numbering), and the module tag ttatlas.keep_k_loop turns the loop on. Both are the BK = 64 block of
+// keep-k-loop.mlir (32x32, K = 256).
+// Here the two slots of A's second pack (indices 4 and 5) are swapped, so A reads slots 0, 1, 5, 4, 8, 9, 12, 13 and no
+// period holds: 1 and 2 fail at the swap, 4 fails at step 6. (Inferred: p must divide the step count, so a K tail
+// gets the same refusal.)
+#map = affine_map<(d0, d1) -> ()>
+#map1 = affine_map<(d0, d1) -> (d0, d1)>
+#map2 = affine_map<(d0, d1, d2) -> (d0, d2)>
+#map3 = affine_map<(d0, d1, d2) -> (d1, d2)>
+#map4 = affine_map<(d0, d1, d2) -> (d0, d1)>
+module attributes {ttatlas.keep_k_loop = true} {
+  tt.func public @irregular_slots(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<bf16>) attributes {noinline = false} {
+    %cst = arith.constant 0.000000e+00 : bf16
+    %cst_0 = arith.constant dense<32> : tensor<32x1xi32>
+    %cst_1 = arith.constant dense<2048> : tensor<64x32xi32>
+    %cst_2 = arith.constant dense<64> : tensor<32x64xi32>
+    %cst_3 = arith.constant dense<32> : tensor<64x1xi32>
+    %cst_4 = arith.constant dense<256> : tensor<32x1xi32>
+    %0 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %1 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %3 = arith.muli %2, %cst_4 : tensor<32x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<f8E4M3FN> -> tensor<32x1x!tt.ptr<f8E4M3FN>>
+    %5 = tt.addptr %4, %3 : tensor<32x1x!tt.ptr<f8E4M3FN>>, tensor<32x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %7 = tt.broadcast %5 : tensor<32x1x!tt.ptr<f8E4M3FN>> -> tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %8 = tt.broadcast %6 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %9 = tt.addptr %7, %8 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %10 = tt.expand_dims %1 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %11 = arith.muli %10, %cst_3 : tensor<64x1xi32>
+    %12 = tt.splat %arg1 : !tt.ptr<f8E4M3FN> -> tensor<64x1x!tt.ptr<f8E4M3FN>>
+    %13 = tt.addptr %12, %11 : tensor<64x1x!tt.ptr<f8E4M3FN>>, tensor<64x1xi32>
+    %14 = tt.expand_dims %0 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %15 = tt.broadcast %13 : tensor<64x1x!tt.ptr<f8E4M3FN>> -> tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %16 = tt.broadcast %14 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %17 = tt.addptr %15, %16 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %18 = tt.load %9 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %19 = tt.load %17 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %20 = tensor.empty() : tensor<32x32xbf16>
+    %21 = linalg.generic {indexing_maps = [#map, #map1], iterator_types = ["parallel", "parallel"]} ins(%cst : bf16) outs(%20 : tensor<32x32xbf16>) {
+    ^bb0(%in: bf16, %out: bf16):
+      linalg.yield %in : bf16
+    } -> tensor<32x32xbf16>
+    %22 = tensor.empty() : tensor<1x2x32x32xf8E4M3FN>
+    %pack = linalg.pack %18 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 1, kind = memory, arg = 0, role = activation_fp8, offset = 32, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %23 = tensor.empty() : tensor<2x1x32x32xf8E4M3FN>
+    %pack_5 = linalg.pack %19 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 2, kind = memory, arg = 1, role = weight_fp8_kn, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 3, kind = memory, arg = 1, role = weight_fp8_kn, offset = 1024, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice = tensor.extract_slice %pack[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_6 = tensor.extract_slice %pack_5[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %24 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice, %extracted_slice_6 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%21 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_7 = tensor.extract_slice %pack[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_8 = tensor.extract_slice %pack_5[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %25 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_7, %extracted_slice_8 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%24 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %26 = tt.addptr %9, %cst_2 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %27 = tt.addptr %17, %cst_1 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %28 = tt.load %26 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %29 = tt.load %27 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %pack_9 = linalg.pack %28 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 5, kind = memory, arg = 0, role = activation_fp8, offset = 64, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 4, kind = memory, arg = 0, role = activation_fp8, offset = 96, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %pack_10 = linalg.pack %29 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 6, kind = memory, arg = 1, role = weight_fp8_kn, offset = 2048, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 7, kind = memory, arg = 1, role = weight_fp8_kn, offset = 3072, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice_11 = tensor.extract_slice %pack_9[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_12 = tensor.extract_slice %pack_10[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %30 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_11, %extracted_slice_12 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%25 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_13 = tensor.extract_slice %pack_9[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_14 = tensor.extract_slice %pack_10[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %31 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_13, %extracted_slice_14 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%30 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %32 = tt.addptr %26, %cst_2 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %33 = tt.addptr %27, %cst_1 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %34 = tt.load %32 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %35 = tt.load %33 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %pack_15 = linalg.pack %34 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 8, kind = memory, arg = 0, role = activation_fp8, offset = 128, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 9, kind = memory, arg = 0, role = activation_fp8, offset = 160, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %pack_16 = linalg.pack %35 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 10, kind = memory, arg = 1, role = weight_fp8_kn, offset = 4096, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 11, kind = memory, arg = 1, role = weight_fp8_kn, offset = 5120, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice_17 = tensor.extract_slice %pack_15[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_18 = tensor.extract_slice %pack_16[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %36 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_17, %extracted_slice_18 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%31 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_19 = tensor.extract_slice %pack_15[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_20 = tensor.extract_slice %pack_16[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %37 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_19, %extracted_slice_20 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%36 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %38 = tt.addptr %32, %cst_2 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %39 = tt.addptr %33, %cst_1 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %40 = tt.load %38 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %41 = tt.load %39 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %pack_21 = linalg.pack %40 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 12, kind = memory, arg = 0, role = activation_fp8, offset = 192, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 13, kind = memory, arg = 0, role = activation_fp8, offset = 224, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %pack_22 = linalg.pack %41 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 14, kind = memory, arg = 1, role = weight_fp8_kn, offset = 6144, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 15, kind = memory, arg = 1, role = weight_fp8_kn, offset = 7168, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice_23 = tensor.extract_slice %pack_21[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_24 = tensor.extract_slice %pack_22[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %42 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_23, %extracted_slice_24 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%37 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_25 = tensor.extract_slice %pack_21[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_26 = tensor.extract_slice %pack_22[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    // expected-error @below {{keep_k_loop: a K-chain operand's slot index does not repeat with a fixed step after a fixed number of K steps}}
+    %43 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_25, %extracted_slice_26 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%42 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %expanded = tensor.expand_shape %43 [[0, 1, 2], [3]] output_shape [1, 1, 32, 32] : tensor<32x32xbf16> into tensor<1x1x32x32xbf16>
+    %unpack = linalg.unpack %expanded inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %20 {ttatlas.slot = #ttatlas.slot<index = 0, kind = memory, arg = 2, role = output_bf16, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>} : tensor<1x1x32x32xbf16> -> tensor<32x32xbf16>
+    %44 = arith.muli %2, %cst_0 : tensor<32x1xi32>
+    %45 = tt.splat %arg2 : !tt.ptr<bf16> -> tensor<32x1x!tt.ptr<bf16>>
+    %46 = tt.addptr %45, %44 : tensor<32x1x!tt.ptr<bf16>>, tensor<32x1xi32>
+    %47 = tt.broadcast %46 : tensor<32x1x!tt.ptr<bf16>> -> tensor<32x32x!tt.ptr<bf16>>
+    %48 = tt.broadcast %14 : tensor<1x32xi32> -> tensor<32x32xi32>
+    %49 = tt.addptr %47, %48 : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    tt.store %49, %unpack : tensor<32x32x!tt.ptr<bf16>>
+    tt.return
+  }
+}
+
+
+// -----
+
+// The same IR with all four A packs given the slot attributes of the first one, so A reads slots 0, 1, 0, 1, ...: the
+// stream does not move between periods (step 0) but reads two slots inside one, which the loop cannot hoist as one value.
+#map = affine_map<(d0, d1) -> ()>
+#map1 = affine_map<(d0, d1) -> (d0, d1)>
+#map2 = affine_map<(d0, d1, d2) -> (d0, d2)>
+#map3 = affine_map<(d0, d1, d2) -> (d1, d2)>
+#map4 = affine_map<(d0, d1, d2) -> (d0, d1)>
+module attributes {ttatlas.keep_k_loop = true} {
+  tt.func public @stuck_slots(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<bf16>) attributes {noinline = false} {
+    %cst = arith.constant 0.000000e+00 : bf16
+    %cst_0 = arith.constant dense<32> : tensor<32x1xi32>
+    %cst_1 = arith.constant dense<2048> : tensor<64x32xi32>
+    %cst_2 = arith.constant dense<64> : tensor<32x64xi32>
+    %cst_3 = arith.constant dense<32> : tensor<64x1xi32>
+    %cst_4 = arith.constant dense<256> : tensor<32x1xi32>
+    %0 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %1 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %3 = arith.muli %2, %cst_4 : tensor<32x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<f8E4M3FN> -> tensor<32x1x!tt.ptr<f8E4M3FN>>
+    %5 = tt.addptr %4, %3 : tensor<32x1x!tt.ptr<f8E4M3FN>>, tensor<32x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %7 = tt.broadcast %5 : tensor<32x1x!tt.ptr<f8E4M3FN>> -> tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %8 = tt.broadcast %6 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %9 = tt.addptr %7, %8 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %10 = tt.expand_dims %1 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %11 = arith.muli %10, %cst_3 : tensor<64x1xi32>
+    %12 = tt.splat %arg1 : !tt.ptr<f8E4M3FN> -> tensor<64x1x!tt.ptr<f8E4M3FN>>
+    %13 = tt.addptr %12, %11 : tensor<64x1x!tt.ptr<f8E4M3FN>>, tensor<64x1xi32>
+    %14 = tt.expand_dims %0 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %15 = tt.broadcast %13 : tensor<64x1x!tt.ptr<f8E4M3FN>> -> tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %16 = tt.broadcast %14 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %17 = tt.addptr %15, %16 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %18 = tt.load %9 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %19 = tt.load %17 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %20 = tensor.empty() : tensor<32x32xbf16>
+    %21 = linalg.generic {indexing_maps = [#map, #map1], iterator_types = ["parallel", "parallel"]} ins(%cst : bf16) outs(%20 : tensor<32x32xbf16>) {
+    ^bb0(%in: bf16, %out: bf16):
+      linalg.yield %in : bf16
+    } -> tensor<32x32xbf16>
+    %22 = tensor.empty() : tensor<1x2x32x32xf8E4M3FN>
+    %pack = linalg.pack %18 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 1, kind = memory, arg = 0, role = activation_fp8, offset = 32, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %23 = tensor.empty() : tensor<2x1x32x32xf8E4M3FN>
+    %pack_5 = linalg.pack %19 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 2, kind = memory, arg = 1, role = weight_fp8_kn, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 3, kind = memory, arg = 1, role = weight_fp8_kn, offset = 1024, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice = tensor.extract_slice %pack[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_6 = tensor.extract_slice %pack_5[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %24 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice, %extracted_slice_6 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%21 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_7 = tensor.extract_slice %pack[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_8 = tensor.extract_slice %pack_5[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %25 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_7, %extracted_slice_8 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%24 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %26 = tt.addptr %9, %cst_2 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %27 = tt.addptr %17, %cst_1 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %28 = tt.load %26 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %29 = tt.load %27 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %pack_9 = linalg.pack %28 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 1, kind = memory, arg = 0, role = activation_fp8, offset = 32, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %pack_10 = linalg.pack %29 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 6, kind = memory, arg = 1, role = weight_fp8_kn, offset = 2048, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 7, kind = memory, arg = 1, role = weight_fp8_kn, offset = 3072, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice_11 = tensor.extract_slice %pack_9[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_12 = tensor.extract_slice %pack_10[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %30 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_11, %extracted_slice_12 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%25 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_13 = tensor.extract_slice %pack_9[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_14 = tensor.extract_slice %pack_10[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %31 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_13, %extracted_slice_14 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%30 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %32 = tt.addptr %26, %cst_2 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %33 = tt.addptr %27, %cst_1 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %34 = tt.load %32 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %35 = tt.load %33 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %pack_15 = linalg.pack %34 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 1, kind = memory, arg = 0, role = activation_fp8, offset = 32, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %pack_16 = linalg.pack %35 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 10, kind = memory, arg = 1, role = weight_fp8_kn, offset = 4096, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 11, kind = memory, arg = 1, role = weight_fp8_kn, offset = 5120, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice_17 = tensor.extract_slice %pack_15[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_18 = tensor.extract_slice %pack_16[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %36 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_17, %extracted_slice_18 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%31 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_19 = tensor.extract_slice %pack_15[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_20 = tensor.extract_slice %pack_16[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %37 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_19, %extracted_slice_20 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%36 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %38 = tt.addptr %32, %cst_2 : tensor<32x64x!tt.ptr<f8E4M3FN>>, tensor<32x64xi32>
+    %39 = tt.addptr %33, %cst_1 : tensor<64x32x!tt.ptr<f8E4M3FN>>, tensor<64x32xi32>
+    %40 = tt.load %38 : tensor<32x64x!tt.ptr<f8E4M3FN>>
+    %41 = tt.load %39 : tensor<64x32x!tt.ptr<f8E4M3FN>>
+    %pack_21 = linalg.pack %40 inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %22 {ttatlas.slot = [#ttatlas.slot<index = 0, kind = memory, arg = 0, role = activation_fp8, offset = 0, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 1, kind = memory, arg = 0, role = activation_fp8, offset = 32, row_stride = 256, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<32x64xf8E4M3FN> -> tensor<1x2x32x32xf8E4M3FN>
+    %pack_22 = linalg.pack %41 inner_dims_pos = [1, 0] inner_tiles = [32, 32] into %23 {ttatlas.slot = [#ttatlas.slot<index = 14, kind = memory, arg = 1, role = weight_fp8_kn, offset = 6144, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>, #ttatlas.slot<index = 15, kind = memory, arg = 1, role = weight_fp8_kn, offset = 7168, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = true, host_dtype = f8E4M3FN, tile_dtype = f8E4M3FN>]} : tensor<64x32xf8E4M3FN> -> tensor<2x1x32x32xf8E4M3FN>
+    %extracted_slice_23 = tensor.extract_slice %pack_21[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_24 = tensor.extract_slice %pack_22[0, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %42 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_23, %extracted_slice_24 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%37 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %extracted_slice_25 = tensor.extract_slice %pack_21[0, 1, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<1x2x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    %extracted_slice_26 = tensor.extract_slice %pack_22[1, 0, 0, 0] [1, 1, 32, 32] [1, 1, 1, 1] : tensor<2x1x32x32xf8E4M3FN> to tensor<32x32xf8E4M3FN>
+    // expected-error @below {{keep_k_loop: a K-chain operand reads different slots in a period but does not move between periods}}
+    %43 = linalg.generic {indexing_maps = [#map2, #map3, #map4], iterator_types = ["parallel", "parallel", "reduction"]} ins(%extracted_slice_25, %extracted_slice_26 : tensor<32x32xf8E4M3FN>, tensor<32x32xf8E4M3FN>) outs(%42 : tensor<32x32xbf16>) {
+    ^bb0(%in: f8E4M3FN, %in_27: f8E4M3FN, %out: bf16):
+      %50 = arith.extf %in : f8E4M3FN to bf16
+      %51 = arith.extf %in_27 : f8E4M3FN to bf16
+      %52 = arith.mulf %50, %51 : bf16
+      %53 = arith.addf %out, %52 : bf16
+      linalg.yield %53 : bf16
+    } -> tensor<32x32xbf16>
+    %expanded = tensor.expand_shape %43 [[0, 1, 2], [3]] output_shape [1, 1, 32, 32] : tensor<32x32xbf16> into tensor<1x1x32x32xbf16>
+    %unpack = linalg.unpack %expanded inner_dims_pos = [0, 1] inner_tiles = [32, 32] into %20 {ttatlas.slot = #ttatlas.slot<index = 0, kind = memory, arg = 2, role = output_bf16, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>} : tensor<1x1x32x32xbf16> -> tensor<32x32xbf16>
+    %44 = arith.muli %2, %cst_0 : tensor<32x1xi32>
+    %45 = tt.splat %arg2 : !tt.ptr<bf16> -> tensor<32x1x!tt.ptr<bf16>>
+    %46 = tt.addptr %45, %44 : tensor<32x1x!tt.ptr<bf16>>, tensor<32x1xi32>
+    %47 = tt.broadcast %46 : tensor<32x1x!tt.ptr<bf16>> -> tensor<32x32x!tt.ptr<bf16>>
+    %48 = tt.broadcast %14 : tensor<1x32xi32> -> tensor<32x32xi32>
+    %49 = tt.addptr %47, %48 : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    tt.store %49, %unpack : tensor<32x32x!tt.ptr<bf16>>
+    tt.return
+  }
+}
