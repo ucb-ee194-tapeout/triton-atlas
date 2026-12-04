@@ -364,7 +364,9 @@ LogicalResult quantizeDots(ModuleOp module) {
       tta::emitUnsupported(
           matmul, "a quantized dot's accumulator must be +0 or another "
                   "quantized dot; only the chain's last step is rescaled, so a "
-                  "folded bias would be added unscaled");
+                  "bias in the accumulator (Triton folds an f32 acc + bias "
+                  "there) would be added unscaled; add the bias after a BF16 "
+                  "cast of the dot instead");
       return failure();
     }
   }

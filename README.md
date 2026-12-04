@@ -129,8 +129,9 @@ rule that gives an op its value is refused as not lowered yet.
 
 **FP8 dots.** The MXU multiplies FP8 E4M3 codes and reads out BF16.
 - `dot_bf16_operands="quantize_fp8"` packs each BF16 operand to FP8 with the exponent `dot_fp8_scales` gives its dot,
-  then multiplies the result by `2^(s_x+s_w)`. atlas-mlir's machine lowering packs with exponents -5 to 1 only, so an
-  exponent outside that range costs one exact power-of-two multiply before the pack.
+  then multiplies the result by `2^(s_x+s_w)`. A bias in the accumulator is refused, and Triton folds an f32 `acc +
+  bias` there, so add the bias after a BF16 cast: `acc.to(tl.bfloat16) + bias`. atlas-mlir's machine lowering packs with
+  exponents -5 to 1 only, so an exponent outside that range costs one exact power-of-two multiply before the pack.
 - `tl.dot_scaled` takes e4m3 operands and uint8 E8M0 scales, one per row of `a` and one per column of `b` (constant along
   K). The scales must be loaded straight from a kernel argument: the host packer turns them into BF16 tiles, and the
   kernel multiplies the result by the row tile, then the column tile. Other formats, `fast_math`, a nonzero `acc`, a

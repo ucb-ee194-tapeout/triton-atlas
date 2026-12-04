@@ -3,7 +3,8 @@
 // dot_bf16_operands = quantize_fp8 needs one dot_fp8_scales entry per BF16 tt.dot, keyed by the dot's loc: a dot
 // with no entry is refused at the dot, an entry that names no dot at the module. (Under the default `refuse`, a BF16
 // dot is refused outright: reject-dot.mlir.) Pass 5 refuses a K chain of quantized dots whose steps have different
-// s_x + s_w, and a quantized dot with a folded bias, since only the chain's last step is rescaled.
+// s_x + s_w, and a quantized dot that starts from a bias (Triton folds an f32 `acc + bias` into the dot), since only
+// the chain's last step is rescaled; this holds whatever fold_bias_into_dot says.
 
 // CHECK: k.py:5:5: error: atlas: unsupported tt.dot: has no dot_fp8_scales entry for loc k.py:5:5
 module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:9:9\22, \22s_x\22: 0, \22s_w\22: 0}]"} {
@@ -63,8 +64,8 @@ module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_s
 
 // -----
 
-// CHECK: k.py:90:5: error: atlas: unsupported linalg.matmul: a quantized dot's accumulator must be +0 or another quantized dot; only the chain's last step is rescaled, so a folded bias would be added unscaled
-module attributes {ttatlas.fold_bias_into_dot = true, ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:90:5\22, \22s_x\22: 0, \22s_w\22: 0}]"} {
+// CHECK: k.py:90:5: error: atlas: unsupported linalg.matmul: a quantized dot's accumulator must be +0 or another quantized dot; only the chain's last step is rescaled, so a bias in the accumulator (Triton folds an f32 acc + bias there) would be added unscaled; add the bias after a BF16 cast of the dot instead
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:90:5\22, \22s_x\22: 0, \22s_w\22: 0}]"} {
   tt.func public @folded_bias(%a0: !tt.ptr<bf16>, %b0: !tt.ptr<bf16>, %bias: !tt.ptr<bf16>, %c: !tt.ptr<bf16>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
     %row = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
