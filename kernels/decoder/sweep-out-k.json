@@ -1,0 +1,206 @@
+[
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 601572,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2847,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk64-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 624308,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2420,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk128-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 611124,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2294,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk32-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 543144,
+  "exact": true,
+  "mismatched": 0,
+  "words": 3907,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk64-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 523870,
+  "exact": true,
+  "mismatched": 0,
+  "words": 4196,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk128-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 513630,
+  "exact": true,
+  "mismatched": 0,
+  "words": 4036,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk32-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   1
+  ],
+  "programs": 1,
+  "cycles": 490968,
+  "exact": true,
+  "mismatched": 0,
+  "words": 7203,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk64-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   1
+  ],
+  "programs": 1,
+  "cycles": 473651,
+  "exact": true,
+  "mismatched": 0,
+  "words": 7748,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk128-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   1
+  ],
+  "programs": 1,
+  "cycles": 464883,
+  "exact": true,
+  "mismatched": 0,
+  "words": 7460,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn512-bk32-mxu1",
+  "BM": 32,
+  "BN": 512,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   0
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune.py:107:5: atlas: unsupported tt.store: overlapping store footprints"
+ },
+ {
+  "name": "bm32-bn512-bk64-mxu1",
+  "BM": 32,
+  "BN": 512,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   0
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune.py:107:5: atlas: unsupported tt.store: overlapping store footprints"
+ },
+ {
+  "name": "bm32-bn512-bk128-mxu1",
+  "BM": 32,
+  "BN": 512,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   0
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune.py:107:5: atlas: unsupported tt.store: overlapping store footprints"
+ }
+]

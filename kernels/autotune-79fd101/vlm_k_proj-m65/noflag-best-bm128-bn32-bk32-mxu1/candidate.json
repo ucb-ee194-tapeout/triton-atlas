@@ -1,0 +1,44 @@
+{
+ "workload": "vlm_k_proj-m65",
+ "role": "noflag-best",
+ "config": {
+  "BM": 128,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1"
+ },
+ "operands": "fp8 codes (float8_e4m3fn), add_rounding=rne",
+ "grid": [
+  1,
+  10
+ ],
+ "programs": 10,
+ "model_cycles": 1289090,
+ "byte_exact_vs_atlascc": true,
+ "needs_interlocked": false,
+ "fp8_pop_words": 0,
+ "program_words": 1763,
+ "md5": {
+  "program.bin": "fbb67b852bafea9705f2c00b005dbd5f",
+  "manifest.json": "2d59a1ca5b9ac1acbdaf144ee3a8b8ea"
+ },
+ "stack": {
+  "triton_atlas": "dev/fp8-load-fold 5d33aa8 = main 53180ad (atlas-mlir 79fd101 pin) + PR #27 (the fold does not touch FP8-code operands)",
+  "atlas_mlir_tools": "79fd101 (the TL100 atlas-mlir)",
+  "penguin_perfmodel": "bb2d5cd (rtl-numerics), run without --interlocked",
+  "triton": "b7ddcf8",
+  "atlascc_reference": "113e38a reference output (re-checked against the ac46752d1 native kits)"
+ },
+ "run": "UNITS=mxu1 OPERANDS=fp8 PENGUIN_PERFMODEL=<npu-model-rs> INTERLOCKED=<wrapper> .venv/bin/python kernel_source_tune.py vlm_k_proj-m65 <out>",
+ "manifest_note": "manifest.json has an added \"grid\" key; otherwise as the compiler emitted it",
+ "expected_sha256": "b608c6e4a758ce7b73db2ac9875b0dd9ab5ec5635b51713760de747f0d92828b",
+ "expected_source": "smolvla-linear/vlm_k_proj-m65/kit/reference/output_000.bin (atlascc's reference stage, no device program; atlascc 113e38a)",
+ "value_check": {
+  "kind": "byte-exact vs atlascc reference",
+  "triton_output_sha256": "b608c6e4a758ce7b73db2ac9875b0dd9ab5ec5635b51713760de747f0d92828b",
+  "pass": true
+ },
+ "builds_from_main_alone": "yes: rebuilt from triton-atlas main 53180ad (no PR #27), program.bin and manifest.json md5 identical (2026-12-04)",
+ "input_slots": 151,
+ "refused": "publish refused: kernel needs more input slots (151 > 128, deploy tile ABI); replaced by the -slots128 row (2026-12-04)"
+}

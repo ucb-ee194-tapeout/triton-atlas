@@ -1,0 +1,27 @@
+{
+  "sizes": {
+    "chip": {
+      "loads": [
+        {
+          "address": 2147483648,
+          "file_bytes": 50376,
+          "memory_bytes": 54576,
+          "flags": 7
+        },
+        {
+          "address": 2415919104,
+          "file_bytes": 837696,
+          "memory_bytes": 837696,
+          "flags": 6
+        },
+        {
+          "address": 2416756800,
+          "file_bytes": 1456416,
+          "memory_bytes": 1456416,
+          "flags": 4
+        }
+      ],
+      "sha256": "e8c0c70bf0a1dd8c91c2cb10b6b47cac4c1633a3e85ee3e47c1cc49dfafe1146"
+    }
+  }
+}

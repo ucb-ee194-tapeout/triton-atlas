@@ -1,0 +1,206 @@
+{
+  "backend": "qualified_native",
+  "build": {
+    "adapter_header_sha256": "c480357272933ff297c591d0c70edae29f22a9dd1ab136ba13e8d250d4b81692",
+    "command": [
+      "/bwrcq/C/jonathan.l/bringup/atlascc/.atlascc/install.ta61bi9x/bin/gcc",
+      "-O2",
+      "-std=c11",
+      "-shared",
+      "-fPIC",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-I",
+      "/bwrcq/C/jonathan.l/bringup/build/full-flow/k32-triton-b-mm-ov79-fix-tl100/bundle/application/handoff",
+      "/bwrcq/C/jonathan.l/bringup/build/full-flow/k32-triton-b-mm-ov79-fix-tl100/bundle/application/handoff/capsule_combined.c",
+      "/bwrcq/C/jonathan.l/bringup/build/full-flow/k32-triton-b-mm-ov79-fix-tl100/exact/model-shim.c",
+      "/bwrcq/C/jonathan.l/bringup/build/full-flow/k32-triton-b-mm-ov79-fix-tl100/bundle/application/handoff/atlas_phase_2.native.o",
+      "-lm",
+      "-o",
+      "/bwrcq/C/jonathan.l/bringup/build/full-flow/k32-triton-b-mm-ov79-fix-tl100/exact/application.so"
+    ],
+    "compiler_version": "gcc (conda-forge gcc 15.3.0-7) 15.3.0",
+    "generated_header_sha256": "c8532c264e3f02c5f701e2f5e50d761ea96ff6b5f936ddb0c4bfbae7bb2d2b6b",
+    "generated_source_sha256": "56819c70f707f3bef7c6307914c2b494193391161e9dc89e3765c56f0002e612",
+    "host_phases": {
+      "atlas_phase_2.native.o": "cf6b9f959147ab27394511868703899bec679a3cb8eace2dd6608b4ca818a402"
+    },
+    "library_sha256": "a460820625c71943b6ecddf2d9bf630de8d47834f3f319f169d4cd8ddfd40850",
+    "shim_sha256": "438961ff20981a0afcd42f32d851cbe8e474166e58683dcc6b320b963e4d57b0"
+  },
+  "bundle_manifest_sha256": "56860fb6728a1dd8f6bd03c91e9ad1864bd2c10de4535ed2ac7db2365f19a5ce",
+  "byte_flip": {
+    "address": 2415930432,
+    "after_byte": 53,
+    "before_byte": 181,
+    "changed_byte_count": 1,
+    "input_after_sha256": "1554a8fb117948d8ac10b53b9562ef5d2107f6c0547dfc15818dea3549217468",
+    "input_before_sha256": "303ee345ccb4d40ed1f1e49178932b21f5a0421991f60ebcd5c1b37df0b8bf1c",
+    "input_byte_offset": 0,
+    "input_index": 0,
+    "input_name": "arg3",
+    "window_after_sha256": "d74ad99a22357a956f6ae667d7ed12c2eab918f3a81c42757f1a0ef80639490f",
+    "window_before_sha256": "c76f00f5f965544820ea63a90a126bbd14b34afda4f28f59d29eec0b97f9f102",
+    "window_byte_offset": 11328,
+    "xor_mask": 128
+  },
+  "checker_sha256": "bd933d9e5b7c335c08549ca6fc2d8a7d08df4f848fccff1d22bd43a9f03030b6",
+  "independent_expected_unchanged": true,
+  "instruction_images": [
+    {
+      "bytes": 168,
+      "path": "tiles/0/program.bin",
+      "sha256": "212ad3d24eceee8644a05b417454d257480058a82e2620352e09da8917d84a31"
+    }
+  ],
+  "mapping": {
+    "address": 2415919104,
+    "bytes": 1879048192,
+    "flags": "MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE"
+  },
+  "model_checkout": {
+    "clean": true,
+    "expected_revision": "b97b2f5a97e432141c4ef8504bec396651d77a8f",
+    "package": "/bwrcq/C/jonathan.l/bringup/atlascc/sources/npu_model/npu_model",
+    "revision": "b97b2f5a97e432141c4ef8504bec396651d77a8f",
+    "root": "/bwrcq/C/jonathan.l/bringup/atlascc/sources/npu_model",
+    "status_porcelain": ""
+  },
+  "model_revision": "b97b2f5a97e432141c4ef8504bec396651d77a8f",
+  "negative": {
+    "bind_status": 0,
+    "case": "negative",
+    "dma": {
+      "bounds_checked_before_execution": true,
+      "bytes": {
+        "load": 2048,
+        "store": 2048
+      },
+      "commands": {
+        "load": 2,
+        "store": 1
+      },
+      "ordered_events_sha256": "86cd1ded8eb59c41b8731a8dfcb7df9999dbe79cfa6fbc850b5d815eb263b0ba",
+      "scope": "every executed DMA_LOAD and DMA_STORE",
+      "spans": {
+        "load": {
+          "end": 2415922176,
+          "first": 2415919104
+        },
+        "store": {
+          "end": 2415925248,
+          "first": 2415923200
+        }
+      }
+    },
+    "elapsed_seconds": 0.37211698666214943,
+    "first_mismatch": {
+      "actual_byte": 84,
+      "actual_word_hex": "543f0000",
+      "address": 2415932480,
+      "byte_offset": 0,
+      "expected_byte": 87,
+      "expected_word_hex": "573f0000",
+      "name": "op3_0",
+      "output_index": 0,
+      "word_index": 0
+    },
+    "host_counters": {
+      "image_loads": 1,
+      "image_reuses": 0,
+      "imem_words_written": 42,
+      "launches": 1
+    },
+    "immutable_buffers_unchanged": true,
+    "launch_count": 1,
+    "outputs": [
+      {
+        "address": 2415932480,
+        "bytes": 2048,
+        "exact": false,
+        "expected_sha256": "6a7ebc756dc868accf5e0cd720332735a3bd3771435f8439671f7b16f891e9b9",
+        "index": 0,
+        "mismatched_bytes": 21,
+        "name": "op3_0",
+        "path": "output_000.bin",
+        "role": "public_output",
+        "sha256": "ca0790a399a3173e12a7e5132313a56b0e9842a9177e60b6a4b7a32ccc892bcf"
+      }
+    ],
+    "public_buffers_hashed_at_published_addresses": true,
+    "result": "MISMATCH",
+    "run_status": 0,
+    "runtime_path": "execution/runtime.json",
+    "runtime_sha256": "6a379fec9abcccc7ff095d9cf5ea766df702d6d7717eceafef88201857ebfa4a",
+    "schema": "atlas.model_case.v1",
+    "total_instructions": 42
+  },
+  "positive": {
+    "bind_status": 0,
+    "case": "positive",
+    "dma": {
+      "bounds_checked_before_execution": true,
+      "bytes": {
+        "load": 2048,
+        "store": 2048
+      },
+      "commands": {
+        "load": 2,
+        "store": 1
+      },
+      "ordered_events_sha256": "86cd1ded8eb59c41b8731a8dfcb7df9999dbe79cfa6fbc850b5d815eb263b0ba",
+      "scope": "every executed DMA_LOAD and DMA_STORE",
+      "spans": {
+        "load": {
+          "end": 2415922176,
+          "first": 2415919104
+        },
+        "store": {
+          "end": 2415925248,
+          "first": 2415923200
+        }
+      }
+    },
+    "elapsed_seconds": 0.44870451278984547,
+    "first_mismatch": null,
+    "host_counters": {
+      "image_loads": 1,
+      "image_reuses": 0,
+      "imem_words_written": 42,
+      "launches": 1
+    },
+    "immutable_buffers_unchanged": true,
+    "launch_count": 1,
+    "outputs": [
+      {
+        "address": 2415932480,
+        "bytes": 2048,
+        "exact": true,
+        "expected_sha256": "6a7ebc756dc868accf5e0cd720332735a3bd3771435f8439671f7b16f891e9b9",
+        "index": 0,
+        "mismatched_bytes": 0,
+        "name": "op3_0",
+        "path": "output_000.bin",
+        "role": "public_output",
+        "sha256": "6a7ebc756dc868accf5e0cd720332735a3bd3771435f8439671f7b16f891e9b9"
+      }
+    ],
+    "public_buffers_hashed_at_published_addresses": true,
+    "result": "EXACT",
+    "run_status": 0,
+    "runtime_path": "execution/runtime.json",
+    "runtime_sha256": "46dc271eba256894e7a61812a0d09c9026252f433d26e13567075e78a5a6ebfe",
+    "schema": "atlas.model_case.v1",
+    "total_instructions": 42
+  },
+  "qualification_sha256": {
+    "memory-qualification.json": "d3391248c5f4033fd94bcc824839fe98a0f133fe4c734250ff7e5404a46e4979",
+    "qualification.json": "fd9dcde48fdd4a17584202aa34483b5328e3a8811f6f412bf2ee1b7ca01f452d"
+  },
+  "same_application_library": true,
+  "same_instruction_images": true,
+  "schema": "atlas.model_check.v1",
+  "scope": "unchanged authenticated source export fixture zero; no hardware claim",
+  "status": "PASS"
+}

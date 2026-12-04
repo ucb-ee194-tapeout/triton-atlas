@@ -1,0 +1,186 @@
+{
+  "schema": "atlas.deployment_memory.v1",
+  "soc": {
+    "identity": "firesim-atlas-tl100",
+    "sha256": "6992d99de26cde92389bdd4aa4dc854c83ee2fff3463a14e8b908d8297defff8",
+    "kit_member": "bench/soc.json"
+  },
+  "ddr": {
+    "address": 2147483648,
+    "bytes": 2147483648
+  },
+  "host_reservation": {
+    "address": 2147483648,
+    "bytes": 268435456,
+    "basis": "fixed device ABI window following the linked host"
+  },
+  "host": {
+    "address": 2147483648,
+    "bytes": 268435456,
+    "declared_reservations": [
+      {
+        "bytes": 8192,
+        "name": "stack"
+      },
+      {
+        "bytes": 0,
+        "name": "heap"
+      }
+    ],
+    "measurement": "measured_sections",
+    "usable_bytes": 268435456
+  },
+  "host_symbols": {
+    "__heap_start": 2147597488,
+    "__heap_end": 2147597488,
+    "__stack_start": 2147597488,
+    "__stack_end": 2147605680,
+    "__sp": 2147605680
+  },
+  "window": {
+    "address": 2415919104,
+    "bytes": 1879048192
+  },
+  "allocations": [
+    {
+      "address": 2416103424,
+      "alignment": 64,
+      "bytes": 1056832,
+      "name": "workspace",
+      "role": "application_workspace"
+    },
+    {
+      "address": 2417160256,
+      "alignment": 64,
+      "bytes": 32768,
+      "name": "input:arg18",
+      "role": "public_input"
+    },
+    {
+      "address": 2417193024,
+      "alignment": 64,
+      "bytes": 32768,
+      "name": "output:op161_0",
+      "role": "public_output"
+    },
+    {
+      "address": 2417225792,
+      "alignment": 64,
+      "bytes": 2780672,
+      "name": "parameters",
+      "role": "immutable_parameters"
+    }
+  ],
+  "sections": [
+    {
+      "name": ".text",
+      "type": 1,
+      "flags": 6,
+      "size": 28330,
+      "alignment": 16,
+      "address": 2147483648
+    },
+    {
+      "name": ".rodata",
+      "type": 1,
+      "flags": 2,
+      "size": 53724,
+      "alignment": 16,
+      "address": 2147511984
+    },
+    {
+      "name": ".data",
+      "type": 1,
+      "flags": 3,
+      "size": 136,
+      "alignment": 64,
+      "address": 2147565760
+    },
+    {
+      "name": ".bss",
+      "type": 8,
+      "flags": 3,
+      "size": 31584,
+      "alignment": 16,
+      "address": 2147565904
+    },
+    {
+      "name": ".window",
+      "type": 1,
+      "flags": 3,
+      "size": 1306688,
+      "alignment": 1,
+      "address": 2415919104
+    },
+    {
+      "name": ".atlas_parameters",
+      "type": 1,
+      "flags": 2,
+      "size": 2780672,
+      "alignment": 1,
+      "address": 2417225792
+    },
+    {
+      "name": ".atlas_images",
+      "type": 1,
+      "flags": 2,
+      "size": 10768,
+      "alignment": 16,
+      "address": 2420006464
+    }
+  ],
+  "instruction_images": {
+    "49d3da7fe6aabb1af61757b2244f674746b61aeeceda6badb8836265ed86a07e": {
+      "address": 2420012896,
+      "bytes": 4336
+    },
+    "68096b8962c845b360eeefd229048e160894210fd99e4025344cc2c2bd3fae91": {
+      "address": 2420009880,
+      "bytes": 152
+    },
+    "c2ed310a3315878c458bbd55f1c2fd14d06f8b5f881aceefc4180009aba00268": {
+      "address": 2420010256,
+      "bytes": 2636
+    },
+    "e9e679cb99c3a5b5a6b12f7c04c7ae295dc5a3851c88885929b0e660a9899b40": {
+      "address": 2420006464,
+      "bytes": 3416
+    },
+    "f8496415ec00356be9b8754b82c0550d70daa3d254e6fb1851f8e59aac4d7b01": {
+      "address": 2420010032,
+      "bytes": 220
+    }
+  },
+  "loads": [
+    {
+      "address": 2147483648,
+      "file_bytes": 82248,
+      "memory_bytes": 113840,
+      "flags": 7,
+      "file_offset": 4096
+    },
+    {
+      "address": 2415919104,
+      "file_bytes": 1306688,
+      "memory_bytes": 1306688,
+      "flags": 6,
+      "file_offset": 90112
+    },
+    {
+      "address": 2417225792,
+      "file_bytes": 2791440,
+      "memory_bytes": 2791440,
+      "flags": 4,
+      "file_offset": 1396800
+    }
+  ],
+  "parameters": {
+    "address": 2417225792,
+    "alignment": 64,
+    "bytes": 2780672,
+    "name": "parameters",
+    "path": "handoff/parameters.bin",
+    "role": "immutable_parameters",
+    "sha256": "85195323e56f0b95f7a7f41d271d5bf38ee928cd7d86313dd46e1ae646b67206"
+  }
+}

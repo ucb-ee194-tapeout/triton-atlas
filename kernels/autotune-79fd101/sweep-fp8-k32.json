@@ -1,0 +1,20 @@
+[
+ {
+  "name": "bm32-bn32-bk32-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   1
+  ],
+  "programs": 1,
+  "cycles": 9534,
+  "exact": true,
+  "mismatched": 0,
+  "words": 312,
+  "errata_ok": true,
+  "needs_interlocked": false
+ }
+]

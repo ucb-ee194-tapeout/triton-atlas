@@ -1,0 +1,589 @@
+{
+  "binding_sha256": "14626033960047bfc58c0598707e0a8a561dec2b82050b057ee002fbfc2273cf",
+  "deployment": {
+    "allocations": [
+      {
+        "address": 2416046080,
+        "alignment": 64,
+        "bytes": 104016,
+        "name": "workspace",
+        "role": "application_workspace"
+      },
+      {
+        "address": 2416150144,
+        "alignment": 64,
+        "bytes": 124800,
+        "name": "input:arg2",
+        "role": "public_input"
+      },
+      {
+        "address": 2416274944,
+        "alignment": 64,
+        "bytes": 41600,
+        "name": "output:op1_0",
+        "role": "public_output"
+      },
+      {
+        "address": 2416316544,
+        "alignment": 64,
+        "bytes": 308480,
+        "name": "parameters",
+        "role": "immutable_parameters"
+      }
+    ],
+    "calls": [
+      {
+        "placement": "host"
+      },
+      {
+        "launches_per_invocation": 30,
+        "placement": "accelerator"
+      }
+    ],
+    "hash_ranges": [
+      {
+        "address": 2416274944,
+        "alignment": 64,
+        "bytes": 41600,
+        "endianness": "little",
+        "id": "op1_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op1_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            65,
+            320
+          ]
+        }
+      }
+    ],
+    "host_allocation": {
+      "address": 2147483648,
+      "bytes": 268435456,
+      "declared_reservations": [
+        {
+          "bytes": 8192,
+          "name": "stack"
+        },
+        {
+          "bytes": 0,
+          "name": "heap"
+        }
+      ],
+      "measurement": "measured_sections",
+      "usable_bytes": 268435456
+    },
+    "host_linker_abi": "symbolic_reservations_v1",
+    "host_map": {
+      "csr_address": 262144,
+      "imem_address": 131072,
+      "imem_bytes": 131072
+    },
+    "inputs": [
+      {
+        "address": 2416150144,
+        "alignment": 64,
+        "bytes": 124800,
+        "endianness": "little",
+        "id": "arg2",
+        "index": 0,
+        "layout": "dense",
+        "name": "input:arg2",
+        "ownership": "caller",
+        "path": "inputs/input_000.bin",
+        "role": "public_input",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            65,
+            960
+          ]
+        }
+      }
+    ],
+    "max_polls": 10000000,
+    "outputs": [
+      {
+        "address": 2416274944,
+        "alignment": 64,
+        "bytes": 41600,
+        "endianness": "little",
+        "id": "op1_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op1_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            65,
+            320
+          ]
+        }
+      }
+    ],
+    "parameters": {
+      "address": 2416316544,
+      "alignment": 64,
+      "bytes": 308480,
+      "name": "parameters",
+      "path": "handoff/parameters.bin",
+      "role": "immutable_parameters",
+      "sha256": "5a8a1ed81396120c0faa472a2b01d546fdf0ab575499e1d9bb033323292e8444"
+    },
+    "placement": "oot_fixed_window",
+    "provider": {
+      "allocation_alignment": 64,
+      "host_allocation": {
+        "address": 2147483648,
+        "bytes": 268435456,
+        "declared_reservations": [
+          {
+            "bytes": 8192,
+            "name": "stack"
+          },
+          {
+            "bytes": 0,
+            "name": "heap"
+          }
+        ],
+        "measurement": "measured_sections",
+        "usable_bytes": 268435456
+      },
+      "host_map": {
+        "csr_address": 262144,
+        "imem_address": 131072,
+        "imem_bytes": 131072
+      },
+      "image_section": ".atlas_images",
+      "images": [
+        {
+          "bytes": 2380,
+          "capacity_bytes": 131072,
+          "imem_offset_bytes": 0,
+          "path": "tiles/0/program.bin",
+          "sha256": "8f3e3934cf7c88c87239cdd6043cccea9b68e18e1f0e7da22d666e9b379381d9",
+          "upload_convention": "counted_ensure_loaded"
+        }
+      ],
+      "parameter_section": ".atlas_parameters",
+      "reservations": [
+        {
+          "address": 2415919104,
+          "bytes": 1024,
+          "name": "tiles/0/0"
+        },
+        {
+          "address": 2415921152,
+          "bytes": 1024,
+          "name": "tiles/0/1"
+        },
+        {
+          "address": 2415923200,
+          "bytes": 1024,
+          "name": "tiles/0/2"
+        },
+        {
+          "address": 2415925248,
+          "bytes": 1024,
+          "name": "tiles/0/3"
+        },
+        {
+          "address": 2415927296,
+          "bytes": 1024,
+          "name": "tiles/0/4"
+        },
+        {
+          "address": 2415929344,
+          "bytes": 1024,
+          "name": "tiles/0/5"
+        },
+        {
+          "address": 2415931392,
+          "bytes": 1024,
+          "name": "tiles/0/6"
+        },
+        {
+          "address": 2415933440,
+          "bytes": 1024,
+          "name": "tiles/0/7"
+        },
+        {
+          "address": 2415935488,
+          "bytes": 1024,
+          "name": "tiles/0/8"
+        },
+        {
+          "address": 2415937536,
+          "bytes": 1024,
+          "name": "tiles/0/9"
+        },
+        {
+          "address": 2415939584,
+          "bytes": 1024,
+          "name": "tiles/0/10"
+        },
+        {
+          "address": 2415941632,
+          "bytes": 1024,
+          "name": "tiles/0/11"
+        },
+        {
+          "address": 2415943680,
+          "bytes": 1024,
+          "name": "tiles/0/12"
+        },
+        {
+          "address": 2415945728,
+          "bytes": 1024,
+          "name": "tiles/0/13"
+        },
+        {
+          "address": 2415947776,
+          "bytes": 1024,
+          "name": "tiles/0/14"
+        },
+        {
+          "address": 2415949824,
+          "bytes": 1024,
+          "name": "tiles/0/15"
+        },
+        {
+          "address": 2415951872,
+          "bytes": 1024,
+          "name": "tiles/0/16"
+        },
+        {
+          "address": 2415953920,
+          "bytes": 1024,
+          "name": "tiles/0/17"
+        },
+        {
+          "address": 2415955968,
+          "bytes": 1024,
+          "name": "tiles/0/18"
+        },
+        {
+          "address": 2415958016,
+          "bytes": 1024,
+          "name": "tiles/0/19"
+        },
+        {
+          "address": 2415960064,
+          "bytes": 1024,
+          "name": "tiles/0/20"
+        },
+        {
+          "address": 2415962112,
+          "bytes": 1024,
+          "name": "tiles/0/21"
+        },
+        {
+          "address": 2415964160,
+          "bytes": 1024,
+          "name": "tiles/0/22"
+        },
+        {
+          "address": 2415966208,
+          "bytes": 1024,
+          "name": "tiles/0/23"
+        },
+        {
+          "address": 2415968256,
+          "bytes": 1024,
+          "name": "tiles/0/24"
+        },
+        {
+          "address": 2415970304,
+          "bytes": 1024,
+          "name": "tiles/0/25"
+        },
+        {
+          "address": 2415972352,
+          "bytes": 1024,
+          "name": "tiles/0/26"
+        },
+        {
+          "address": 2415974400,
+          "bytes": 1024,
+          "name": "tiles/0/27"
+        },
+        {
+          "address": 2415976448,
+          "bytes": 1024,
+          "name": "tiles/0/28"
+        },
+        {
+          "address": 2415978496,
+          "bytes": 1024,
+          "name": "tiles/0/29"
+        },
+        {
+          "address": 2415980544,
+          "bytes": 1024,
+          "name": "tiles/0/30"
+        },
+        {
+          "address": 2415982592,
+          "bytes": 1024,
+          "name": "tiles/0/31"
+        },
+        {
+          "address": 2415984640,
+          "bytes": 1024,
+          "name": "tiles/0/32"
+        },
+        {
+          "address": 2415986688,
+          "bytes": 1024,
+          "name": "tiles/0/33"
+        },
+        {
+          "address": 2415988736,
+          "bytes": 1024,
+          "name": "tiles/0/34"
+        },
+        {
+          "address": 2415990784,
+          "bytes": 1024,
+          "name": "tiles/0/35"
+        },
+        {
+          "address": 2415992832,
+          "bytes": 1024,
+          "name": "tiles/0/36"
+        },
+        {
+          "address": 2415994880,
+          "bytes": 1024,
+          "name": "tiles/0/37"
+        },
+        {
+          "address": 2415996928,
+          "bytes": 1024,
+          "name": "tiles/0/38"
+        },
+        {
+          "address": 2415998976,
+          "bytes": 1024,
+          "name": "tiles/0/39"
+        },
+        {
+          "address": 2416001024,
+          "bytes": 1024,
+          "name": "tiles/0/40"
+        },
+        {
+          "address": 2416003072,
+          "bytes": 1024,
+          "name": "tiles/0/41"
+        },
+        {
+          "address": 2416005120,
+          "bytes": 1024,
+          "name": "tiles/0/42"
+        },
+        {
+          "address": 2416007168,
+          "bytes": 1024,
+          "name": "tiles/0/43"
+        },
+        {
+          "address": 2416009216,
+          "bytes": 1024,
+          "name": "tiles/0/44"
+        },
+        {
+          "address": 2416011264,
+          "bytes": 1024,
+          "name": "tiles/0/45"
+        },
+        {
+          "address": 2416013312,
+          "bytes": 1024,
+          "name": "tiles/0/46"
+        },
+        {
+          "address": 2416015360,
+          "bytes": 1024,
+          "name": "tiles/0/47"
+        },
+        {
+          "address": 2416017408,
+          "bytes": 1024,
+          "name": "tiles/0/48"
+        },
+        {
+          "address": 2416019456,
+          "bytes": 1024,
+          "name": "tiles/0/49"
+        },
+        {
+          "address": 2416021504,
+          "bytes": 1024,
+          "name": "tiles/0/50"
+        },
+        {
+          "address": 2416023552,
+          "bytes": 1024,
+          "name": "tiles/0/51"
+        },
+        {
+          "address": 2416025600,
+          "bytes": 1024,
+          "name": "tiles/0/52"
+        },
+        {
+          "address": 2416027648,
+          "bytes": 1024,
+          "name": "tiles/0/53"
+        },
+        {
+          "address": 2416029696,
+          "bytes": 1024,
+          "name": "tiles/0/54"
+        },
+        {
+          "address": 2416031744,
+          "bytes": 1024,
+          "name": "tiles/0/55"
+        },
+        {
+          "address": 2416033792,
+          "bytes": 1024,
+          "name": "tiles/0/56"
+        },
+        {
+          "address": 2416035840,
+          "bytes": 1024,
+          "name": "tiles/0/57"
+        },
+        {
+          "address": 2416037888,
+          "bytes": 1024,
+          "name": "tiles/0/58"
+        },
+        {
+          "address": 2416039936,
+          "bytes": 1024,
+          "name": "tiles/0/59"
+        },
+        {
+          "address": 2416041984,
+          "bytes": 2048,
+          "name": "tiles/0/60"
+        },
+        {
+          "address": 2416044032,
+          "bytes": 2048,
+          "name": "tiles/0/61"
+        }
+      ],
+      "sys_clk_freq_hz": 500000000,
+      "window": {
+        "address": 2415919104,
+        "bytes": 1879048192
+      },
+      "window_section": ".atlas_window"
+    },
+    "schema": "merlin.onchip_deployment.v1",
+    "target_memory": {
+      "agfi": "agfi-01801609946571cda",
+      "base": 2147483648,
+      "capacity_bytes": 2147483648,
+      "evidence": "TL100 Golden Gate elaboration, build-rpmu-tethered-tl100.log: bring-up AXI memory [0x80000000, 0x480000000) and FASED MainMemory_1 16 GiB allocation.",
+      "profile": "firesim-atlas-tl100",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364"
+    },
+    "window": {
+      "address": 2415919104,
+      "bytes": 1879048192
+    },
+    "window_image_reserve_bytes": 2384,
+    "window_required_bytes": 705920
+  },
+  "expected_hashes": [
+    {
+      "bytes": 41600,
+      "name": "op1_0",
+      "role": "public_output",
+      "sha256": "b608c6e4a758ce7b73db2ac9875b0dd9ab5ec5635b51713760de747f0d92828b"
+    }
+  ],
+  "scope": "unchanged authenticated source export fixture zero; no hardware claim",
+  "window_sha256": "0d46ec4eac2e504b311a73635a0a5c91a1a5d9a96b208030c431fe235503c94d",
+  "bench": {
+    "entry_address": 2147483648
+  },
+  "runner": {
+    "schema": "atlas.kit.v1",
+    "record_tag": "ATLAS",
+    "target": "f2-pmu",
+    "pmu": {
+      "profile": "firesim-atlas-tl100",
+      "agfi": "agfi-01801609946571cda",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364",
+      "base": 266240,
+      "count": 228,
+      "bits": 64,
+      "headers_sha256": {
+        "tile_pmu_platform.h": "bf51cb39e7b67f38fd939335e82885ce225b3a9ff6f15383459f576e23f5c918",
+        "tile_pmu.h": "ebac0922ff3cd18b3853c4f39835bf9f7a09fe9f463ee5a5d566ff9ae39a345c",
+        "pmu_mmio.h": "915334b60198a7dc0a50a113c5b11971686971e4dea51e3e4e34841650ce2e6c"
+      }
+    }
+  },
+  "sizes": {
+    "chip": {
+      "loads": [
+        {
+          "address": 2147483648,
+          "file_bytes": 29512,
+          "memory_bytes": 40496,
+          "flags": 7
+        },
+        {
+          "address": 2415919104,
+          "file_bytes": 397440,
+          "memory_bytes": 397440,
+          "flags": 6
+        },
+        {
+          "address": 2416316544,
+          "file_bytes": 310860,
+          "memory_bytes": 310860,
+          "flags": 4
+        }
+      ],
+      "sha256": "58b291e0fb8ef43d7b9af2567d4f7c4a3d515e4094cd6e54d2ffd9ef263aa92d"
+    }
+  },
+  "bench_facts": {
+    "core_clock_hz": 500000000,
+    "receiver_baud": 115200,
+    "uart_divisor": 4339,
+    "requested_uart_baud": 115200,
+    "uart_divisor_basis": "predicted from configured clock and requested baud; not observed",
+    "mtime_hz": 500000,
+    "source": "declared by penguin_sophialake carriers firesim-tethered, unmeasured",
+    "carriers": [
+      "firesim-tethered"
+    ]
+  },
+  "platform_assumptions": {
+    "timeout_cycles": 12000000000,
+    "timeout_seconds": 24.0
+  },
+  "simulation_qualification": {
+    "memory-qualification.json": "d3391248c5f4033fd94bcc824839fe98a0f133fe4c734250ff7e5404a46e4979",
+    "qualification.json": "fd9dcde48fdd4a17584202aa34483b5328e3a8811f6f412bf2ee1b7ca01f452d"
+  }
+}

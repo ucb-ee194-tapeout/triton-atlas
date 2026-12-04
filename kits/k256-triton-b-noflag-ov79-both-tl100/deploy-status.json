@@ -1,0 +1,25 @@
+{
+  "status": "PACKAGED",
+  "completed": [
+    "admit",
+    "compile Atlas OOT application",
+    "measure",
+    "reference",
+    "objects",
+    "bind",
+    "exact",
+    "link",
+    "package"
+  ],
+  "settings": {
+    "clock_hz": 500000000,
+    "mtime_hz": 500000,
+    "uart_divisor": 4339,
+    "receiver_baud": 115200,
+    "carriers": [
+      "firesim-tethered"
+    ],
+    "clock_basis": "declared by penguin_sophialake carriers firesim-tethered, unmeasured"
+  },
+  "transport": "spi"
+}

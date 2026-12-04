@@ -1,0 +1,39 @@
+{
+ "workload": "k32-256x256",
+ "role": "tuned",
+ "config": {
+  "BM": 256,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1"
+ },
+ "operands": "fp8 codes (float8_e4m3fn), add_rounding=rne",
+ "grid": [
+  1,
+  2
+ ],
+ "programs": 2,
+ "model_cycles": 194350,
+ "byte_exact_vs_atlascc": true,
+ "needs_interlocked": true,
+ "fp8_pop_words": 0,
+ "program_words": 3515,
+ "md5": {
+  "program.bin": "a3df84cd803277860088d996e801b956",
+  "manifest.json": "91b557ebea099e6e584e51095249a450"
+ },
+ "stack": {
+  "triton_atlas": "main d799bbd (#31 bias_on_mxu default on)",
+  "penguin_perfmodel": "bb2d5cd rtl-numerics, interlocked wrapper (perf/npu-il)"
+ },
+ "run": "UNITS=mxu1 OPERANDS=fp8 PENGUIN_PERFMODEL=<npu-il> python kernel_source_tune.py k32-256x256 out (config list narrowed to 256/128/32)",
+ "manifest_note": "manifest.json has an added \"grid\" key; otherwise as the compiler emitted it",
+ "expected_sha256": "af67183572ba11c8e96cb3d0aadd1c2882d8c16da0e7a119b119ef211aee9018",
+ "expected_source": "k32-256x256/kit/reference/output_000.bin (atlascc's reference stage, no device program; atlascc 113e38a)",
+ "value_check": {
+  "kind": "byte-exact vs atlascc reference",
+  "triton_output_sha256": "af67183572ba11c8e96cb3d0aadd1c2882d8c16da0e7a119b119ef211aee9018",
+  "pass": true
+ },
+ "input_slots": 20
+}

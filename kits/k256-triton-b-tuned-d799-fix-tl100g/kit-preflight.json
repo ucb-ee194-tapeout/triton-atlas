@@ -1,0 +1,21 @@
+{
+  "settings": {
+    "clock_hz": 500000000,
+    "mtime_hz": 500000,
+    "uart_divisor": 4339,
+    "receiver_baud": 115200,
+    "carriers": [
+      "firesim-tethered"
+    ],
+    "clock_basis": "declared by penguin_sophialake carriers firesim-tethered, unmeasured"
+  },
+  "elf_sha256": "4464654d76cca643ad41ed150cee46ff03832c015fcc9a65cff3eed3ad7bbd10",
+  "negative_elf_sha256": "cfae1cf89b953d2e2f140688de45d0a916a2aad6da5c37373fe5d067d9aaf2b1",
+  "exact_receipt_sha256": "2e106d752352dcf242deb6d50a6fbab43619a873be3b0a84218d287482080f99",
+  "dry_inventory": false,
+  "dry_static_preflight": false,
+  "qualification": "diagnostic",
+  "checker_dry_run": false,
+  "transport_executed": false,
+  "scope": "offline packaging; no silicon execution evidence"
+}

@@ -1,0 +1,253 @@
+{
+  "binding_sha256": "0b7e00c2dd2666a5bef73ff23e4789ca524b72bccf1b8d41de4511a401a210fb",
+  "deployment": {
+    "allocations": [
+      {
+        "address": 2415937536,
+        "alignment": 64,
+        "bytes": 139280,
+        "name": "workspace",
+        "role": "application_workspace"
+      },
+      {
+        "address": 2416076864,
+        "alignment": 64,
+        "bytes": 16384,
+        "name": "input:arg3",
+        "role": "public_input"
+      },
+      {
+        "address": 2416093248,
+        "alignment": 64,
+        "bytes": 131072,
+        "name": "output:op1_0",
+        "role": "public_output"
+      },
+      {
+        "address": 2416224320,
+        "alignment": 64,
+        "bytes": 9728,
+        "name": "parameters",
+        "role": "immutable_parameters"
+      }
+    ],
+    "calls": [
+      {
+        "placement": "host"
+      },
+      {
+        "launches_per_invocation": 32,
+        "placement": "accelerator"
+      }
+    ],
+    "hash_ranges": [
+      {
+        "address": 2416093248,
+        "alignment": 64,
+        "bytes": 131072,
+        "endianness": "little",
+        "id": "op1_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op1_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            256
+          ]
+        }
+      }
+    ],
+    "host_allocation": {
+      "address": 2147483648,
+      "bytes": 268435456,
+      "declared_reservations": [
+        {
+          "bytes": 8192,
+          "name": "stack"
+        },
+        {
+          "bytes": 0,
+          "name": "heap"
+        }
+      ],
+      "measurement": "measured_sections",
+      "usable_bytes": 268435456
+    },
+    "host_linker_abi": "symbolic_reservations_v1",
+    "host_map": {
+      "csr_address": 262144,
+      "imem_address": 131072,
+      "imem_bytes": 131072
+    },
+    "inputs": [
+      {
+        "address": 2416076864,
+        "alignment": 64,
+        "bytes": 16384,
+        "endianness": "little",
+        "id": "arg3",
+        "index": 0,
+        "layout": "dense",
+        "name": "input:arg3",
+        "ownership": "caller",
+        "path": "inputs/input_000.bin",
+        "role": "public_input",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            32
+          ]
+        }
+      }
+    ],
+    "max_polls": 10000000,
+    "outputs": [
+      {
+        "address": 2416093248,
+        "alignment": 64,
+        "bytes": 131072,
+        "endianness": "little",
+        "id": "op1_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op1_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            256
+          ]
+        }
+      }
+    ],
+    "parameters": {
+      "address": 2416224320,
+      "alignment": 64,
+      "bytes": 9728,
+      "name": "parameters",
+      "path": "handoff/parameters.bin",
+      "role": "immutable_parameters",
+      "sha256": "c6ae40f2492535b271707a90f3dd564a2489a71ef7408a8fe671006a1a440c6c"
+    },
+    "placement": "oot_fixed_window",
+    "provider": {
+      "allocation_alignment": 64,
+      "host_allocation": {
+        "address": 2147483648,
+        "bytes": 268435456,
+        "declared_reservations": [
+          {
+            "bytes": 8192,
+            "name": "stack"
+          },
+          {
+            "bytes": 0,
+            "name": "heap"
+          }
+        ],
+        "measurement": "measured_sections",
+        "usable_bytes": 268435456
+      },
+      "host_map": {
+        "csr_address": 262144,
+        "imem_address": 131072,
+        "imem_bytes": 131072
+      },
+      "image_section": ".atlas_images",
+      "images": [
+        {
+          "bytes": 2852,
+          "capacity_bytes": 131072,
+          "imem_offset_bytes": 0,
+          "path": "tiles/0/program.bin",
+          "sha256": "08ac8734b79eb7dacbd8cd7b4eaabbf8a7480bce2f050cd606e69d03b4b91dd4",
+          "upload_convention": "counted_ensure_loaded"
+        }
+      ],
+      "parameter_section": ".atlas_parameters",
+      "reservations": [
+        {
+          "address": 2415919104,
+          "bytes": 1024,
+          "name": "tiles/0/0"
+        },
+        {
+          "address": 2415921152,
+          "bytes": 1024,
+          "name": "tiles/0/1"
+        },
+        {
+          "address": 2415923200,
+          "bytes": 1024,
+          "name": "tiles/0/2"
+        },
+        {
+          "address": 2415925248,
+          "bytes": 2048,
+          "name": "tiles/0/3"
+        },
+        {
+          "address": 2415927296,
+          "bytes": 2048,
+          "name": "tiles/0/4"
+        },
+        {
+          "address": 2415929344,
+          "bytes": 2048,
+          "name": "tiles/0/5"
+        },
+        {
+          "address": 2415931392,
+          "bytes": 2048,
+          "name": "tiles/0/6"
+        },
+        {
+          "address": 2415933440,
+          "bytes": 4096,
+          "name": "tiles/0/7"
+        }
+      ],
+      "sys_clk_freq_hz": 500000000,
+      "window": {
+        "address": 2415919104,
+        "bytes": 1879048192
+      },
+      "window_section": ".atlas_window"
+    },
+    "schema": "merlin.onchip_deployment.v1",
+    "target_memory": {
+      "agfi": "agfi-01801609946571cda",
+      "base": 2147483648,
+      "capacity_bytes": 2147483648,
+      "evidence": "TL100 Golden Gate elaboration, build-rpmu-tethered-tl100.log: bring-up AXI memory [0x80000000, 0x480000000) and FASED MainMemory_1 16 GiB allocation.",
+      "profile": "firesim-atlas-tl100",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364"
+    },
+    "window": {
+      "address": 2415919104,
+      "bytes": 1879048192
+    },
+    "window_image_reserve_bytes": 2864,
+    "window_required_bytes": 314944
+  },
+  "expected_hashes": [
+    {
+      "bytes": 131072,
+      "name": "op1_0",
+      "role": "public_output",
+      "sha256": "af67183572ba11c8e96cb3d0aadd1c2882d8c16da0e7a119b119ef211aee9018"
+    }
+  ],
+  "scope": "unchanged authenticated source export fixture zero; no hardware claim",
+  "window_sha256": "662a3b15260e11f2238ba8714023c4b81d2b0ab8431f55a60a04b8828ba4a00e"
+}

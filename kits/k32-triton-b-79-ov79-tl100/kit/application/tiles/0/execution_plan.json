@@ -1,0 +1,19 @@
+{
+  "input_addresses": [
+    2415919104,
+    2415921152,
+    2415923200,
+    2415925248
+  ],
+  "input_payload_bytes": [
+    1024,
+    1024,
+    2048,
+    2048
+  ],
+  "output_addresses": [
+    2415927296
+  ],
+  "output_bytes": 2048,
+  "schema": "atlas.oot.tile-abi.v1"
+}

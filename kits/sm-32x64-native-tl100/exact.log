@@ -1,0 +1,3 @@
+RUN positive
+RUN negative {"address": 2415967552, "after_byte": 189, "before_byte": 61, "changed_byte_count": 1, "input_after_sha256": "a5f846fc5f9f2593abf67de0f4a9c80418e796fe4d800ef6972a6562a3602315", "input_before_sha256": "5c41e2ef03b3c0ab7dd5032b76194451db7d1df966c329b5f3d5f5f03a8c048f", "input_byte_offset": 0, "input_index": 0, "input_name": "arg2", "window_after_sha256": "deeee45bc529afe682aeff00381a8307bc2c8039fcd53accc21830641ec4bbff", "window_before_sha256": "bb4f994b68a819db9bf3009b23c0abcd29e026810752152c8176a65a4e7e6165", "window_byte_offset": 48448, "xor_mask": 128}
+PASS positive EXACT; negative executed output MISMATCH

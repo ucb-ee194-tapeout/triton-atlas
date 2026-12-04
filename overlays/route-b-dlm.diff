@@ -1,0 +1,280 @@
+diff --color -ruN '--exclude=__pycache__' ov79dl/atlas_mlir_native/authored_application.py ov79dlm/atlas_mlir_native/authored_application.py
+--- ov79dl/atlas_mlir_native/authored_application.py	2026-12-04 08:05:47.000000000 -0800
++++ ov79dlm/atlas_mlir_native/authored_application.py	2026-12-04 08:56:30.000000000 -0800
+@@ -309,7 +309,7 @@
+     return "\n".join(calls)
+ 
+ 
+-def _triton_check(inputs, outputs, shape):
++def _triton_check(inputs, outputs, shape, sha=None):
+     """Check a kernel's slots against the placed contraction and return its grid (gx, gy, 1).
+ 
+     Placement (the minimal rule, recorded here): program id x walks 32-column tiles of the result (N) and y walks
+@@ -334,7 +334,7 @@
+         raise ValueError("the inserted kernel's outputs must be BF16 tiles")
+     # The grid is the kernel's own: the manifest's (else candidate.json's) [pid0, pid1] extents, as the kit lays out
+     # DRAM. Without one, the single-tile rule: x walks 32-column tiles of N and y walks 32-row tiles of M.
+-    grid = triton_region.grid() or (-(-n // 32), -(-m // 32), 1)
++    grid = triton_region.grid(sha) or (-(-n // 32), -(-m // 32), 1)
+     written = []
+     for pz in range(grid[2]):
+         for py in range(grid[1]):
+@@ -362,12 +362,13 @@
+     from . import triton_region
+ 
+     raw, manifest, inputs, outputs = triton_region.kernel(sha)
++    _TILE_KEY[index] = sha  # one shape-generic program can serve several kernels: later lookups go by this key
+     base, output_base = manifest["dram_base"]["input"], manifest["dram_base"]["output"]
+     if base != geometry.input_base or output_base != base + len(inputs) * triton_region.SLOT_BYTES:
+         raise ValueError(f"kernel DRAM bases {base:#x}/{output_base:#x} differ from the deployment's "
+                          f"{geometry.input_base:#x}/{geometry.input_base + len(inputs) * triton_region.SLOT_BYTES:#x}; "
+                          "recompile the kernel with matching dram_base")
+-    _triton_check(inputs, outputs, shape)
++    _triton_check(inputs, outputs, shape, sha)
+     if len(inputs) > geometry.input_slots or len(raw) % 4 or len(raw) > geometry.imem_bytes:
+         raise ValueError("kernel needs more input slots, or an image that is not whole words within instruction memory")
+     words = [f"{int.from_bytes(raw[i:i + 4], 'little'):08x}" for i in range(0, len(raw), 4)]
+@@ -433,6 +434,17 @@
+     memcpy(bytes, (const uint8_t *)host + offset, 1024);
+     return 0;
+   }
++  if (s->fp8_tile && !s->transposed && !s->vector && s->col_stride == 1 && mode == 0 && s->block[0] == 0 &&
++      s->block[1] == 0 && s->block[2] == 32 && s->block[3] == 32) {
++    /* Row copy (as native's atlas_panel): other fills the tile, then each valid row is one memcpy of its columns. */
++    memset(bytes, (int)s->other, 1024);
++    for (int r = valid[0]; r < valid[2]; ++r) {
++      const int64_t i = offset + (int64_t)r * s->row_stride + valid[1];
++      if (valid[3] > valid[1] && (i < 0 || i + (valid[3] - valid[1]) > count)) return -3;
++      memcpy(bytes + r * 32 + valid[1], (const uint8_t *)host + i, (size_t)(valid[3] - valid[1]));
++    }
++    return 0;
++  }
+   if (!(s->vector && !s->transposed && !s->fp8_tile)) memset(tile, 0, sizeof tile);
+   if (!s->vector) {
+     for (int r = s->block[0]; r < s->block[2]; ++r)
+@@ -516,6 +528,9 @@
+ 
+ 
+ _BIAS_ROUTE_ROLES = ("bias_pieces_fp8", "bias_unshift_bf16", "bias_shift_bf16", "scale_shifted_bf16")
++_PRE_EMITTED = set()
++_PACKER_DONE = []  # tile indexes whose slot tables are emitted (the first also emits the packer)
++_TILE_KEY = {}    # tile index -> kernel key (program sha, plus a manifest suffix when programs are shared)
+ _TRITON_PRE = {}   # tile index -> input slots whose BF16 tile is prebuilt at publish
+ _TRITON_FAST = {}  # tile index -> input slot indices that took the memcpy path (reported)
+ 
+@@ -580,7 +595,14 @@
+                 f"{{{', '.join(pids(row) for row in s['valid_pid'])}}}, {int(s['other'] or 0)}, "
+                 f"{int(s in inputs and s['index'] in fast)}}}")
+     table = ",\n  ".join(slot(s) for s in (*inputs, *outs))
+-    return _TRITON_PACKER.replace("@INDEX@", str(index)).replace("@TABLE@", table)
++    if index in _PACKER_DONE:  # a tile shared by several calls: its slot table is already emitted
++        return ""
++    source = _TRITON_PACKER
++    if _PACKER_DONE:  # several kernels in one deployment: the type and the packer functions are emitted once
++        head, rest = source.split("static const atlas_slot atlas_region_slots_@INDEX@", 1)
++        source = "static const atlas_slot atlas_region_slots_@INDEX@" + rest.split("\n};\n", 1)[0] + "\n};\n"
++    _PACKER_DONE.append(index)
++    return source.replace("@INDEX@", str(index)).replace("@TABLE@", table)
+ 
+ 
+ def _triton_mm_function(shape, tile):
+@@ -588,11 +610,11 @@
+     epilogue (rescale, bias) is emitted unchanged by _linear. The result is the device output window, raw."""
+     from . import triton_region
+     index, raw, (ports, out_port) = tile
+-    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    _, manifest, inputs, outputs = triton_region.kernel(_TILE_KEY[index])
+     m, n, k, _ = shape
+     if sorted({s["arg"] for s in inputs}) != [0, 1]:
+         raise ValueError("a matmul-only kernel takes exactly the x and w host arguments")
+-    gx, gy, gz = _triton_check(inputs, outputs, shape)
++    gx, gy, gz = _triton_check(inputs, outputs, shape, _TILE_KEY[index])
+     if len(inputs) != 2 or len(outputs) != 1 or gx * gy * gz != 1:
+         return _triton_mm_grid_function(shape, tile, (gx, gy, gz))
+     widen = [int(s["host_dtype"] == "bf16") for s in inputs]
+@@ -627,7 +649,7 @@
+     tile position; every tile call then copies its window from the cache into ctx->result."""
+     from . import triton_region
+     index, raw, (ports, out_port) = tile
+-    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    _, manifest, inputs, outputs = triton_region.kernel(_TILE_KEY[index])
+     m, n, k, _ = shape
+     if m % 32 or n % 32 or k > 32:
+         raise ValueError("the grid matmul-only kernel needs M and N in whole 32x32 tiles and one K32 panel")
+@@ -695,9 +717,9 @@
+ """
+ 
+ 
+-def _triton_record(image):
++def _triton_record(image, index):
+     from . import triton_region
+-    _, manifest, _, _ = triton_region.kernel(sha256(image).hexdigest())
++    _, manifest, _, _ = triton_region.kernel(_TILE_KEY[index])
+     return dict(schema="atlas.triton-region.v1", program_sha256=sha256(image).hexdigest(), manifest=manifest)
+ 
+ 
+@@ -776,9 +798,9 @@
+     unpack its output slot. Host arguments by manifest `arg`: 0 x codes, 1 w codes, 2 scale (BF16 2^(sx+sw)), 3 bias."""
+     from . import triton_region
+     index, raw, (ports, out_port) = tile
+-    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    _, manifest, inputs, outputs = triton_region.kernel(_TILE_KEY[index])
+     m, n, k, _ = shape
+-    gx, gy, gz = _triton_check(inputs, outputs, shape)
++    gx, gy, gz = _triton_check(inputs, outputs, shape, _TILE_KEY[index])
+     args = sorted({s["arg"] for s in inputs if "arg" in s})
+     if args[:3] != [0, 1, 2]:
+         raise ValueError("a region kernel takes at least x, w and scale")
+@@ -819,6 +841,9 @@
+         pre_source = (f"static const uint8_t atlas_pre_tiles_{index}[{len(pre_tiles)}][{triton_region.SLOT_BYTES}] = {{\n  {arrays}}};\n"
+                       f"static const int16_t atlas_pre_{index}[{nin}][{cells}] = {{\n  {rows}}};\n")
+     _TRITON_PRE[index] = sorted({i for i, _ in pre})
++    if pre_tiles and index in _PRE_EMITTED:
++        raise ValueError("two calls share one Triton tile but each needs its own publish-time bias or scale tiles")
++    _PRE_EMITTED.add(index)
+     return _triton_slot_source(index, inputs, outputs, (gx, gy, gz), dict(enumerate(counts))) + pre_source + f"""
+ int {entry}(void *context, const void *const *inputs, void *const *outputs) {{
+   atlas_authored_context *ctx = context;
+@@ -1011,6 +1036,8 @@
+ 
+ 
+ def publish_application(mixed, design, out, *, clock, binaries, runtime, onchip=False, target_memory=None):
++    _PACKER_DONE.clear()
++    _PRE_EMITTED.clear()
+     adapter, manifest = mixed.adapter, mixed.manifest
+     geometry = TileABI.selected(design, binaries)
+     if onchip:
+@@ -1051,7 +1078,7 @@
+             _, _, kinputs, koutputs = triton_region.kernel(key[1])
+             if (region.bias is None) != (len({s["arg"] for s in kinputs if "arg" in s}) == 3):
+                 raise ValueError("the kernel's bias argument differs from the region's bias operand")
+-            grid = _triton_check(kinputs, koutputs, shape)
++            grid = _triton_check(kinputs, koutputs, shape, key[1])
+             calls[index]["launches_per_invocation"] = grid[0] * grid[1] * grid[2]
+             bias_constant = None
+             if region.bias is not None and reads[4] in adapter.constants:
+@@ -1157,7 +1184,7 @@
+     for index, (image, plan) in enumerate(zip(images, plans, strict=True)):
+         members[f"tiles/{index}/program.bin"] = image
+         if index in triton_tiles:
+-            members[f"tiles/{index}/triton-kernel.json"] = _triton_record(image)
++            members[f"tiles/{index}/triton-kernel.json"] = _triton_record(image, index)
+         members[f"tiles/{index}/execution_plan.json"] = plan
+     inventory = {name: _write(out, name, value) for name, value in members.items()}
+     _write(out, "manifest.json", {"schema": "atlas.oot.application.v1", "mixed_sha256": mixed.program_sha256,
+diff --color -ruN '--exclude=__pycache__' ov79dl/atlas_mlir_native/triton_region.py ov79dlm/atlas_mlir_native/triton_region.py
+--- ov79dl/atlas_mlir_native/triton_region.py	2026-12-04 08:05:47.000000000 -0800
++++ ov79dlm/atlas_mlir_native/triton_region.py	2026-12-04 08:41:05.000000000 -0800
+@@ -42,11 +42,75 @@
+     return Path(value).resolve() if value else None
+ 
+ 
++def folders():
++    """The kernel folders: the region folder itself, or (multi-region) its subfolders that hold a program.bin."""
++    folder = directory()
++    if folder is None or (folder / "program.bin").exists():
++        return [folder]
++    return sorted(f for f in folder.iterdir() if (f / "program.bin").exists())
++
++
++def key_of(folder, same_program=False):
++    """The kernel key: the program's sha256, plus a manifest suffix when several folders hold the same program."""
++    key = _sha(folder / "program.bin")
++    return key + "-" + hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest()[:12] if same_program else key
++
++
++def _keys():
++    shas = [_sha(f / "program.bin") for f in folders()]
++    return {key_of(f, shas.count(s) > 1): f for f, s in zip(folders(), shas)}
++
++
++def folder_for(sha):
++    if sha in _keys():
++        return _keys()[sha]
++    raise ValueError("kernel image differs from the one selected at capture")
++
++
++def _select_multi(saved, receipt):
++    """Multi-region: replace every no-bias, no-ReLU atlas.qlinear whose (M, K, N) matches a kernel folder's
++    candidate.json (M, K, N); the others stay native. Replaced nodes are logged to stderr."""
++    import sys
++    kernels = {}
++    for f in folders():
++        c = json.loads((f / "candidate.json").read_text())
++        kernels[(c["M"], c["K"], c["N"])] = f
++    graph = saved.graph
++    for node in list(graph.nodes):
++        if node.op != "call_function" or node.target is not torch.ops.atlas.qlinear.default or node.args[4] is not None:
++            continue
++        shape = list(node.args[0].meta["val"].shape)
++        key = (int(__import__("math").prod(shape[:-1])), shape[-1], int(node.meta["val"].shape[-1]))
++        if key not in kernels:
++            continue
++        kernel = next(k for k, f in _keys().items() if f == kernels[key])
++        x_codes, x_exp, w_codes, w_exp, bias = node.args[:5]
++        with graph.inserting_after(node):
++            new = graph.call_function(torch.ops.atlas.triton_region.default,
++                                      (x_codes, x_exp, w_codes, w_exp, None, kernel, False, "bfloat16", "atlas_e4m3"))
++        new.meta.update(node.meta)
++        node.replace_all_uses_with(new)
++        for spec in saved.graph_signature.output_specs:
++            if getattr(spec.arg, "name", None) == node.name:
++                spec.arg.name = new.name
++        name = node.name
++        graph.erase_node(node)
++        row, = [call for call in receipt["atlas"]["calls"] if call["node_id"] == name]
++        row.update(node_id=new.name, target=str(new.target), schema=str(new.target._schema),
++                   literals={"kernel": kernel, "relu": False, "out_dtype": "bfloat16", "weight_format": "atlas_e4m3",
++                             "bias": None},
++                   results=[{"index": 0, "dtype": "bfloat16", "shape": [int(d) for d in new.meta["val"].shape]}])
++        print(f"TRITON_REGION replaced {name} (M,K,N)={key} with {kernels[key].name} sha256 {kernel}", file=sys.stderr, flush=True)
++    graph.lint()
++    return saved, receipt
++
++
+ def mode():
+     """"mm" when the kernel manifest has two inputs (x, w): only the contraction is replaced (typed qlinear kept)."""
+     folder = directory()
+     if folder is None:
+         return None
++    folder = folders()[0]
+     slots = json.loads((folder / "manifest.json").read_text())["inputs"]
+     return "mm" if len({s["arg"] for s in slots if "arg" in s}) == 2 else "region"
+ 
+@@ -64,6 +128,8 @@
+     folder = directory()
+     if folder is None or mode() == "mm":
+         return saved, receipt
++    if not (folder / "program.bin").exists():
++        return _select_multi(saved, receipt)
+     kernel = _sha(folder / "program.bin")
+     graph = saved.graph
+     nargs = len({slot["arg"] for slot in json.loads((folder / "manifest.json").read_text())["inputs"] if "arg" in slot})
+@@ -130,11 +196,11 @@
+ 
+ def kernel(sha):
+     """(program bytes, manifest, input slots, output slots) of the kernel directory the typed op names."""
+-    folder = directory()
+-    if folder is None:
++    if directory() is None:
+         raise ValueError(f"the typed region needs {ENV} to name its kernel directory")
++    folder = folder_for(sha)
+     raw = (folder / "program.bin").read_bytes()
+-    if hashlib.sha256(raw).hexdigest() != sha:
++    if hashlib.sha256(raw).hexdigest() != sha.split("-")[0]:
+         raise ValueError("kernel image differs from the one selected at capture")
+     manifest = json.loads((folder / "manifest.json").read_text())
+     if manifest.get("version") not in SCHEMAS:
+@@ -147,10 +213,10 @@
+     return raw, manifest, inputs, outputs
+ 
+ 
+-def grid():
++def grid(sha=None):
+     """The kernel's launch grid [pid0 extent, pid1 extent] from manifest.json "grid", else candidate.json "grid" in the
+     same folder, else None. Candidate order matches the kit's DRAM layout: pid0 is the first id in offset_pid."""
+-    folder = directory()
++    folder = folder_for(sha) if sha else directory()
+     for name in ("manifest.json", "candidate.json"):
+         path = folder / name
+         if path.exists():

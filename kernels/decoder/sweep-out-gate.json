@@ -1,0 +1,206 @@
+[
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   88
+  ],
+  "programs": 88,
+  "cycles": 13234584,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2847,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk64-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   88
+  ],
+  "programs": 88,
+  "cycles": 13734776,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2420,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk128-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   88
+  ],
+  "programs": 88,
+  "cycles": 13444728,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2294,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk32-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   44
+  ],
+  "programs": 44,
+  "cycles": 11949168,
+  "exact": true,
+  "mismatched": 0,
+  "words": 3907,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk64-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   44
+  ],
+  "programs": 44,
+  "cycles": 11525140,
+  "exact": true,
+  "mismatched": 0,
+  "words": 4196,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk128-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   44
+  ],
+  "programs": 44,
+  "cycles": 11299860,
+  "exact": true,
+  "mismatched": 0,
+  "words": 4036,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk32-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   22
+  ],
+  "programs": 22,
+  "cycles": 10801296,
+  "exact": true,
+  "mismatched": 0,
+  "words": 7203,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk64-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   22
+  ],
+  "programs": 22,
+  "cycles": 10420322,
+  "exact": true,
+  "mismatched": 0,
+  "words": 7748,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk128-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   22
+  ],
+  "programs": 22,
+  "cycles": 10227426,
+  "exact": true,
+  "mismatched": 0,
+  "words": 7460,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn512-bk32-mxu1",
+  "BM": 32,
+  "BN": 512,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   11
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune.py:92:1: error: spill rewrite work limit reached (budget=spill-atlas-virtual.max-spills, limit=256, used=256, requested=1)"
+ },
+ {
+  "name": "bm32-bn512-bk64-mxu1",
+  "BM": 32,
+  "BN": 512,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   11
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune.py:92:1: error: spill rewrite work limit reached (budget=spill-atlas-virtual.max-spills, limit=256, used=256, requested=1)"
+ },
+ {
+  "name": "bm32-bn512-bk128-mxu1",
+  "BM": 32,
+  "BN": 512,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   11
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune.py:92:1: error: spill rewrite work limit reached (budget=spill-atlas-virtual.max-spills, limit=256, used=256, requested=1)"
+ }
+]

@@ -1,0 +1,434 @@
+[
+ {
+  "name": "bm32-bn32-bk32-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   16
+  ],
+  "programs": 32,
+  "cycles": 488576,
+  "exact": true,
+  "mismatched": 0,
+  "words": 194,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk64-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   16
+  ],
+  "programs": 32,
+  "cycles": 488576,
+  "exact": true,
+  "mismatched": 0,
+  "words": 194,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk128-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   16
+  ],
+  "programs": 32,
+  "cycles": 488576,
+  "exact": true,
+  "mismatched": 0,
+  "words": 194,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   8
+  ],
+  "programs": 16,
+  "cycles": 387168,
+  "exact": true,
+  "mismatched": 0,
+  "words": 365,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk64-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   8
+  ],
+  "programs": 16,
+  "cycles": 386736,
+  "exact": true,
+  "mismatched": 0,
+  "words": 333,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk128-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   8
+  ],
+  "programs": 16,
+  "cycles": 387104,
+  "exact": true,
+  "mismatched": 0,
+  "words": 312,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk32-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   4
+  ],
+  "programs": 8,
+  "cycles": 343176,
+  "exact": true,
+  "mismatched": 0,
+  "words": 650,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk64-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   4
+  ],
+  "programs": 8,
+  "cycles": 341712,
+  "exact": true,
+  "mismatched": 0,
+  "words": 573,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk128-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   4
+  ],
+  "programs": 8,
+  "cycles": 341816,
+  "exact": true,
+  "mismatched": 0,
+  "words": 592,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk32-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   2
+  ],
+  "programs": 4,
+  "cycles": 324752,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1411,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk64-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   2
+  ],
+  "programs": 4,
+  "cycles": 321972,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1273,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk128-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   2
+  ],
+  "programs": 4,
+  "cycles": 317068,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1104,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn32-bk32-mxu1",
+  "BM": 64,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 357872,
+  "exact": true,
+  "mismatched": 0,
+  "words": 338,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn32-bk64-mxu1",
+  "BM": 64,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 363072,
+  "exact": true,
+  "mismatched": 0,
+  "words": 314,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn32-bk128-mxu1",
+  "BM": 64,
+  "BN": 32,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 361696,
+  "exact": true,
+  "mismatched": 0,
+  "words": 298,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn64-bk32-mxu1",
+  "BM": 64,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 266656,
+  "exact": true,
+  "mismatched": 0,
+  "words": 527,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn64-bk64-mxu1",
+  "BM": 64,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 266584,
+  "exact": true,
+  "mismatched": 0,
+  "words": 474,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn64-bk128-mxu1",
+  "BM": 64,
+  "BN": 64,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 266680,
+  "exact": true,
+  "mismatched": 0,
+  "words": 457,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn128-bk32-mxu1",
+  "BM": 64,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 219204,
+  "exact": true,
+  "mismatched": 0,
+  "words": 916,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn128-bk64-mxu1",
+  "BM": 64,
+  "BN": 128,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 217540,
+  "exact": true,
+  "mismatched": 0,
+  "words": 808,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn128-bk128-mxu1",
+  "BM": 64,
+  "BN": 128,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 220920,
+  "exact": true,
+  "mismatched": 0,
+  "words": 777,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn256-bk32-mxu1",
+  "BM": 64,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 206036,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2609,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn256-bk64-mxu1",
+  "BM": 64,
+  "BN": 256,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 202464,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2302,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm64-bn256-bk128-mxu1",
+  "BM": 64,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 200990,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2094,
+  "errata_ok": true,
+  "needs_interlocked": false
+ }
+]

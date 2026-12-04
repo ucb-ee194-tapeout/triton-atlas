@@ -1,0 +1,2124 @@
+{
+  "compiler_decision_metadata_inputs": false,
+  "compiler_arithmetic_or_emitted_program_inputs": false,
+  "ordinary_framework_kernels_called": false,
+  "target_rules_sha256": "5835d5f55f5b4e08cf6335fa3f16a057af2a56d605ee6c0982eab8c4371a3dad",
+  "mode": "source_export",
+  "metadata": {
+    "schema": "atlas.authenticated_export.v1",
+    "already_quantized": true,
+    "quantized_sites": [
+      "linear"
+    ],
+    "operand_dtype": "f8E4M3",
+    "source_contract": {
+      "operand": {
+        "dtype": "f8E4M3",
+        "exponent_bits": 4,
+        "mantissa_bits": 3,
+        "bias": 7,
+        "exponent_range": [
+          1,
+          15
+        ],
+        "exponent_15_finite": true,
+        "finite_max": 448.0,
+        "min_normal": 0.015625,
+        "reserved_codes": [
+          127,
+          255
+        ],
+        "subnormal_flush": true,
+        "signed_zero": false,
+        "rounding": "rne",
+        "saturate": true,
+        "encoder": "ref_numerics.e4m3_vpack (fp8_e4m3.py:38-86, FP8Pack.scala:57-95)",
+        "notes": [
+          "0x7F / 0xFF (480) are clamped to 0x7E / 0xFE (448) (fp8_e4m3.py:84-85)",
+          "results below 2^-6 flush to +0 (code 0x00); the encoder never emits 0x80",
+          "BF16 zero / subnormal / NaN encode as 0x00; +-Inf saturate to +-448",
+          "operands are cast to BF16 (RNE) before encoding (hw_float_ops.py:89)"
+        ]
+      },
+      "scale": {
+        "encoding": "e8m0_exponent_int32",
+        "value": "real = e4m3(code) * 2^exp",
+        "reference_rule": "floor(log2(amax_bf16 / 256)), 0 when amax is 0 (hw_float_ops.py:38-57; ref_numerics.po2_scale_exp)",
+        "nc_rule": "NEW (algos/granularity.py): reference rule + 1 where amax > 448 * 2^s, i.e. ceil(log2(amax / 448))",
+        "amax": "max |x| in BF16 after nan_to_num(nan=0, posinf=0) over the reduction dims"
+      },
+      "accumulate": {
+        "unit": "MXU",
+        "exported_mode_accumulation": "framework",
+        "assumed_on_chip": "MXU inner-product tree (--mxu ipt, the reference author's choice; accum_backends) with BF16 readout",
+        "readout": "bf16",
+        "mxu": "ipt"
+      },
+      "sites": {
+        "linear": {
+          "kind": "linear",
+          "status": "quantized",
+          "weight_shape": [
+            320,
+            960
+          ],
+          "weight_dtype": "bfloat16",
+          "bias": null,
+          "weight": {
+            "codes": "linear.weight_codes",
+            "scale_exp": "linear.weight_scale_exp",
+            "codes_shape": [
+              320,
+              960
+            ],
+            "granularity": "per_panel(32)",
+            "block": 0,
+            "scale_exp_shape": [
+              320,
+              1
+            ],
+            "mode": "static (offline)",
+            "panel_rows": 32,
+            "e8m0_code_range": {
+              "min": 119,
+              "max": 121
+            },
+            "code_report": {
+              "reserved_codes": 0,
+              "flushed_fraction": 0.0011490884935483336,
+              "flushed_fraction_per_group": {
+                "rows": 32,
+                "groups": 10,
+                "min": 0.00042317708721384406,
+                "max": 0.0020182293374091387,
+                "mean": 0.0011490886099636555,
+                "worst_groups": [
+                  {
+                    "group": 3,
+                    "fraction": 0.0020182293374091387
+                  },
+                  {
+                    "group": 4,
+                    "fraction": 0.0017252605175599456
+                  },
+                  {
+                    "group": 5,
+                    "fraction": 0.00133463554084301
+                  }
+                ]
+              }
+            }
+          },
+          "activation": {
+            "mode": "static",
+            "exp": -7,
+            "label": "static",
+            "source": "static_calib",
+            "description": "static exponent -7",
+            "tensor": "linear.input_scale_exp",
+            "e8m0_code": 120
+          },
+          "output_rescale": "y_bf16 * 2^(s_x + s_w) in float32, then the layer dtype (quant_linear.py:169-170; per-row / per-column exponents broadcast over [..., out], algos.base.output_scale)",
+          "residual_passes": null,
+          "tile_native": {
+            "tile_native": true,
+            "reasons": [],
+            "weight": {
+              "tile_native": true,
+              "reasons": [],
+              "check": {
+                "ok": true,
+                "layout": "flat",
+                "rows": 32,
+                "n_items": 320,
+                "n_groups": 10,
+                "partial_last": 0,
+                "violations": [],
+                "n_violations": 0,
+                "reason": null
+              }
+            },
+            "activation": {
+              "tile_native": true,
+              "reasons": [],
+              "dynamic": false
+            }
+          },
+          "pack_plan": {
+            "schema": "atlas_torchao.pack_plan.v1",
+            "exp": -7,
+            "e8m0_code": 120,
+            "admitted_range": [
+              122,
+              128
+            ],
+            "in_range": false,
+            "status": "fold_planned",
+            "fold": {
+              "k": 2,
+              "target_code": 122,
+              "k_to_unit_127": 7,
+              "exact": "algebraic: pack(2^k x, s + k) == pack(x, s); the dequant / pop exponent stays s"
+            },
+            "producer": {
+              "class": "unknown",
+              "source": "none",
+              "other_consumers": []
+            },
+            "placement": "vmul",
+            "cost": "vmul_per_tile",
+            "fold_free": false,
+            "how": "producer not derived (no FX graph at this stage): the compiler-side vmul fallback always applies"
+          }
+        }
+      },
+      "runtime": {
+        "chip_options": {
+          "chip_vadd": "rn",
+          "chip_vadd_sites": "residual"
+        },
+        "requirements": [
+          "RoPE / timestep sin-cos tables are host constants (--chip-rope host, the default chip step)",
+          "every op outside the listed sites runs in BF16 on the VPU / scalar core or the host (src/chip/op_unit_map.py, chip_coverage)",
+          "chip vadd rn on residual sites (recipe chip default; NEW, off-ladder)"
+        ]
+      }
+    },
+    "source_contract_sha256": "ba0f307041edabe961edee9764b784909758892b7435301f751af6c149bd7ea4",
+    "target_contract_sha256": null,
+    "policy_sha256": "aeb00b30b8c5a4381e592bfc4370afea97b42e27bc8294feed137b000621ec0b",
+    "fx_policy_sha256": "577a84da6aaa80e73bb341ce43e4906928b295276407278140ae90a1eeae5a7e",
+    "export_manifest_sha256": "69eacf425dc84d72032967fdba24392b4dfe0ec504cf2ae51b08505ae6df31ec",
+    "fx_manifest_sha256": "17c7fe9772905790e6cc87aebc2bfa9249264cd3e2ef72c18d347c00b69873e2",
+    "provenance": {
+      "atlas_torchao_commit": "eea3faeedf42bf48673a353e86424443fd7990f4",
+      "atlas_torchao_branch": "HEAD",
+      "atlas_torchao_dirty": false,
+      "versions": {
+        "torch": "2.11.0+cpu",
+        "python": "3.12.16",
+        "torchao": null,
+        "transformers": "5.5.4",
+        "safetensors": "0.8.0",
+        "lerobot": null,
+        "numpy": "2.5.5"
+      },
+      "host": "bwrc-amd5",
+      "device": "cpu",
+      "gpu": null,
+      "argv": [
+        "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/export_smolvla_linear.py",
+        "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/vlm_k_proj-m65-export",
+        "vlm_k_proj",
+        "65"
+      ]
+    },
+    "verification": {
+      "export_dir": "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/vlm_k_proj-m65-export/export",
+      "fx_dir": "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/vlm_k_proj-m65-export/fx",
+      "checks": {
+        "weight_codes_uint8": {
+          "ok": true,
+          "detail": []
+        },
+        "weight_scale_exp_int32": {
+          "ok": true,
+          "detail": []
+        },
+        "weight_scale_exp_shape_out_by_1": {
+          "ok": true,
+          "detail": []
+        },
+        "weight_scale_exp_constant_per_32_channel_group": {
+          "ok": true,
+          "detail": []
+        },
+        "weight_granularity_label_per_panel": {
+          "ok": true,
+          "detail": []
+        },
+        "no_0x7F_0xFF_in_weight_codes": {
+          "ok": true,
+          "detail": 0
+        },
+        "no_float_weight_stored_for_quantized_layers": {
+          "ok": true,
+          "detail": []
+        },
+        "panel_not_collapsed_to_per_tensor": {
+          "ok": true,
+          "detail": {
+            "quantized_sites": 1,
+            "codes_total": 307200,
+            "reserved_codes": 0,
+            "exp15_code_fraction": 0.00016927083333333334,
+            "sites_with_more_than_one_group": 1,
+            "of_which_with_more_than_one_distinct_exponent": 1,
+            "exponents_stored_per_site_sum": 320,
+            "distinct_exponents_needed_sum": 3,
+            "panel_groups_sum": 10
+          }
+        },
+        "static_recipe_fully_static": {
+          "ok": true,
+          "detail": {
+            "static_recipe": true,
+            "uncalibrated_fallback_count": 0,
+            "sites": [],
+            "declared": false,
+            "export_records_field": true,
+            "fallback_sites_never_called_in_graph": [],
+            "fallback_sites_live_in_graph": 0,
+            "dynamic_rule_linear_conv_activations_in_graph": 0
+          }
+        },
+        "policy_all_sites_tile_native": {
+          "ok": true,
+          "detail": {
+            "sites_checked": 1,
+            "declared_fallback_exempt": 0
+          }
+        },
+        "policy_reference_rule_sites_zero_for_linear": {
+          "ok": true
+        },
+        "graph_qlinear_count_equals_quantized_linears": {
+          "ok": true,
+          "detail": {
+            "qlinear": 1,
+            "policy_linear_in_graph": 1,
+            "qlinear_nodes_derived": 1,
+            "qconv2d": 0,
+            "policy_conv2d_in_graph": 0,
+            "qconv2d_nodes_derived": 0,
+            "conv2d_sites_as_patch_row_qlinear": [],
+            "patch_row_geometry_ok": true,
+            "one_op_kind_per_site": true,
+            "sites_called_more_than_once": {},
+            "policy_sites_not_in_graph": [],
+            "declared_unused": []
+          }
+        },
+        "graph_qk_pv_counts_equal_attention_sites": {
+          "ok": true,
+          "detail": {
+            "qk": 0,
+            "pv": 0,
+            "expected_pairs": 0,
+            "policy_sites": 0,
+            "sites_in_graph": 0,
+            "absent_sites_derived": [],
+            "absent_sites_declared": [],
+            "scoped_pairs": 0,
+            "scope_less_pairs": 0,
+            "scope_less_sites": [],
+            "scope_less_pairs_declared": 0
+          }
+        },
+        "graph_quantize_act_count": {
+          "ok": true,
+          "detail": {
+            "quantize_act": 1,
+            "expected": 1,
+            "consumers": {
+              "qlinear": 1
+            }
+          }
+        },
+        "no_unexpected_non_atlas_contraction": {
+          "ok": true,
+          "detail": []
+        },
+        "graph_weight_buffers_uint8_int32": {
+          "ok": true,
+          "detail": {
+            "weight_code_buffers": 1,
+            "expected": 1,
+            "bad": [],
+            "policy_sites_without_buffers": []
+          }
+        },
+        "graph_has_no_float_weight_param_for_quantized_linears": {
+          "ok": true,
+          "detail": []
+        },
+        "inspection_all_tile_native": {
+          "ok": true,
+          "detail": {
+            "sites_checked": 1,
+            "declared_fallback_exempt": 0
+          }
+        },
+        "inspection_all_weight_sites_native": {
+          "ok": true,
+          "detail": {
+            "rows": 1,
+            "expected": 1
+          }
+        },
+        "inspection_nothing_emulated": {
+          "ok": true,
+          "detail": {}
+        },
+        "inspection_bf16_by_policy_is_declared_only": {
+          "ok": true,
+          "detail": []
+        },
+        "inspection_native_attention_modules": {
+          "ok": true,
+          "detail": 0
+        },
+        "fixtures_no_reserved_codes_and_groups_constant": {
+          "ok": true,
+          "detail": {
+            "sites": 1,
+            "reserved_codes_total": 0,
+            "all_groups_constant": true,
+            "token_split_all_32_aligned": []
+          }
+        },
+        "capture_verification_passed": {
+          "ok": true,
+          "detail": "passed"
+        },
+        "fresh_process_verification_passed": {
+          "ok": true,
+          "detail": "passed"
+        }
+      },
+      "weights": {
+        "quantized_sites": 1,
+        "codes_total": 307200,
+        "reserved_codes": 0,
+        "exp15_code_fraction": 0.00016927083333333334,
+        "sites_with_more_than_one_group": 1,
+        "of_which_with_more_than_one_distinct_exponent": 1,
+        "exponents_stored_per_site_sum": 320,
+        "distinct_exponents_needed_sum": 3,
+        "panel_groups_sum": 10
+      },
+      "graph_inventory": {
+        "policy_quantized_linear": 1,
+        "policy_quantized_conv2d": 0,
+        "sites_in_graph_by_buffers": 1,
+        "unused_in_graph_derived": [],
+        "unused_declared_by_bundle": [],
+        "derived_equals_declared": true
+      },
+      "graph_attention": {
+        "policy_sites": 0,
+        "sites_in_graph": 0,
+        "absent_sites_derived": [],
+        "absent_sites_declared": [],
+        "scoped_pairs": 0,
+        "scope_less_pairs": 0,
+        "scope_less_sites": [],
+        "scope_less_pairs_declared": 0,
+        "pairs_by_site": {}
+      },
+      "policy_activation_census": [
+        {
+          "site_kind": "linear",
+          "mode": "static",
+          "reduce_or_source": "static_calib",
+          "rule": null,
+          "count": 1
+        }
+      ],
+      "static_recipe_check": {
+        "static_recipe": true,
+        "uncalibrated_fallback_count": 0,
+        "sites": [],
+        "declared": false,
+        "export_records_field": true,
+        "fallback_sites_never_called_in_graph": [],
+        "fallback_sites_live_in_graph": 0,
+        "dynamic_rule_linear_conv_activations_in_graph": 0
+      },
+      "graph": {
+        "call_function_targets_atlas": {
+          "atlas.quantize_act.default": 1,
+          "atlas.qlinear.default": 1
+        },
+        "nodes_total": 4,
+        "non_atlas_contractions": [],
+        "allowed_non_atlas_contractions": [],
+        "unquantized_attention": {
+          "count": 0,
+          "policy_attention_sites": 0,
+          "allow_list": [
+            "aten.scaled_dot_product_attention"
+          ],
+          "modules": [],
+          "note": "none"
+        },
+        "declared_bf16_by_policy_contractions": 0,
+        "bf16_by_policy_sites": []
+      },
+      "fixtures": {
+        "sites": 1,
+        "reserved_codes_total": 0,
+        "all_groups_constant": true,
+        "token_split_all_32_aligned": []
+      },
+      "pack_admission_static_and_fixture": {
+        "status": "checked_static_sites",
+        "static_sites_checked": 1,
+        "static_sites_outside": 1,
+        "dynamic_fixture": {
+          "source": "capture-case fixtures only (data dependent)",
+          "sites_checked": 0,
+          "sites_outside": 0,
+          "offending_sites": {}
+        }
+      },
+      "pack_plan": {
+        "informational": true,
+        "graph_available": true,
+        "recomputed": {
+          "schema": "atlas_torchao.pack_plan.v1",
+          "informational": true,
+          "status": "planned_static_sites",
+          "admitted_range": [
+            122,
+            128
+          ],
+          "default_target": "nearest in-range code",
+          "static_sites": 1,
+          "sites_outside": 1,
+          "sites_in_range": 0,
+          "code_range": [
+            120,
+            120
+          ],
+          "k_range": [
+            2,
+            2
+          ],
+          "max_abs_k": 2,
+          "outside_by_class": {
+            "raw_input": 1
+          },
+          "static_by_class": {
+            "raw_input": 1
+          },
+          "outside_by_cost": {
+            "host": 1
+          },
+          "free_fold_sites": 0,
+          "vmul_sites": 0,
+          "infeasible_sites": 0,
+          "outside_unknown_producer": 0,
+          "producer_source": {
+            "fx_graph": 1
+          },
+          "producer_classes": "derived from the FX graph",
+          "shared_input_groups": {
+            "multi_consumer_groups": 0,
+            "groups_with_differing_codes": 0,
+            "max_code_spread": 0
+          },
+          "pack_shift_attribute": "not needed while the plan is only recorded; a baked fold needs an explicit quantize_act pack_shift separate from the dequant exponent (atlas_fx_ops.quantize_act, spec item 10)",
+          "note": "INFORMATIONAL: no exponent, weight or graph was changed; compiler_pack_scale_admission is unchanged. A site is 'free' when an existing constant absorbs 2^k; attention p needs a vmul on recip(sum).",
+          "dynamic_sites_not_expressible_as_scale_code": {
+            "count": 0,
+            "sites": [],
+            "more": 0
+          },
+          "pop_exponent_bound": {
+            "sites": 1,
+            "min": -15,
+            "max": -13,
+            "ok": true,
+            "required": [
+              -126,
+              127
+            ]
+          }
+        },
+        "recorded_summaries_present": {
+          "export_policy": true,
+          "fx_policy": true,
+          "graph_inspection": true
+        },
+        "recorded_matches_recomputed": {
+          "export_policy": false,
+          "fx_policy": true,
+          "graph_inspection": true
+        },
+        "sites_with_recorded_plan": 1
+      },
+      "pack_fold": {
+        "informational": true,
+        "folded": false,
+        "sites_still_out_of_range": 1,
+        "static_sites": 1,
+        "still_out_of_range_by_class": {
+          "raw_input": 1
+        },
+        "still_out_of_range_by_cost": {
+          "host": 1
+        },
+        "admitted_range": [
+          122,
+          128
+        ]
+      },
+      "fresh_process": {
+        "status": "passed",
+        "atlas_qlinear_nodes": 1,
+        "atlas_qk_matmul_nodes": 0,
+        "atlas_pv_matmul_nodes": 0,
+        "model_replay_modules_imported": []
+      },
+      "ok": true,
+      "failed": []
+    },
+    "policy": {
+      "schema": "atlas_torchao.execution_policy.v1",
+      "format_version": 1,
+      "exported_mode": "ref_conv",
+      "profile": "ref_conv",
+      "ops": [
+        "linear",
+        "conv2d",
+        "attention"
+      ],
+      "operand": {
+        "dtype": "f8E4M3",
+        "exponent_bits": 4,
+        "mantissa_bits": 3,
+        "bias": 7,
+        "exponent_range": [
+          1,
+          15
+        ],
+        "exponent_15_finite": true,
+        "finite_max": 448.0,
+        "min_normal": 0.015625,
+        "reserved_codes": [
+          127,
+          255
+        ],
+        "subnormal_flush": true,
+        "signed_zero": false,
+        "rounding": "rne",
+        "saturate": true,
+        "encoder": "ref_numerics.e4m3_vpack (fp8_e4m3.py:38-86, FP8Pack.scala:57-95)",
+        "notes": [
+          "0x7F / 0xFF (480) are clamped to 0x7E / 0xFE (448) (fp8_e4m3.py:84-85)",
+          "results below 2^-6 flush to +0 (code 0x00); the encoder never emits 0x80",
+          "BF16 zero / subnormal / NaN encode as 0x00; +-Inf saturate to +-448",
+          "operands are cast to BF16 (RNE) before encoding (hw_float_ops.py:89)"
+        ]
+      },
+      "scale": {
+        "encoding": "e8m0_exponent_int32",
+        "value": "real = e4m3(code) * 2^exp",
+        "reference_rule": "floor(log2(amax_bf16 / 256)), 0 when amax is 0 (hw_float_ops.py:38-57; ref_numerics.po2_scale_exp)",
+        "nc_rule": "NEW (algos/granularity.py): reference rule + 1 where amax > 448 * 2^s, i.e. ceil(log2(amax / 448))",
+        "amax": "max |x| in BF16 after nan_to_num(nan=0, posinf=0) over the reduction dims"
+      },
+      "accumulate": {
+        "unit": "MXU",
+        "exported_mode_accumulation": "framework",
+        "assumed_on_chip": "MXU inner-product tree (--mxu ipt, the reference author's choice; accum_backends) with BF16 readout",
+        "readout": "bf16",
+        "mxu": "ipt"
+      },
+      "skip": [],
+      "bf16_opt_out": [],
+      "sites": {
+        "linear": {
+          "kind": "linear",
+          "status": "quantized",
+          "weight_shape": [
+            320,
+            960
+          ],
+          "weight_dtype": "bfloat16",
+          "bias": null,
+          "weight": {
+            "codes": "linear.weight_codes",
+            "scale_exp": "linear.weight_scale_exp",
+            "codes_shape": [
+              320,
+              960
+            ],
+            "granularity": "per_panel(32)",
+            "block": 0,
+            "scale_exp_shape": [
+              320,
+              1
+            ],
+            "mode": "static (offline)",
+            "panel_rows": 32,
+            "e8m0_code_range": {
+              "min": 119,
+              "max": 121
+            },
+            "code_report": {
+              "reserved_codes": 0,
+              "flushed_fraction": 0.0011490884935483336,
+              "flushed_fraction_per_group": {
+                "rows": 32,
+                "groups": 10,
+                "min": 0.00042317708721384406,
+                "max": 0.0020182293374091387,
+                "mean": 0.0011490886099636555,
+                "worst_groups": [
+                  {
+                    "group": 3,
+                    "fraction": 0.0020182293374091387
+                  },
+                  {
+                    "group": 4,
+                    "fraction": 0.0017252605175599456
+                  },
+                  {
+                    "group": 5,
+                    "fraction": 0.00133463554084301
+                  }
+                ]
+              }
+            }
+          },
+          "activation": {
+            "mode": "static",
+            "exp": -7,
+            "label": "static",
+            "source": "static_calib",
+            "description": "static exponent -7",
+            "tensor": "linear.input_scale_exp",
+            "e8m0_code": 120
+          },
+          "output_rescale": "y_bf16 * 2^(s_x + s_w) in float32, then the layer dtype (quant_linear.py:169-170; per-row / per-column exponents broadcast over [..., out], algos.base.output_scale)",
+          "residual_passes": null,
+          "tile_native": {
+            "tile_native": true,
+            "reasons": [],
+            "weight": {
+              "tile_native": true,
+              "reasons": [],
+              "check": {
+                "ok": true,
+                "layout": "flat",
+                "rows": 32,
+                "n_items": 320,
+                "n_groups": 10,
+                "partial_last": 0,
+                "violations": [],
+                "n_violations": 0,
+                "reason": null
+              }
+            },
+            "activation": {
+              "tile_native": true,
+              "reasons": [],
+              "dynamic": false
+            }
+          },
+          "pack_plan": {
+            "schema": "atlas_torchao.pack_plan.v1",
+            "exp": -7,
+            "e8m0_code": 120,
+            "admitted_range": [
+              122,
+              128
+            ],
+            "in_range": false,
+            "status": "fold_planned",
+            "fold": {
+              "k": 2,
+              "target_code": 122,
+              "k_to_unit_127": 7,
+              "exact": "algebraic: pack(2^k x, s + k) == pack(x, s); the dequant / pop exponent stays s"
+            },
+            "producer": {
+              "class": "unknown",
+              "source": "none",
+              "other_consumers": []
+            },
+            "placement": "vmul",
+            "cost": "vmul_per_tile",
+            "fold_free": false,
+            "how": "producer not derived (no FX graph at this stage): the compiler-side vmul fallback always applies"
+          }
+        }
+      },
+      "runtime": {
+        "chip_options": {
+          "chip_vadd": "rn",
+          "chip_vadd_sites": "residual"
+        },
+        "requirements": [
+          "RoPE / timestep sin-cos tables are host constants (--chip-rope host, the default chip step)",
+          "every op outside the listed sites runs in BF16 on the VPU / scalar core or the host (src/chip/op_unit_map.py, chip_coverage)",
+          "chip vadd rn on residual sites (recipe chip default; NEW, off-ladder)"
+        ]
+      },
+      "uncalibrated_fallback": {
+        "static_recipe": true,
+        "count": 0,
+        "sites": [],
+        "declared": false,
+        "note": "Linear / Conv2d sites of a static recipe without calibration data: they keep the dynamic per-tensor reference rule (activation.uncalibrated_fallback, tile_native false). declared=true only when the export was run with --allow-uncalibrated-fallback"
+      },
+      "tile_native": {
+        "sites_checked": 1,
+        "tile_native_sites": 1,
+        "all_tile_native": true,
+        "not_tile_native": {},
+        "uncalibrated_fallback_sites": [],
+        "uncalibrated_fallback_count": 0,
+        "group_rows": 32,
+        "rules": "exponents must be constant along K: weight per 32-channel group, activation per 32-token block or static per tensor, attention per head or per 32-row block (docs/algos/tile-aware.md; ruling H3)",
+        "token_grouping": "activation block groups = consecutive rows of the flattened row-major [B*T, K] operand; the last group may be partial; padding rows are zeros and encode to +0 (docs/algos/tile-aware.md)",
+        "padding_encodes_to_plus_zero": true
+      },
+      "compiler_pack_scale_admission": {
+        "status": "checked_static_sites",
+        "admitted_range": [
+          122,
+          128
+        ],
+        "sites_checked": 1,
+        "sites_outside": 1,
+        "offending_sites": {
+          "linear": {
+            "min": 120,
+            "max": 120
+          }
+        },
+        "note": "informational: the compiler's lowerPack rejects activation E8M0 codes outside 122..128 today (atlas-mlir lib/AtlasVirtualToMachine.cpp); no exponent is clamped here",
+        "activation_static_codes": {
+          "linear": {
+            "min": 120,
+            "max": 120
+          }
+        },
+        "weight_codes": {
+          "sites": 1,
+          "min": 119,
+          "max": 121,
+          "note": "weight exponent codes recorded only; the admission range applies to activation packs"
+        },
+        "dynamic_activation_scales": "not statically known; see graph_inspection.json fixtures"
+      },
+      "pending_hardware_rulings": [
+        {
+          "id": "Q2",
+          "ruling": "run-time vs static activation scales (is a dynamic amax on chip intended?)",
+          "affects": "every site whose activation mode is dynamic (atlas_v1_awq / atlas_v1_sq per-token; attention operands of every recipe)",
+          "status": "open"
+        },
+        {
+          "id": "H2",
+          "ruling": "how a per-row exponent is derived from vredmax.row (no floor / exponent-extract instruction)",
+          "affects": "per-token activation and dynamic per-tensor scales",
+          "status": "open"
+        },
+        {
+          "id": "vadd",
+          "ruling": "vadd rounding: trunc (as built) vs rn (24-instruction sequence) vs an RNE adder",
+          "affects": "chip residual adds (runtime.chip_options)",
+          "status": "open"
+        },
+        {
+          "id": "448_vs_240",
+          "ruling": "operand exponent 15: 448 (RTL: exponent 15 finite) vs 240 (spec exponent_range [1,14])",
+          "affects": "every FP8 cast (operand.finite_max)",
+          "status": "open; this export uses 448 (the reference author's numerics)"
+        },
+        {
+          "id": "R4",
+          "ruling": "can residual (fp8x3) passes share the MXU accumulator; BF16 fallback",
+          "affects": "residual_passes sites and BF16 opt-outs",
+          "status": "open"
+        }
+      ],
+      "pack_plan_summary": {
+        "schema": "atlas_torchao.pack_plan.v1",
+        "informational": true,
+        "status": "planned_static_sites",
+        "admitted_range": [
+          122,
+          128
+        ],
+        "default_target": "nearest in-range code",
+        "static_sites": 1,
+        "sites_outside": 1,
+        "sites_in_range": 0,
+        "code_range": [
+          120,
+          120
+        ],
+        "k_range": [
+          2,
+          2
+        ],
+        "max_abs_k": 2,
+        "outside_by_class": {
+          "unknown": 1
+        },
+        "static_by_class": {
+          "unknown": 1
+        },
+        "outside_by_cost": {
+          "vmul_per_tile": 1
+        },
+        "free_fold_sites": 0,
+        "vmul_sites": 1,
+        "infeasible_sites": 0,
+        "outside_unknown_producer": 1,
+        "producer_source": {
+          "none": 1
+        },
+        "producer_classes": "NOT derived for sites without source fx_graph (no FX graph at export time; cost is then the vmul fallback, not the free fold): see fx/policy.json pack_plan_summary",
+        "shared_input_groups": {
+          "multi_consumer_groups": 0,
+          "groups_with_differing_codes": 0,
+          "max_code_spread": 0
+        },
+        "pack_shift_attribute": "not needed while the plan is only recorded; a baked fold needs an explicit quantize_act pack_shift separate from the dequant exponent (atlas_fx_ops.quantize_act, spec item 10)",
+        "note": "INFORMATIONAL: no exponent, weight or graph was changed; compiler_pack_scale_admission is unchanged. A site is 'free' when an existing constant absorbs 2^k; attention p needs a vmul on recip(sum).",
+        "dynamic_sites_not_expressible_as_scale_code": {
+          "count": 0,
+          "sites": [],
+          "more": 0
+        },
+        "pop_exponent_bound": {
+          "sites": 1,
+          "min": -15,
+          "max": -13,
+          "ok": true,
+          "required": [
+            -126,
+            127
+          ]
+        }
+      },
+      "aliases": {},
+      "tensors": {
+        "count": 3,
+        "quantized_layers": 1,
+        "float_weights_of_quantized_layers": 0
+      }
+    },
+    "fx_policy": {
+      "schema": "atlas_torchao.execution_policy.v1",
+      "format_version": 1,
+      "exported_mode": "ref_conv",
+      "profile": "ref_conv",
+      "ops": [
+        "linear",
+        "conv2d",
+        "attention"
+      ],
+      "operand": {
+        "dtype": "f8E4M3",
+        "exponent_bits": 4,
+        "mantissa_bits": 3,
+        "bias": 7,
+        "exponent_range": [
+          1,
+          15
+        ],
+        "exponent_15_finite": true,
+        "finite_max": 448.0,
+        "min_normal": 0.015625,
+        "reserved_codes": [
+          127,
+          255
+        ],
+        "subnormal_flush": true,
+        "signed_zero": false,
+        "rounding": "rne",
+        "saturate": true,
+        "encoder": "ref_numerics.e4m3_vpack (fp8_e4m3.py:38-86, FP8Pack.scala:57-95)",
+        "notes": [
+          "0x7F / 0xFF (480) are clamped to 0x7E / 0xFE (448) (fp8_e4m3.py:84-85)",
+          "results below 2^-6 flush to +0 (code 0x00); the encoder never emits 0x80",
+          "BF16 zero / subnormal / NaN encode as 0x00; +-Inf saturate to +-448",
+          "operands are cast to BF16 (RNE) before encoding (hw_float_ops.py:89)"
+        ]
+      },
+      "scale": {
+        "encoding": "e8m0_exponent_int32",
+        "value": "real = e4m3(code) * 2^exp",
+        "reference_rule": "floor(log2(amax_bf16 / 256)), 0 when amax is 0 (hw_float_ops.py:38-57; ref_numerics.po2_scale_exp)",
+        "nc_rule": "NEW (algos/granularity.py): reference rule + 1 where amax > 448 * 2^s, i.e. ceil(log2(amax / 448))",
+        "amax": "max |x| in BF16 after nan_to_num(nan=0, posinf=0) over the reduction dims"
+      },
+      "accumulate": {
+        "unit": "MXU",
+        "exported_mode_accumulation": "framework",
+        "assumed_on_chip": "MXU inner-product tree (--mxu ipt, the reference author's choice; accum_backends) with BF16 readout",
+        "readout": "bf16",
+        "mxu": "ipt"
+      },
+      "skip": [],
+      "bf16_opt_out": [],
+      "sites": {
+        "linear": {
+          "kind": "linear",
+          "status": "quantized",
+          "weight_shape": [
+            320,
+            960
+          ],
+          "weight_dtype": "bfloat16",
+          "bias": null,
+          "weight": {
+            "codes": "linear.weight_codes",
+            "scale_exp": "linear.weight_scale_exp",
+            "codes_shape": [
+              320,
+              960
+            ],
+            "granularity": "per_panel(32)",
+            "block": 0,
+            "scale_exp_shape": [
+              320,
+              1
+            ],
+            "mode": "static (offline)",
+            "panel_rows": 32,
+            "e8m0_code_range": {
+              "min": 119,
+              "max": 121
+            },
+            "code_report": {
+              "reserved_codes": 0,
+              "flushed_fraction": 0.0011490884935483336,
+              "flushed_fraction_per_group": {
+                "rows": 32,
+                "groups": 10,
+                "min": 0.00042317708721384406,
+                "max": 0.0020182293374091387,
+                "mean": 0.0011490886099636555,
+                "worst_groups": [
+                  {
+                    "group": 3,
+                    "fraction": 0.0020182293374091387
+                  },
+                  {
+                    "group": 4,
+                    "fraction": 0.0017252605175599456
+                  },
+                  {
+                    "group": 5,
+                    "fraction": 0.00133463554084301
+                  }
+                ]
+              }
+            }
+          },
+          "activation": {
+            "mode": "static",
+            "exp": -7,
+            "label": "static",
+            "source": "static_calib",
+            "description": "static exponent -7",
+            "tensor": "linear.input_scale_exp",
+            "e8m0_code": 120
+          },
+          "output_rescale": "y_bf16 * 2^(s_x + s_w) in float32, then the layer dtype (quant_linear.py:169-170; per-row / per-column exponents broadcast over [..., out], algos.base.output_scale)",
+          "residual_passes": null,
+          "tile_native": {
+            "tile_native": true,
+            "reasons": [],
+            "weight": {
+              "tile_native": true,
+              "reasons": [],
+              "check": {
+                "ok": true,
+                "layout": "flat",
+                "rows": 32,
+                "n_items": 320,
+                "n_groups": 10,
+                "partial_last": 0,
+                "violations": [],
+                "n_violations": 0,
+                "reason": null
+              }
+            },
+            "activation": {
+              "tile_native": true,
+              "reasons": [],
+              "dynamic": false
+            }
+          },
+          "pack_plan": {
+            "schema": "atlas_torchao.pack_plan.v1",
+            "exp": -7,
+            "e8m0_code": 120,
+            "admitted_range": [
+              122,
+              128
+            ],
+            "in_range": false,
+            "status": "fold_planned",
+            "fold": {
+              "k": 2,
+              "target_code": 122,
+              "k_to_unit_127": 7,
+              "exact": "algebraic: pack(2^k x, s + k) == pack(x, s); the dequant / pop exponent stays s"
+            },
+            "producer": {
+              "class": "raw_input",
+              "source": "fx_graph",
+              "other_consumers": [],
+              "node": "quantize_act"
+            },
+            "placement": "host",
+            "cost": "host",
+            "fold_free": false,
+            "how": "the host scales the raw input before the f32 to BF16 conversion"
+          }
+        }
+      },
+      "runtime": {
+        "chip_options": {
+          "chip_vadd": "rn",
+          "chip_vadd_sites": "residual"
+        },
+        "requirements": [
+          "RoPE / timestep sin-cos tables are host constants (--chip-rope host, the default chip step)",
+          "every op outside the listed sites runs in BF16 on the VPU / scalar core or the host (src/chip/op_unit_map.py, chip_coverage)",
+          "chip vadd rn on residual sites (recipe chip default; NEW, off-ladder)"
+        ]
+      },
+      "uncalibrated_fallback": {
+        "static_recipe": true,
+        "count": 0,
+        "sites": [],
+        "declared": false,
+        "note": "Linear / Conv2d sites of a static recipe without calibration data: they keep the dynamic per-tensor reference rule (activation.uncalibrated_fallback, tile_native false). declared=true only when the export was run with --allow-uncalibrated-fallback"
+      },
+      "tile_native": {
+        "sites_checked": 1,
+        "tile_native_sites": 1,
+        "all_tile_native": true,
+        "not_tile_native": {},
+        "uncalibrated_fallback_sites": [],
+        "uncalibrated_fallback_count": 0,
+        "group_rows": 32,
+        "rules": "exponents must be constant along K: weight per 32-channel group, activation per 32-token block or static per tensor, attention per head or per 32-row block (docs/algos/tile-aware.md; ruling H3)",
+        "token_grouping": "activation block groups = consecutive rows of the flattened row-major [B*T, K] operand; the last group may be partial; padding rows are zeros and encode to +0 (docs/algos/tile-aware.md)",
+        "padding_encodes_to_plus_zero": true
+      },
+      "compiler_pack_scale_admission": {
+        "status": "checked_static_sites",
+        "admitted_range": [
+          122,
+          128
+        ],
+        "sites_checked": 1,
+        "sites_outside": 1,
+        "offending_sites": {
+          "linear": {
+            "min": 120,
+            "max": 120
+          }
+        },
+        "note": "informational: the compiler's lowerPack rejects activation E8M0 codes outside 122..128 today (atlas-mlir lib/AtlasVirtualToMachine.cpp); no exponent is clamped here",
+        "activation_static_codes": {
+          "linear": {
+            "min": 120,
+            "max": 120
+          }
+        },
+        "weight_codes": {
+          "sites": 1,
+          "min": 119,
+          "max": 121,
+          "note": "weight exponent codes recorded only; the admission range applies to activation packs"
+        },
+        "dynamic_activation_scales": "not statically known; see graph_inspection.json fixtures"
+      },
+      "pending_hardware_rulings": [
+        {
+          "id": "Q2",
+          "ruling": "run-time vs static activation scales (is a dynamic amax on chip intended?)",
+          "affects": "every site whose activation mode is dynamic (atlas_v1_awq / atlas_v1_sq per-token; attention operands of every recipe)",
+          "status": "open"
+        },
+        {
+          "id": "H2",
+          "ruling": "how a per-row exponent is derived from vredmax.row (no floor / exponent-extract instruction)",
+          "affects": "per-token activation and dynamic per-tensor scales",
+          "status": "open"
+        },
+        {
+          "id": "vadd",
+          "ruling": "vadd rounding: trunc (as built) vs rn (24-instruction sequence) vs an RNE adder",
+          "affects": "chip residual adds (runtime.chip_options)",
+          "status": "open"
+        },
+        {
+          "id": "448_vs_240",
+          "ruling": "operand exponent 15: 448 (RTL: exponent 15 finite) vs 240 (spec exponent_range [1,14])",
+          "affects": "every FP8 cast (operand.finite_max)",
+          "status": "open; this export uses 448 (the reference author's numerics)"
+        },
+        {
+          "id": "R4",
+          "ruling": "can residual (fp8x3) passes share the MXU accumulator; BF16 fallback",
+          "affects": "residual_passes sites and BF16 opt-outs",
+          "status": "open"
+        }
+      ],
+      "pack_plan_summary": {
+        "schema": "atlas_torchao.pack_plan.v1",
+        "informational": true,
+        "status": "planned_static_sites",
+        "admitted_range": [
+          122,
+          128
+        ],
+        "default_target": "nearest in-range code",
+        "static_sites": 1,
+        "sites_outside": 1,
+        "sites_in_range": 0,
+        "code_range": [
+          120,
+          120
+        ],
+        "k_range": [
+          2,
+          2
+        ],
+        "max_abs_k": 2,
+        "outside_by_class": {
+          "raw_input": 1
+        },
+        "static_by_class": {
+          "raw_input": 1
+        },
+        "outside_by_cost": {
+          "host": 1
+        },
+        "free_fold_sites": 0,
+        "vmul_sites": 0,
+        "infeasible_sites": 0,
+        "outside_unknown_producer": 0,
+        "producer_source": {
+          "fx_graph": 1
+        },
+        "producer_classes": "derived from the FX graph",
+        "shared_input_groups": {
+          "multi_consumer_groups": 0,
+          "groups_with_differing_codes": 0,
+          "max_code_spread": 0
+        },
+        "pack_shift_attribute": "not needed while the plan is only recorded; a baked fold needs an explicit quantize_act pack_shift separate from the dequant exponent (atlas_fx_ops.quantize_act, spec item 10)",
+        "note": "INFORMATIONAL: no exponent, weight or graph was changed; compiler_pack_scale_admission is unchanged. A site is 'free' when an existing constant absorbs 2^k; attention p needs a vmul on recip(sum).",
+        "dynamic_sites_not_expressible_as_scale_code": {
+          "count": 0,
+          "sites": [],
+          "more": 0
+        },
+        "pop_exponent_bound": {
+          "sites": 1,
+          "min": -15,
+          "max": -13,
+          "ok": true,
+          "required": [
+            -126,
+            127
+          ]
+        }
+      },
+      "aliases": {},
+      "tensors": {
+        "count": 3,
+        "quantized_layers": 1,
+        "float_weights_of_quantized_layers": 0
+      }
+    },
+    "export_manifest": {
+      "schema": "atlas_torchao.export_manifest.v1",
+      "format_version": 1,
+      "created_utc": "2026-12-03T23:32:23Z",
+      "files": {
+        "model.safetensors": {
+          "sha256": "7b23dd22838b42e02c2b99e3258d717d46ffd0a7239fcbd0903584150f79d5ac",
+          "bytes": 308844
+        },
+        "policy.json": {
+          "sha256": "aeb00b30b8c5a4381e592bfc4370afea97b42e27bc8294feed137b000621ec0b",
+          "bytes": 10437
+        }
+      },
+      "policy_sha256": "aeb00b30b8c5a4381e592bfc4370afea97b42e27bc8294feed137b000621ec0b",
+      "model": {
+        "kind": "module_factory",
+        "factory": "__main__:build",
+        "factory_source_scope": "inspect.getsource(build) only",
+        "factory_source_sha256": "c0f4ed95fe44c618dc5ff0a7176139661640daf0b5cae32f5178caf26c611a12"
+      },
+      "exported_mode": "ref_conv",
+      "ladder": {
+        "mode": "ref_conv",
+        "profile": "ref_conv",
+        "step": 5,
+        "adds": "Conv2d FP8 (none for a model without Conv2d)",
+        "previous": "ref_attn",
+        "operand_cast": "reference: dynamic po2 floor(log2(amax/256)), vpack; BF16 bias after rescale",
+        "quantized_op_classes": {
+          "linear": 1,
+          "attention": 0,
+          "conv2d": 0
+        },
+        "accumulation": "framework",
+        "vector_ops": "framework",
+        "rope_tables": "framework",
+        "equivalent_to": "ref_attn",
+        "on_ladder": true,
+        "off_ladder_reasons": []
+      },
+      "recipe": {
+        "algo": "atlas_v1_awq_tile_static",
+        "alias": null,
+        "resolved": "atlas_v1_awq_tile_static",
+        "expanded": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+        "stack": [
+          {
+            "name": "gptq_awq",
+            "params": {
+              "method": "awq_gptq",
+              "actorder": true
+            }
+          },
+          {
+            "name": "granularity",
+            "params": {
+              "w": "panel",
+              "a": "defer",
+              "attn": "defer",
+              "rows": 32,
+              "rule": "nc"
+            }
+          },
+          {
+            "name": "static_calib",
+            "params": {}
+          }
+        ],
+        "recipe": {
+          "requested": "atlas_v1_awq_tile_static",
+          "alias": null,
+          "name": "atlas_v1_awq_tile_static",
+          "resolved": "atlas_v1_awq_tile_static",
+          "spec": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+          "expanded": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+          "chip_defaults": {
+            "chip_vadd": "rn",
+            "chip_vadd_sites": "residual"
+          },
+          "activation_scales": "static per tensor for every calibrated Linear / Conv2d input (no run-time amax there; avoids ruling H2); attention p static exponent -8, q / k / v per (batch, head) with the reference dynamic rule",
+          "new_decisions": [
+            "NEW: tile-aware weights (w=panel) with static_calib activations; attention q, k, v keep the reference per-(batch, head) dynamic scale (constant along the reduction)"
+          ],
+          "doc": "docs/algos/atlas_v1.md"
+        },
+        "algorithm_record": {
+          "name": "stack",
+          "spec": "atlas_v1_awq_tile_static",
+          "order": [
+            "gptq_awq",
+            "granularity",
+            "static_calib"
+          ],
+          "params": {
+            "gptq_awq": {
+              "method": "awq_gptq",
+              "actorder": true
+            },
+            "granularity": {
+              "w": "panel",
+              "a": "defer",
+              "attn": "defer",
+              "rows": 32,
+              "rule": "nc"
+            },
+            "static_calib": {}
+          },
+          "calibration": {
+            "gptq_awq": {
+              "source": "caller-supplied positional tensor cases",
+              "n_samples": 2,
+              "result": {
+                "linears_with_hessian": 1,
+                "shared_inputs": 0,
+                "hessians": "cpu",
+                "rank_deficient_hessians": [
+                  "linear"
+                ],
+                "foldable_groups": [],
+                "refused_groups": {}
+              }
+            },
+            "static_calib": {
+              "source": "caller-supplied positional tensor cases",
+              "n_samples": 2,
+              "result": {
+                "method": "absmax",
+                "p": null,
+                "headroom": 0,
+                "layers": 1,
+                "exp_minus_absmax": {
+                  "0": 1
+                },
+                "exponents": {
+                  "linear": -7
+                },
+                "per_step_layers": {},
+                "per_step_fallback": []
+              }
+            }
+          },
+          "members": [
+            {
+              "name": "gptq_awq",
+              "params": {
+                "method": "awq_gptq",
+                "actorder": true
+              },
+              "calibration": {
+                "source": "caller-supplied positional tensor cases",
+                "n_samples": 2,
+                "result": {
+                  "linears_with_hessian": 1,
+                  "shared_inputs": 0,
+                  "hessians": "cpu",
+                  "rank_deficient_hessians": [
+                    "linear"
+                  ],
+                  "foldable_groups": [],
+                  "refused_groups": {}
+                }
+              },
+              "weights": {
+                "gptq": 1
+              },
+              "damp_raised": {},
+              "hw_aware": {
+                "awq_loss": "weight",
+                "calib": "bf16",
+                "target": "bf16",
+                "alpha_picks": {},
+                "timing_s": {
+                  "calibration": 0.01,
+                  "gptq": 0.22
+                }
+              },
+              "stage": "transform"
+            },
+            {
+              "name": "granularity",
+              "params": {
+                "w": "panel",
+                "a": "defer",
+                "attn": "defer",
+                "rows": 32,
+                "rule": "nc"
+              },
+              "calibration": null,
+              "numerics": {
+                "scale_rule": "NEW nc: ceil(log2(amax/448))",
+                "act_block_rows": null,
+                "act_block_rule": null,
+                "departs_from_reference_rule": true,
+                "note": "rule=nc departs from the reference author's scale rule floor(log2(amax/256)) (pi0-quant hw_float_ops.py:31,38-57): the exponent is raised by one where the block maximum would clip (amax > 448*2^s), i.e. ceil(log2(amax/448)). NEW; evidence: CPU screening in docs/algos/granularity.md (finer granularity clips more maxima under the reference rule).",
+                "per_block_on_mxu_models": "not defined (hardware ruling H3); framework steps only",
+                "tile_native": {
+                  "weights": true,
+                  "activations": true,
+                  "attention": true,
+                  "all": true,
+                  "reasons": [],
+                  "rows": 32
+                }
+              },
+              "stage": "scale"
+            },
+            {
+              "name": "static_calib",
+              "params": {},
+              "calibration": {
+                "source": "caller-supplied positional tensor cases",
+                "n_samples": 2,
+                "result": {
+                  "method": "absmax",
+                  "p": null,
+                  "headroom": 0,
+                  "layers": 1,
+                  "exp_minus_absmax": {
+                    "0": 1
+                  },
+                  "exponents": {
+                    "linear": -7
+                  },
+                  "per_step_layers": {},
+                  "per_step_fallback": []
+                }
+              },
+              "stage": "scale"
+            }
+          ],
+          "delegations": [
+            {
+              "hook": "weight_scale",
+              "grid_from": [
+                "granularity",
+                "static_calib"
+              ],
+              "pinned_by": "gptq_awq",
+              "rule": "NEW: the pinning member quantizes onto the chooser's grid and its pinned Scale is used (docs/algos/stacking.md)"
+            }
+          ],
+          "rules": "NEW (docs/algos/stacking.md): fixed order transforms -> scale choices -> exclusions; one Scale per (layer, kind) or StackConflict",
+          "granularity": {
+            "weight": {
+              "linear:per_panel(32)": 1
+            },
+            "activation": {},
+            "online_transforms": {}
+          },
+          "recipe": {
+            "requested": "atlas_v1_awq_tile_static",
+            "alias": null,
+            "name": "atlas_v1_awq_tile_static",
+            "resolved": "atlas_v1_awq_tile_static",
+            "spec": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+            "expanded": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+            "chip_defaults": {
+              "chip_vadd": "rn",
+              "chip_vadd_sites": "residual"
+            },
+            "activation_scales": "static per tensor for every calibrated Linear / Conv2d input (no run-time amax there; avoids ruling H2); attention p static exponent -8, q / k / v per (batch, head) with the reference dynamic rule",
+            "new_decisions": [
+              "NEW: tile-aware weights (w=panel) with static_calib activations; attention q, k, v keep the reference per-(batch, head) dynamic scale (constant along the reduction)"
+            ],
+            "doc": "docs/algos/atlas_v1.md",
+            "chip_options_applied": {}
+          },
+          "applied": true,
+          "bf16_opt_out": [],
+          "prepare": {
+            "gptq_awq": {
+              "method": "awq_gptq",
+              "awq_folded": [],
+              "awq_unscaled": {},
+              "alpha_picks": {}
+            },
+            "granularity": null,
+            "static_calib": null
+          },
+          "bf16_opt_out_exact": [],
+          "bf16_opt_out_reasons": {},
+          "module_hooks": [
+            "transform_weight",
+            "weight_scale",
+            "act_scale"
+          ],
+          "module_hooks_applied": true
+        }
+      },
+      "calibration": {
+        "source": "caller-supplied positional tensor cases",
+        "n_samples": 2,
+        "data_sha256": "a14435b06c1f6044562c64901ea240a977ad6715f677d8aa41a32662b98ea294"
+      },
+      "provenance": {
+        "atlas_torchao_commit": "eea3faeedf42bf48673a353e86424443fd7990f4",
+        "atlas_torchao_branch": "HEAD",
+        "atlas_torchao_dirty": false,
+        "versions": {
+          "torch": "2.11.0+cpu",
+          "python": "3.12.16",
+          "torchao": null,
+          "transformers": "5.5.4",
+          "safetensors": "0.8.0",
+          "lerobot": null,
+          "numpy": "2.5.5"
+        },
+        "host": "bwrc-amd5",
+        "device": "cpu",
+        "gpu": null,
+        "argv": [
+          "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/export_smolvla_linear.py",
+          "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/vlm_k_proj-m65-export",
+          "vlm_k_proj",
+          "65"
+        ]
+      },
+      "sites": [
+        {
+          "site_id": "linear",
+          "status": "quantized",
+          "kind": "linear"
+        }
+      ],
+      "counts": {
+        "quantized": 1,
+        "host": 0,
+        "skipped": 0
+      },
+      "new_decisions": [
+        "The export format itself (three files, tensor names, policy and manifest schemas) is NEW; no source defines a file format for these numerics.",
+        "Export happens right after algos.quantize of the first reference-numerics mode in --modes (ref_conv preferred), before evaluation; the weights are the same for every reference mode.",
+        "Weight exponents keep the in-memory shape (scalar per tensor, [out, 1] per channel, [out, K/32, 1] per block) as int32; activation exponents of static sites are stored as <fqn>.input_scale_exp.",
+        "The loader replaces each quantized layer's float weight with dequant(codes) in the layer dtype so that `layer.weight.dtype` / shape introspection keeps working; the quantized forward reads only the codes and exponents.",
+        "Every non-quantized tensor is stored in its own dtype (BF16 for the BF16 models; FP32 where the model keeps FP32, e.g. smoothquant's promoted (1+w) norms and SmolVLA's action projections).",
+        "BF16 opt-outs and --skip layers are recorded with m2m manifest status 'host' / 'skipped'.",
+        "Calibration data are identified by a sha256 over the calibration batches as the CLI held them (tensor bytes, numpy bytes, nested dict / list structure).",
+        "NEW: tile-aware weights (w=panel) with static_calib activations; attention q, k, v keep the reference per-(batch, head) dynamic scale (constant along the reduction)"
+      ],
+      "pending_hardware_rulings": [
+        {
+          "id": "Q2",
+          "ruling": "run-time vs static activation scales (is a dynamic amax on chip intended?)",
+          "affects": "every site whose activation mode is dynamic (atlas_v1_awq / atlas_v1_sq per-token; attention operands of every recipe)",
+          "status": "open"
+        },
+        {
+          "id": "H2",
+          "ruling": "how a per-row exponent is derived from vredmax.row (no floor / exponent-extract instruction)",
+          "affects": "per-token activation and dynamic per-tensor scales",
+          "status": "open"
+        },
+        {
+          "id": "vadd",
+          "ruling": "vadd rounding: trunc (as built) vs rn (24-instruction sequence) vs an RNE adder",
+          "affects": "chip residual adds (runtime.chip_options)",
+          "status": "open"
+        },
+        {
+          "id": "448_vs_240",
+          "ruling": "operand exponent 15: 448 (RTL: exponent 15 finite) vs 240 (spec exponent_range [1,14])",
+          "affects": "every FP8 cast (operand.finite_max)",
+          "status": "open; this export uses 448 (the reference author's numerics)"
+        },
+        {
+          "id": "R4",
+          "ruling": "can residual (fp8x3) passes share the MXU accumulator; BF16 fallback",
+          "affects": "residual_passes sites and BF16 opt-outs",
+          "status": "open"
+        }
+      ],
+      "m2m_manifest_v2_aligned": "partial",
+      "m2m_manifest_v2_matching_fields": [
+        "policy_sha256",
+        "sites[].site_id",
+        "sites[].status (quantized | host | skipped)",
+        "site_id uniqueness",
+        "JSON without NaN"
+      ],
+      "m2m_manifest_v2_differences": [
+        "schema is atlas_torchao.export_manifest.v1, not m2m.quantization_manifest.v2",
+        "adapter_id is absent: no m2m.quantization_adapters entry point exists yet (pyproject.toml)",
+        "contract_sha256 is absent: no merlin.quantization_adapter_contract.v1 was read; the operand facts are the reference author's numerics, not a target contract",
+        "site status 'preserved' (with execution_route) is not used; BF16 opt-outs are 'host'",
+        "extra top-level fields (files, provenance, recipe, calibration, new_decisions, pending_hardware_rulings) are not part of v2"
+      ]
+    },
+    "fx_manifest": {
+      "schema": "atlas_torchao.fx_bundle.v1",
+      "torch": "2.11.0+cpu",
+      "device": "cpu",
+      "provenance": {
+        "export_dir": "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/vlm_k_proj-m65-export/export",
+        "export_manifest_sha256": "69eacf425dc84d72032967fdba24392b4dfe0ec504cf2ae51b08505ae6df31ec",
+        "export_provenance": {
+          "atlas_torchao_commit": "eea3faeedf42bf48673a353e86424443fd7990f4",
+          "atlas_torchao_branch": "HEAD",
+          "atlas_torchao_dirty": false,
+          "versions": {
+            "torch": "2.11.0+cpu",
+            "python": "3.12.16",
+            "torchao": null,
+            "transformers": "5.5.4",
+            "safetensors": "0.8.0",
+            "lerobot": null,
+            "numpy": "2.5.5"
+          },
+          "host": "bwrc-amd5",
+          "device": "cpu",
+          "gpu": null,
+          "argv": [
+            "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/export_smolvla_linear.py",
+            "/bwrcq/C/jonathan.l/bringup/build/full-flow/smolvla-linear/vlm_k_proj-m65-export",
+            "vlm_k_proj",
+            "65"
+          ]
+        },
+        "export_recipe": {
+          "algo": "atlas_v1_awq_tile_static",
+          "alias": null,
+          "resolved": "atlas_v1_awq_tile_static",
+          "expanded": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+          "stack": [
+            {
+              "name": "gptq_awq",
+              "params": {
+                "method": "awq_gptq",
+                "actorder": true
+              }
+            },
+            {
+              "name": "granularity",
+              "params": {
+                "w": "panel",
+                "a": "defer",
+                "attn": "defer",
+                "rows": 32,
+                "rule": "nc"
+              }
+            },
+            {
+              "name": "static_calib",
+              "params": {}
+            }
+          ],
+          "recipe": {
+            "requested": "atlas_v1_awq_tile_static",
+            "alias": null,
+            "name": "atlas_v1_awq_tile_static",
+            "resolved": "atlas_v1_awq_tile_static",
+            "spec": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+            "expanded": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+            "chip_defaults": {
+              "chip_vadd": "rn",
+              "chip_vadd_sites": "residual"
+            },
+            "activation_scales": "static per tensor for every calibrated Linear / Conv2d input (no run-time amax there; avoids ruling H2); attention p static exponent -8, q / k / v per (batch, head) with the reference dynamic rule",
+            "new_decisions": [
+              "NEW: tile-aware weights (w=panel) with static_calib activations; attention q, k, v keep the reference per-(batch, head) dynamic scale (constant along the reduction)"
+            ],
+            "doc": "docs/algos/atlas_v1.md"
+          },
+          "algorithm_record": {
+            "name": "stack",
+            "spec": "atlas_v1_awq_tile_static",
+            "order": [
+              "gptq_awq",
+              "granularity",
+              "static_calib"
+            ],
+            "params": {
+              "gptq_awq": {
+                "method": "awq_gptq",
+                "actorder": true
+              },
+              "granularity": {
+                "w": "panel",
+                "a": "defer",
+                "attn": "defer",
+                "rows": 32,
+                "rule": "nc"
+              },
+              "static_calib": {}
+            },
+            "calibration": {
+              "gptq_awq": {
+                "source": "caller-supplied positional tensor cases",
+                "n_samples": 2,
+                "result": {
+                  "linears_with_hessian": 1,
+                  "shared_inputs": 0,
+                  "hessians": "cpu",
+                  "rank_deficient_hessians": [
+                    "linear"
+                  ],
+                  "foldable_groups": [],
+                  "refused_groups": {}
+                }
+              },
+              "static_calib": {
+                "source": "caller-supplied positional tensor cases",
+                "n_samples": 2,
+                "result": {
+                  "method": "absmax",
+                  "p": null,
+                  "headroom": 0,
+                  "layers": 1,
+                  "exp_minus_absmax": {
+                    "0": 1
+                  },
+                  "exponents": {
+                    "linear": -7
+                  },
+                  "per_step_layers": {},
+                  "per_step_fallback": []
+                }
+              }
+            },
+            "members": [
+              {
+                "name": "gptq_awq",
+                "params": {
+                  "method": "awq_gptq",
+                  "actorder": true
+                },
+                "calibration": {
+                  "source": "caller-supplied positional tensor cases",
+                  "n_samples": 2,
+                  "result": {
+                    "linears_with_hessian": 1,
+                    "shared_inputs": 0,
+                    "hessians": "cpu",
+                    "rank_deficient_hessians": [
+                      "linear"
+                    ],
+                    "foldable_groups": [],
+                    "refused_groups": {}
+                  }
+                },
+                "weights": {
+                  "gptq": 1
+                },
+                "damp_raised": {},
+                "hw_aware": {
+                  "awq_loss": "weight",
+                  "calib": "bf16",
+                  "target": "bf16",
+                  "alpha_picks": {},
+                  "timing_s": {
+                    "calibration": 0.01,
+                    "gptq": 0.22
+                  }
+                },
+                "stage": "transform"
+              },
+              {
+                "name": "granularity",
+                "params": {
+                  "w": "panel",
+                  "a": "defer",
+                  "attn": "defer",
+                  "rows": 32,
+                  "rule": "nc"
+                },
+                "calibration": null,
+                "numerics": {
+                  "scale_rule": "NEW nc: ceil(log2(amax/448))",
+                  "act_block_rows": null,
+                  "act_block_rule": null,
+                  "departs_from_reference_rule": true,
+                  "note": "rule=nc departs from the reference author's scale rule floor(log2(amax/256)) (pi0-quant hw_float_ops.py:31,38-57): the exponent is raised by one where the block maximum would clip (amax > 448*2^s), i.e. ceil(log2(amax/448)). NEW; evidence: CPU screening in docs/algos/granularity.md (finer granularity clips more maxima under the reference rule).",
+                  "per_block_on_mxu_models": "not defined (hardware ruling H3); framework steps only",
+                  "tile_native": {
+                    "weights": true,
+                    "activations": true,
+                    "attention": true,
+                    "all": true,
+                    "reasons": [],
+                    "rows": 32
+                  }
+                },
+                "stage": "scale"
+              },
+              {
+                "name": "static_calib",
+                "params": {},
+                "calibration": {
+                  "source": "caller-supplied positional tensor cases",
+                  "n_samples": 2,
+                  "result": {
+                    "method": "absmax",
+                    "p": null,
+                    "headroom": 0,
+                    "layers": 1,
+                    "exp_minus_absmax": {
+                      "0": 1
+                    },
+                    "exponents": {
+                      "linear": -7
+                    },
+                    "per_step_layers": {},
+                    "per_step_fallback": []
+                  }
+                },
+                "stage": "scale"
+              }
+            ],
+            "delegations": [
+              {
+                "hook": "weight_scale",
+                "grid_from": [
+                  "granularity",
+                  "static_calib"
+                ],
+                "pinned_by": "gptq_awq",
+                "rule": "NEW: the pinning member quantizes onto the chooser's grid and its pinned Scale is used (docs/algos/stacking.md)"
+              }
+            ],
+            "rules": "NEW (docs/algos/stacking.md): fixed order transforms -> scale choices -> exclusions; one Scale per (layer, kind) or StackConflict",
+            "granularity": {
+              "weight": {
+                "linear:per_panel(32)": 1
+              },
+              "activation": {},
+              "online_transforms": {}
+            },
+            "recipe": {
+              "requested": "atlas_v1_awq_tile_static",
+              "alias": null,
+              "name": "atlas_v1_awq_tile_static",
+              "resolved": "atlas_v1_awq_tile_static",
+              "spec": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+              "expanded": "gptq_awq:method=awq_gptq,actorder=true+granularity:w=panel,a=defer,attn=defer,rows=32,rule=nc+static_calib",
+              "chip_defaults": {
+                "chip_vadd": "rn",
+                "chip_vadd_sites": "residual"
+              },
+              "activation_scales": "static per tensor for every calibrated Linear / Conv2d input (no run-time amax there; avoids ruling H2); attention p static exponent -8, q / k / v per (batch, head) with the reference dynamic rule",
+              "new_decisions": [
+                "NEW: tile-aware weights (w=panel) with static_calib activations; attention q, k, v keep the reference per-(batch, head) dynamic scale (constant along the reduction)"
+              ],
+              "doc": "docs/algos/atlas_v1.md",
+              "chip_options_applied": {}
+            },
+            "applied": true,
+            "bf16_opt_out": [],
+            "prepare": {
+              "gptq_awq": {
+                "method": "awq_gptq",
+                "awq_folded": [],
+                "awq_unscaled": {},
+                "alpha_picks": {}
+              },
+              "granularity": null,
+              "static_calib": null
+            },
+            "bf16_opt_out_exact": [],
+            "bf16_opt_out_reasons": {},
+            "module_hooks": [
+              "transform_weight",
+              "weight_scale",
+              "act_scale"
+            ],
+            "module_hooks_applied": true
+          }
+        },
+        "boundary": "module_factory",
+        "capture_source": {
+          "fx_export_py": {
+            "sha256": "76b0501f1f7aae00655d9d4ee3cf7d1167d17dfd63c5ec7f4cb7d230bc2a56f7",
+            "bytes": 200143
+          },
+          "commit": "eea3faeedf42bf48673a353e86424443fd7990f4",
+          "dirty": ""
+        }
+      },
+      "native_fp8": {
+        "storage": "uint8",
+        "ops": [
+          "atlas.quantize_act",
+          "atlas.qlinear",
+          "atlas.qconv2d",
+          "atlas.qk_matmul",
+          "atlas.pv_matmul"
+        ],
+        "ops_module": "exporter.atlas_fx_ops",
+        "weight_format": "atlas_e4m3",
+        "sites": [
+          "linear"
+        ],
+        "conv2d_sites": [],
+        "conv2d_lowering": {},
+        "attention_modules": [],
+        "code_bytes_equal_uint8_source": true,
+        "outputs_identical_to_decode_graph": true,
+        "node_counts_by_kind": {
+          "linear": {
+            "modules": 1,
+            "decode_nodes": 160,
+            "native_nodes": 4
+          },
+          "conv2d": {
+            "modules": 0,
+            "decode_nodes": 0,
+            "native_nodes": 0
+          },
+          "attention": {
+            "modules": 0,
+            "decode_nodes": 0,
+            "native_nodes": 0
+          }
+        },
+        "decode_graph_nodes": 167,
+        "native_graph_nodes": 8
+      },
+      "files": {
+        "model.pt2": {
+          "sha256": "dd55bc3f9f3d42df6c6afbd2206a422662d752527830546e475bae0871f21643",
+          "bytes": 445134
+        },
+        "fixtures.safetensors": {
+          "sha256": "e7a9ec99add8b2026990824dcc76767803a24558372765930dbef56d4dd820ab",
+          "bytes": 333136
+        },
+        "parity.json": {
+          "sha256": "f197c544339703bcd54cdb40b654a79dc5c231af69234e0d001eea6910aa9af4",
+          "bytes": 432
+        },
+        "buffer_inventory.json": {
+          "sha256": "75b874adf5a58685a2113171e5610422cc97fff6650e2cfe2e514c70d81f56be",
+          "bytes": 373
+        },
+        "graph_inspection.json": {
+          "sha256": "608fea058eb1b503ef388d765b8331824c9b750ecde7b5ae778f9eb38bc12971",
+          "bytes": 6058
+        },
+        "policy.json": {
+          "sha256": "577a84da6aaa80e73bb341ce43e4906928b295276407278140ae90a1eeae5a7e",
+          "bytes": 10296
+        },
+        "graph.txt": {
+          "sha256": "e24c9fd535811ee57d9ee559a771b46d85e069753f1bb501b88017446266a5c1",
+          "bytes": 844
+        },
+        "graph_signature.txt": {
+          "sha256": "f7576c4000290a7ecad8306394a8396966fbf3397ce5f96176be98c9c55ccdc1",
+          "bytes": 215
+        }
+      }
+    },
+    "buffer_inventory": {
+      "linear.weight_codes": {
+        "dtype": "torch.uint8",
+        "shape": [
+          320,
+          960
+        ],
+        "sha256": "d78897d74115a277d551468fcab87b5fce4d6c7d49ec443c0781ad4bc7280799"
+      },
+      "linear.weight_scale_exp": {
+        "dtype": "torch.int32",
+        "shape": [
+          320,
+          1
+        ],
+        "sha256": "4ecaa8a12a99ce67e6675932a4e0b2436602f8ba00c3816ee9d1b326b5e9dfb9"
+      }
+    },
+    "weight_tensors": {
+      "linear.input_scale_exp": {
+        "dtype": "I32",
+        "shape": []
+      },
+      "linear.weight_scale_exp": {
+        "dtype": "I32",
+        "shape": [
+          320,
+          1
+        ]
+      },
+      "linear.weight_codes": {
+        "dtype": "U8",
+        "shape": [
+          320,
+          960
+        ]
+      }
+    },
+    "authentication": "local manifest content integrity; no signature or revision approval"
+  },
+  "inventory": {
+    "export/manifest.json": {
+      "sha256": "69eacf425dc84d72032967fdba24392b4dfe0ec504cf2ae51b08505ae6df31ec",
+      "bytes": 13950
+    },
+    "export/model.safetensors": {
+      "sha256": "7b23dd22838b42e02c2b99e3258d717d46ffd0a7239fcbd0903584150f79d5ac",
+      "bytes": 308844
+    },
+    "export/policy.json": {
+      "sha256": "aeb00b30b8c5a4381e592bfc4370afea97b42e27bc8294feed137b000621ec0b",
+      "bytes": 10437
+    },
+    "fx/fx_manifest.json": {
+      "sha256": "17c7fe9772905790e6cc87aebc2bfa9249264cd3e2ef72c18d347c00b69873e2",
+      "bytes": 11911
+    },
+    "fx/model.pt2": {
+      "sha256": "dd55bc3f9f3d42df6c6afbd2206a422662d752527830546e475bae0871f21643",
+      "bytes": 445134
+    },
+    "fx/fixtures.safetensors": {
+      "sha256": "e7a9ec99add8b2026990824dcc76767803a24558372765930dbef56d4dd820ab",
+      "bytes": 333136
+    },
+    "fx/parity.json": {
+      "sha256": "f197c544339703bcd54cdb40b654a79dc5c231af69234e0d001eea6910aa9af4",
+      "bytes": 432
+    },
+    "fx/buffer_inventory.json": {
+      "sha256": "75b874adf5a58685a2113171e5610422cc97fff6650e2cfe2e514c70d81f56be",
+      "bytes": 373
+    },
+    "fx/graph_inspection.json": {
+      "sha256": "608fea058eb1b503ef388d765b8331824c9b750ecde7b5ae778f9eb38bc12971",
+      "bytes": 6058
+    },
+    "fx/policy.json": {
+      "sha256": "577a84da6aaa80e73bb341ce43e4906928b295276407278140ae90a1eeae5a7e",
+      "bytes": 10296
+    },
+    "fx/graph.txt": {
+      "sha256": "e24c9fd535811ee57d9ee559a771b46d85e069753f1bb501b88017446266a5c1",
+      "bytes": 844
+    },
+    "fx/graph_signature.txt": {
+      "sha256": "f7576c4000290a7ecad8306394a8396966fbf3397ce5f96176be98c9c55ccdc1",
+      "bytes": 215
+    },
+    "bundle_manifest.json": {
+      "sha256": "3f3c63afd407e93c805ad338696c03d2c26b7b0e8a6006a95e94f1a7f422f15b",
+      "bytes": 4991
+    },
+    "fx/verification.json": {
+      "sha256": "51985e4afc59c0ae42429d98d3b0f113984e8b383300a06669966dbbb13e5242",
+      "bytes": 12485
+    },
+    "verify_bundle.json": {
+      "sha256": "1b839fce1fd8fb9e73ecc4e50f2f9c99de46daf33b180acd40f9b5d70ca3acf9",
+      "bytes": 8433
+    }
+  },
+  "export_capture_binding_sha256": "711d9aba924b74c7a021d80717e6079e76638cfd44547bbc5a103061ceb18adc",
+  "host_orders": {},
+  "dead_forward_values": {},
+  "status": "EXPECTED",
+  "outputs": {
+    "output_0": {
+      "shape": [
+        65,
+        320
+      ],
+      "dtype": "uint16",
+      "nonzero": 20800
+    }
+  },
+  "qualification": "independent source execution; selected-model arithmetic only, no silicon claim",
+  "expected_sha256": "bdef01369ec4ea6a1dd8d10059bbe0fe726355d6ffeadceb20a6415cb98b0cd2",
+  "implementation_sha256": {
+    "__init__.py": "4b04e7cb3595622f4e673bb7ac930d5c2665bd68b3b053bf5b0fb5126b59682e",
+    "evaluator.py": "e286be34848013b780bff4ac7f715b8866cf5b211cb856d73ffd5d7442578065",
+    "source_io.py": "3b0664e45b50d1badeaa7728011897602b9b6d5998fc5096a5d07af6ba805fda",
+    "__main__.py": "23172c853d28ff114776592b101befa9f47eca49e01c07300c115df89b45ac59",
+    "host.py": "0bd42a07a7c6e895a7370d05e6fad27e6576940811ca00f66fd7fce561ce4c69",
+    "device.py": "a8d5b81e79f617bc65d97c3c35a46133fb8287b2c6bfb972e3b581d1c69884c2",
+    "export_io.py": "5e78712aca038d5574f6140c8826e724a2bc6b7ae50fe2fd47ba1bd1a158d060",
+    "target_rules.py": "4bc54a902b7a3b2ed48e5179ddbbad76fa3e075b9aacb577b7524337e5cad1f3",
+    "compare.py": "86dd736822fd64d937cda31880df967dfcdfcd0ab6bb147ac724df6b325c2bd9",
+    "decisions.py": "2d3ab7e1ee2286a4b382b4f643e1840c91ee11bb9850c719db9795331adc8682",
+    "placed_device.py": "a445bc0bf1297fe9fb52da1134f52a16deca0045af2737ac432dbf190e8b243e",
+    "stages.py": "3b55e5c2ab09f2a8a01f86ac82dd568051abacf545edf3e222208a825564ee62",
+    "coverage.py": "b2f5c5daee8b4942cccca635acc84a86504e6efb6c84ecbb533bae35ebb50144"
+  }
+}

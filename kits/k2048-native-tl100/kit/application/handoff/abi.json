@@ -1,0 +1,11 @@
+{
+  "header": "capsule_combined.h",
+  "host_phases": [
+    {
+      "entry": "atlas_phase_2",
+      "native": "atlas_phase_2.native.o",
+      "rv64": "atlas_phase_2.rv64.o"
+    }
+  ],
+  "source": "capsule_combined.c"
+}

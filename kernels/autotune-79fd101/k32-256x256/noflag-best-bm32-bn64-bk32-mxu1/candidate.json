@@ -1,0 +1,43 @@
+{
+ "workload": "k32-256x256",
+ "role": "noflag-best",
+ "config": {
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1"
+ },
+ "operands": "fp8 codes (float8_e4m3fn), add_rounding=rne",
+ "grid": [
+  8,
+  4
+ ],
+ "programs": 32,
+ "model_cycles": 427104,
+ "byte_exact_vs_atlascc": true,
+ "needs_interlocked": false,
+ "fp8_pop_words": 0,
+ "program_words": 713,
+ "md5": {
+  "program.bin": "4dbeb082c98f1a7df84986262eac14ab",
+  "manifest.json": "4710dddae61ddd974a0f7b3de219e595"
+ },
+ "stack": {
+  "triton_atlas": "dev/fp8-load-fold 5d33aa8 = main 53180ad (atlas-mlir 79fd101 pin) + PR #27 (the fold does not touch FP8-code operands)",
+  "atlas_mlir_tools": "79fd101 (the TL100 atlas-mlir)",
+  "penguin_perfmodel": "bb2d5cd (rtl-numerics), run without --interlocked",
+  "triton": "b7ddcf8",
+  "atlascc_reference": "113e38a reference output (re-checked against the ac46752d1 native kits)"
+ },
+ "run": "UNITS=mxu1 OPERANDS=fp8 PENGUIN_PERFMODEL=<npu-model-rs> INTERLOCKED=<wrapper> .venv/bin/python kernel_source_tune.py k32-256x256 <out>",
+ "manifest_note": "manifest.json has an added \"grid\" key; otherwise as the compiler emitted it",
+ "expected_sha256": "af67183572ba11c8e96cb3d0aadd1c2882d8c16da0e7a119b119ef211aee9018",
+ "expected_source": "k32-256x256/kit/reference/output_000.bin (atlascc's reference stage, no device program; atlascc 113e38a)",
+ "value_check": {
+  "kind": "byte-exact vs atlascc reference",
+  "triton_output_sha256": "af67183572ba11c8e96cb3d0aadd1c2882d8c16da0e7a119b119ef211aee9018",
+  "pass": true
+ },
+ "builds_from_main_alone": "yes: rebuilt from triton-atlas main 53180ad (no PR #27), program.bin and manifest.json md5 identical (2026-12-04)",
+ "input_slots": 7
+}

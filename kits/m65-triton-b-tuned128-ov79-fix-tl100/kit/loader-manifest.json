@@ -1,0 +1,95 @@
+{
+  "schema": "atlas.loader_manifest.v1",
+  "soc": {
+    "identity": "firesim-atlas-tl100",
+    "sha256": "6992d99de26cde92389bdd4aa4dc854c83ee2fff3463a14e8b908d8297defff8",
+    "kit_member": "bench/soc.json"
+  },
+  "image": {
+    "path": "chip.elf",
+    "bytes": 897784,
+    "sha256": "df1c7624db52a42603d3741ed1c0de300274a09bfb9ec59792c84bcbe8851159"
+  },
+  "entry": 2147483648,
+  "chunk_bytes": 1048576,
+  "segments": [
+    {
+      "address": 2147483648,
+      "file_bytes": 37192,
+      "memory_bytes": 48176,
+      "flags": 7,
+      "file_offset": 4096,
+      "sha256": "ee5689d63ec23376757a24477a3c0a4e461d4dafb2125feb14c2c7ce19ae39f2",
+      "chunks": [
+        {
+          "file_offset": 4096,
+          "address": 2147483648,
+          "bytes": 37192,
+          "sha256": "ee5689d63ec23376757a24477a3c0a4e461d4dafb2125feb14c2c7ce19ae39f2"
+        }
+      ],
+      "zero_fill": {
+        "address": 2147520840,
+        "bytes": 10984
+      }
+    },
+    {
+      "address": 2415919104,
+      "file_bytes": 528512,
+      "memory_bytes": 528512,
+      "flags": 6,
+      "file_offset": 45056,
+      "sha256": "821d60e8af280982bf4b8a0541ea7efff11208b0de425e0a7e9cae0d03bbb658",
+      "chunks": [
+        {
+          "file_offset": 45056,
+          "address": 2415919104,
+          "bytes": 528512,
+          "sha256": "821d60e8af280982bf4b8a0541ea7efff11208b0de425e0a7e9cae0d03bbb658"
+        }
+      ],
+      "zero_fill": {
+        "address": 2416447616,
+        "bytes": 0
+      }
+    },
+    {
+      "address": 2416447616,
+      "file_bytes": 315460,
+      "memory_bytes": 315460,
+      "flags": 4,
+      "file_offset": 573568,
+      "sha256": "5ad9ce1db62f0059d2e4d79a042df89ce32974341ef98066a20ea2d03c90e3a0",
+      "chunks": [
+        {
+          "file_offset": 573568,
+          "address": 2416447616,
+          "bytes": 315460,
+          "sha256": "5ad9ce1db62f0059d2e4d79a042df89ce32974341ef98066a20ea2d03c90e3a0"
+        }
+      ],
+      "zero_fill": {
+        "address": 2416763076,
+        "bytes": 0
+      }
+    }
+  ],
+  "weights": {
+    "path": "chip.elf",
+    "file_offset": 573568,
+    "address": 2416447616,
+    "bytes": 308480,
+    "sha256": "5a8a1ed81396120c0faa472a2b01d546fdf0ab575499e1d9bb033323292e8444",
+    "chunks": [
+      {
+        "file_offset": 573568,
+        "address": 2416447616,
+        "bytes": 308480,
+        "sha256": "5a8a1ed81396120c0faa472a2b01d546fdf0ab575499e1d9bb033323292e8444"
+      }
+    ]
+  },
+  "completion": "verify every chunk at its destination and zero all tails before entry",
+  "resume": "key verified chunks by address, length, and chunk sha256 on one board session; any write over a chunk's range forgets it",
+  "transport_executed": false
+}

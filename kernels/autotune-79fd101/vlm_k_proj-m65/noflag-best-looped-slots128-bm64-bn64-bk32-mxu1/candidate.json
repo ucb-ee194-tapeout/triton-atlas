@@ -1,0 +1,45 @@
+{
+ "workload": "vlm_k_proj-m65",
+ "role": "noflag-best-looped",
+ "config": {
+  "BM": 64,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "keep_k_loop": true
+ },
+ "operands": "fp8 codes (float8_e4m3fn), add_rounding=rne, keep_k_loop=True",
+ "grid": [
+  2,
+  5
+ ],
+ "programs": 10,
+ "model_cycles": 1043600,
+ "byte_exact_vs_atlascc": true,
+ "needs_interlocked": false,
+ "fp8_pop_words": 0,
+ "program_words": 189,
+ "md5": {
+  "program.bin": "7a8b3447daae2aa1fda8b01503f0a6bb",
+  "manifest.json": "b2d1c8d8af10354c8ef9ab4516699d26"
+ },
+ "stack": {
+  "triton_atlas": "main 8a1d535 (atlas-mlir 79fd101 pin; #27 and #29 merged)",
+  "atlas_mlir_tools": "79fd101 (the TL100 atlas-mlir)",
+  "penguin_perfmodel": "bb2d5cd (rtl-numerics), runs with and without --interlocked (same cycles)",
+  "triton": "b7ddcf8",
+  "atlascc_reference": "113e38a reference output (re-checked against the ac46752d1 native kits)"
+ },
+ "run": "KEEP_K_LOOP=1 UNITS=mxu1 OPERANDS=fp8 PENGUIN_PERFMODEL=<npu-model-rs> .venv/bin/python kernel_source_tune.py vlm_k_proj-m65 <out>",
+ "manifest_note": "manifest.json has an added \"grid\" key; otherwise as the compiler emitted it",
+ "expected_sha256": "b608c6e4a758ce7b73db2ac9875b0dd9ab5ec5635b51713760de747f0d92828b",
+ "expected_source": "smolvla-linear/vlm_k_proj-m65/kit/reference/output_000.bin (atlascc's reference stage, no device program; atlascc 113e38a)",
+ "value_check": {
+  "kind": "byte-exact vs atlascc reference",
+  "triton_output_sha256": "b608c6e4a758ce7b73db2ac9875b0dd9ab5ec5635b51713760de747f0d92828b",
+  "pass": true
+ },
+ "builds_from_main_alone": "yes: built from triton-atlas main 8a1d535 directly (keep_k_loop #29)",
+ "input_slots": 122,
+ "input_slots_limit": "128 (atlascc deploy tile ABI, compiled/oot/tile-0/compiled/abi.json)"
+}

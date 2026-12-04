@@ -1,0 +1,227 @@
+[
+ {
+  "name": "bm32-bn32-bk32-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   3,
+   10
+  ],
+  "programs": 30,
+  "cycles": 1449570,
+  "exact": true,
+  "mismatched": 0,
+  "words": 595,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk64-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   3,
+   10
+  ],
+  "programs": 30,
+  "cycles": 1449540,
+  "exact": true,
+  "mismatched": 0,
+  "words": 595,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   3,
+   5
+  ],
+  "programs": 15,
+  "cycles": 1106625,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1174,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #677 dma.load x4, x7, x9, ch1 at cycle 46704: VmemBank(2) taken at 46705 by #674 (issue >= 46733)"
+ },
+ {
+  "name": "bm32-bn64-bk64-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   3,
+   5
+  ],
+  "programs": 15,
+  "cycles": 1146225,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1162,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #44 dma.load x4, x7, x9, ch0 at cycle 3074: VmemBank(2) taken at 3075 by #42 (issue >= 3104)"
+ },
+ {
+  "name": "bm64-bn32-bk32-mxu1",
+  "BM": 64,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   10
+  ],
+  "programs": 20,
+  "cycles": 1444240,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1073,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #650 dma.load x4, x7, x9, ch1 at cycle 46677: VmemBank(2) taken at 46678 by #647 (issue >= 46706)"
+ },
+ {
+  "name": "bm64-bn32-bk64-mxu1",
+  "BM": 64,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   10
+  ],
+  "programs": 20,
+  "cycles": 1488860,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1134,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #44 dma.load x4, x7, x9, ch0 at cycle 3073: VmemBank(2) taken at 3074 by #42 (issue >= 3103)"
+ },
+ {
+  "name": "bm64-bn64-bk32-mxu1",
+  "BM": 64,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   5
+  ],
+  "programs": 10,
+  "cycles": 1065430,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2352,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #643 dma.load x4, x7, x9, ch6 at cycle 47460: VmemBank(2) taken at 47461 by #640 (issue >= 47491)"
+ },
+ {
+  "name": "bm64-bn64-bk64-mxu1",
+  "BM": 64,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   5
+  ],
+  "programs": 10,
+  "cycles": 1029790,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1745,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #43 dma.load x4, x7, x9, ch0 at cycle 3073: VmemBank(2) taken at 3074 by #41 (issue >= 3103)"
+ },
+ {
+  "name": "bm128-bn32-bk32-mxu1",
+  "BM": 128,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   10
+  ],
+  "programs": 10,
+  "cycles": 1289090,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1763,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm128-bn32-bk64-mxu1",
+  "BM": 128,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   10
+  ],
+  "programs": 10,
+  "cycles": 1240160,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1942,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #44 dma.load x4, x7, x9, ch0 at cycle 3073: VmemBank(2) taken at 3074 by #42 (issue >= 3103)"
+ },
+ {
+  "name": "bm128-bn64-bk32-mxu1",
+  "BM": 128,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   5
+  ],
+  "programs": 5,
+  "cycles": 842475,
+  "exact": true,
+  "mismatched": 0,
+  "words": 4654,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #702 dma.load x4, x7, x9, ch6 at cycle 47460: VmemBank(2) taken at 47461 by #699 (issue >= 47491)"
+ },
+ {
+  "name": "bm128-bn64-bk64-mxu1",
+  "BM": 128,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   5
+  ],
+  "programs": 5,
+  "cycles": 776620,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2909,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #43 dma.load x4, x7, x9, ch0 at cycle 3073: VmemBank(2) taken at 3074 by #41 (issue >= 3103)"
+ }
+]

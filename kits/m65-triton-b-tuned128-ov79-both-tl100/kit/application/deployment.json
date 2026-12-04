@@ -1,0 +1,815 @@
+{
+  "allocations": [
+    {
+      "address": 2416177152,
+      "alignment": 64,
+      "bytes": 104016,
+      "name": "workspace",
+      "role": "application_workspace"
+    },
+    {
+      "address": 2416281216,
+      "alignment": 64,
+      "bytes": 124800,
+      "name": "input:arg2",
+      "role": "public_input"
+    },
+    {
+      "address": 2416406016,
+      "alignment": 64,
+      "bytes": 41600,
+      "name": "output:op1_0",
+      "role": "public_output"
+    },
+    {
+      "address": 2416447616,
+      "alignment": 64,
+      "bytes": 308480,
+      "name": "parameters",
+      "role": "immutable_parameters"
+    }
+  ],
+  "calls": [
+    {
+      "placement": "host"
+    },
+    {
+      "launches_per_invocation": 10,
+      "placement": "accelerator"
+    }
+  ],
+  "hash_ranges": [
+    {
+      "address": 2416406016,
+      "alignment": 64,
+      "bytes": 41600,
+      "endianness": "little",
+      "id": "op1_0",
+      "index": 0,
+      "layout": "dense",
+      "name": "output:op1_0",
+      "ownership": "caller",
+      "role": "public_output",
+      "type": {
+        "dtype": "bf16",
+        "numerical_policy": "raw-bit-pattern",
+        "shape": [
+          65,
+          320
+        ]
+      }
+    }
+  ],
+  "host_allocation": {
+    "address": 2147483648,
+    "bytes": 268435456,
+    "declared_reservations": [
+      {
+        "bytes": 8192,
+        "name": "stack"
+      },
+      {
+        "bytes": 0,
+        "name": "heap"
+      }
+    ],
+    "measurement": "measured_sections",
+    "usable_bytes": 268435456
+  },
+  "host_linker_abi": "symbolic_reservations_v1",
+  "host_map": {
+    "csr_address": 262144,
+    "imem_address": 131072,
+    "imem_bytes": 131072
+  },
+  "inputs": [
+    {
+      "address": 2416281216,
+      "alignment": 64,
+      "bytes": 124800,
+      "endianness": "little",
+      "id": "arg2",
+      "index": 0,
+      "layout": "dense",
+      "name": "input:arg2",
+      "ownership": "caller",
+      "path": "inputs/input_000.bin",
+      "role": "public_input",
+      "type": {
+        "dtype": "bf16",
+        "numerical_policy": "raw-bit-pattern",
+        "shape": [
+          65,
+          960
+        ]
+      }
+    }
+  ],
+  "max_polls": 10000000,
+  "outputs": [
+    {
+      "address": 2416406016,
+      "alignment": 64,
+      "bytes": 41600,
+      "endianness": "little",
+      "id": "op1_0",
+      "index": 0,
+      "layout": "dense",
+      "name": "output:op1_0",
+      "ownership": "caller",
+      "role": "public_output",
+      "type": {
+        "dtype": "bf16",
+        "numerical_policy": "raw-bit-pattern",
+        "shape": [
+          65,
+          320
+        ]
+      }
+    }
+  ],
+  "parameters": {
+    "address": 2416447616,
+    "alignment": 64,
+    "bytes": 308480,
+    "name": "parameters",
+    "path": "handoff/parameters.bin",
+    "role": "immutable_parameters",
+    "sha256": "5a8a1ed81396120c0faa472a2b01d546fdf0ab575499e1d9bb033323292e8444"
+  },
+  "placement": "oot_fixed_window",
+  "provider": {
+    "allocation_alignment": 64,
+    "host_allocation": {
+      "address": 2147483648,
+      "bytes": 268435456,
+      "declared_reservations": [
+        {
+          "bytes": 8192,
+          "name": "stack"
+        },
+        {
+          "bytes": 0,
+          "name": "heap"
+        }
+      ],
+      "measurement": "measured_sections",
+      "usable_bytes": 268435456
+    },
+    "host_map": {
+      "csr_address": 262144,
+      "imem_address": 131072,
+      "imem_bytes": 131072
+    },
+    "image_section": ".atlas_images",
+    "images": [
+      {
+        "bytes": 6980,
+        "capacity_bytes": 131072,
+        "imem_offset_bytes": 0,
+        "path": "tiles/0/program.bin",
+        "sha256": "0ca19fb9a31491b3f0deecea257b9b1bc921ddb02a03d9bfc65a9907b7f6c548",
+        "upload_convention": "counted_ensure_loaded"
+      }
+    ],
+    "parameter_section": ".atlas_parameters",
+    "reservations": [
+      {
+        "address": 2415919104,
+        "bytes": 1024,
+        "name": "tiles/0/0"
+      },
+      {
+        "address": 2415921152,
+        "bytes": 1024,
+        "name": "tiles/0/1"
+      },
+      {
+        "address": 2415923200,
+        "bytes": 1024,
+        "name": "tiles/0/2"
+      },
+      {
+        "address": 2415925248,
+        "bytes": 1024,
+        "name": "tiles/0/3"
+      },
+      {
+        "address": 2415927296,
+        "bytes": 1024,
+        "name": "tiles/0/4"
+      },
+      {
+        "address": 2415929344,
+        "bytes": 1024,
+        "name": "tiles/0/5"
+      },
+      {
+        "address": 2415931392,
+        "bytes": 1024,
+        "name": "tiles/0/6"
+      },
+      {
+        "address": 2415933440,
+        "bytes": 1024,
+        "name": "tiles/0/7"
+      },
+      {
+        "address": 2415935488,
+        "bytes": 1024,
+        "name": "tiles/0/8"
+      },
+      {
+        "address": 2415937536,
+        "bytes": 1024,
+        "name": "tiles/0/9"
+      },
+      {
+        "address": 2415939584,
+        "bytes": 1024,
+        "name": "tiles/0/10"
+      },
+      {
+        "address": 2415941632,
+        "bytes": 1024,
+        "name": "tiles/0/11"
+      },
+      {
+        "address": 2415943680,
+        "bytes": 1024,
+        "name": "tiles/0/12"
+      },
+      {
+        "address": 2415945728,
+        "bytes": 1024,
+        "name": "tiles/0/13"
+      },
+      {
+        "address": 2415947776,
+        "bytes": 1024,
+        "name": "tiles/0/14"
+      },
+      {
+        "address": 2415949824,
+        "bytes": 1024,
+        "name": "tiles/0/15"
+      },
+      {
+        "address": 2415951872,
+        "bytes": 1024,
+        "name": "tiles/0/16"
+      },
+      {
+        "address": 2415953920,
+        "bytes": 1024,
+        "name": "tiles/0/17"
+      },
+      {
+        "address": 2415955968,
+        "bytes": 1024,
+        "name": "tiles/0/18"
+      },
+      {
+        "address": 2415958016,
+        "bytes": 1024,
+        "name": "tiles/0/19"
+      },
+      {
+        "address": 2415960064,
+        "bytes": 1024,
+        "name": "tiles/0/20"
+      },
+      {
+        "address": 2415962112,
+        "bytes": 1024,
+        "name": "tiles/0/21"
+      },
+      {
+        "address": 2415964160,
+        "bytes": 1024,
+        "name": "tiles/0/22"
+      },
+      {
+        "address": 2415966208,
+        "bytes": 1024,
+        "name": "tiles/0/23"
+      },
+      {
+        "address": 2415968256,
+        "bytes": 1024,
+        "name": "tiles/0/24"
+      },
+      {
+        "address": 2415970304,
+        "bytes": 1024,
+        "name": "tiles/0/25"
+      },
+      {
+        "address": 2415972352,
+        "bytes": 1024,
+        "name": "tiles/0/26"
+      },
+      {
+        "address": 2415974400,
+        "bytes": 1024,
+        "name": "tiles/0/27"
+      },
+      {
+        "address": 2415976448,
+        "bytes": 1024,
+        "name": "tiles/0/28"
+      },
+      {
+        "address": 2415978496,
+        "bytes": 1024,
+        "name": "tiles/0/29"
+      },
+      {
+        "address": 2415980544,
+        "bytes": 1024,
+        "name": "tiles/0/30"
+      },
+      {
+        "address": 2415982592,
+        "bytes": 1024,
+        "name": "tiles/0/31"
+      },
+      {
+        "address": 2415984640,
+        "bytes": 1024,
+        "name": "tiles/0/32"
+      },
+      {
+        "address": 2415986688,
+        "bytes": 1024,
+        "name": "tiles/0/33"
+      },
+      {
+        "address": 2415988736,
+        "bytes": 1024,
+        "name": "tiles/0/34"
+      },
+      {
+        "address": 2415990784,
+        "bytes": 1024,
+        "name": "tiles/0/35"
+      },
+      {
+        "address": 2415992832,
+        "bytes": 1024,
+        "name": "tiles/0/36"
+      },
+      {
+        "address": 2415994880,
+        "bytes": 1024,
+        "name": "tiles/0/37"
+      },
+      {
+        "address": 2415996928,
+        "bytes": 1024,
+        "name": "tiles/0/38"
+      },
+      {
+        "address": 2415998976,
+        "bytes": 1024,
+        "name": "tiles/0/39"
+      },
+      {
+        "address": 2416001024,
+        "bytes": 1024,
+        "name": "tiles/0/40"
+      },
+      {
+        "address": 2416003072,
+        "bytes": 1024,
+        "name": "tiles/0/41"
+      },
+      {
+        "address": 2416005120,
+        "bytes": 1024,
+        "name": "tiles/0/42"
+      },
+      {
+        "address": 2416007168,
+        "bytes": 1024,
+        "name": "tiles/0/43"
+      },
+      {
+        "address": 2416009216,
+        "bytes": 1024,
+        "name": "tiles/0/44"
+      },
+      {
+        "address": 2416011264,
+        "bytes": 1024,
+        "name": "tiles/0/45"
+      },
+      {
+        "address": 2416013312,
+        "bytes": 1024,
+        "name": "tiles/0/46"
+      },
+      {
+        "address": 2416015360,
+        "bytes": 1024,
+        "name": "tiles/0/47"
+      },
+      {
+        "address": 2416017408,
+        "bytes": 1024,
+        "name": "tiles/0/48"
+      },
+      {
+        "address": 2416019456,
+        "bytes": 1024,
+        "name": "tiles/0/49"
+      },
+      {
+        "address": 2416021504,
+        "bytes": 1024,
+        "name": "tiles/0/50"
+      },
+      {
+        "address": 2416023552,
+        "bytes": 1024,
+        "name": "tiles/0/51"
+      },
+      {
+        "address": 2416025600,
+        "bytes": 1024,
+        "name": "tiles/0/52"
+      },
+      {
+        "address": 2416027648,
+        "bytes": 1024,
+        "name": "tiles/0/53"
+      },
+      {
+        "address": 2416029696,
+        "bytes": 1024,
+        "name": "tiles/0/54"
+      },
+      {
+        "address": 2416031744,
+        "bytes": 1024,
+        "name": "tiles/0/55"
+      },
+      {
+        "address": 2416033792,
+        "bytes": 1024,
+        "name": "tiles/0/56"
+      },
+      {
+        "address": 2416035840,
+        "bytes": 1024,
+        "name": "tiles/0/57"
+      },
+      {
+        "address": 2416037888,
+        "bytes": 1024,
+        "name": "tiles/0/58"
+      },
+      {
+        "address": 2416039936,
+        "bytes": 1024,
+        "name": "tiles/0/59"
+      },
+      {
+        "address": 2416041984,
+        "bytes": 1024,
+        "name": "tiles/0/60"
+      },
+      {
+        "address": 2416044032,
+        "bytes": 1024,
+        "name": "tiles/0/61"
+      },
+      {
+        "address": 2416046080,
+        "bytes": 1024,
+        "name": "tiles/0/62"
+      },
+      {
+        "address": 2416048128,
+        "bytes": 1024,
+        "name": "tiles/0/63"
+      },
+      {
+        "address": 2416050176,
+        "bytes": 1024,
+        "name": "tiles/0/64"
+      },
+      {
+        "address": 2416052224,
+        "bytes": 1024,
+        "name": "tiles/0/65"
+      },
+      {
+        "address": 2416054272,
+        "bytes": 1024,
+        "name": "tiles/0/66"
+      },
+      {
+        "address": 2416056320,
+        "bytes": 1024,
+        "name": "tiles/0/67"
+      },
+      {
+        "address": 2416058368,
+        "bytes": 1024,
+        "name": "tiles/0/68"
+      },
+      {
+        "address": 2416060416,
+        "bytes": 1024,
+        "name": "tiles/0/69"
+      },
+      {
+        "address": 2416062464,
+        "bytes": 1024,
+        "name": "tiles/0/70"
+      },
+      {
+        "address": 2416064512,
+        "bytes": 1024,
+        "name": "tiles/0/71"
+      },
+      {
+        "address": 2416066560,
+        "bytes": 1024,
+        "name": "tiles/0/72"
+      },
+      {
+        "address": 2416068608,
+        "bytes": 1024,
+        "name": "tiles/0/73"
+      },
+      {
+        "address": 2416070656,
+        "bytes": 1024,
+        "name": "tiles/0/74"
+      },
+      {
+        "address": 2416072704,
+        "bytes": 1024,
+        "name": "tiles/0/75"
+      },
+      {
+        "address": 2416074752,
+        "bytes": 1024,
+        "name": "tiles/0/76"
+      },
+      {
+        "address": 2416076800,
+        "bytes": 1024,
+        "name": "tiles/0/77"
+      },
+      {
+        "address": 2416078848,
+        "bytes": 1024,
+        "name": "tiles/0/78"
+      },
+      {
+        "address": 2416080896,
+        "bytes": 1024,
+        "name": "tiles/0/79"
+      },
+      {
+        "address": 2416082944,
+        "bytes": 1024,
+        "name": "tiles/0/80"
+      },
+      {
+        "address": 2416084992,
+        "bytes": 1024,
+        "name": "tiles/0/81"
+      },
+      {
+        "address": 2416087040,
+        "bytes": 1024,
+        "name": "tiles/0/82"
+      },
+      {
+        "address": 2416089088,
+        "bytes": 1024,
+        "name": "tiles/0/83"
+      },
+      {
+        "address": 2416091136,
+        "bytes": 1024,
+        "name": "tiles/0/84"
+      },
+      {
+        "address": 2416093184,
+        "bytes": 1024,
+        "name": "tiles/0/85"
+      },
+      {
+        "address": 2416095232,
+        "bytes": 1024,
+        "name": "tiles/0/86"
+      },
+      {
+        "address": 2416097280,
+        "bytes": 1024,
+        "name": "tiles/0/87"
+      },
+      {
+        "address": 2416099328,
+        "bytes": 1024,
+        "name": "tiles/0/88"
+      },
+      {
+        "address": 2416101376,
+        "bytes": 1024,
+        "name": "tiles/0/89"
+      },
+      {
+        "address": 2416103424,
+        "bytes": 1024,
+        "name": "tiles/0/90"
+      },
+      {
+        "address": 2416105472,
+        "bytes": 1024,
+        "name": "tiles/0/91"
+      },
+      {
+        "address": 2416107520,
+        "bytes": 1024,
+        "name": "tiles/0/92"
+      },
+      {
+        "address": 2416109568,
+        "bytes": 1024,
+        "name": "tiles/0/93"
+      },
+      {
+        "address": 2416111616,
+        "bytes": 1024,
+        "name": "tiles/0/94"
+      },
+      {
+        "address": 2416113664,
+        "bytes": 1024,
+        "name": "tiles/0/95"
+      },
+      {
+        "address": 2416115712,
+        "bytes": 1024,
+        "name": "tiles/0/96"
+      },
+      {
+        "address": 2416117760,
+        "bytes": 1024,
+        "name": "tiles/0/97"
+      },
+      {
+        "address": 2416119808,
+        "bytes": 1024,
+        "name": "tiles/0/98"
+      },
+      {
+        "address": 2416121856,
+        "bytes": 1024,
+        "name": "tiles/0/99"
+      },
+      {
+        "address": 2416123904,
+        "bytes": 1024,
+        "name": "tiles/0/100"
+      },
+      {
+        "address": 2416125952,
+        "bytes": 1024,
+        "name": "tiles/0/101"
+      },
+      {
+        "address": 2416128000,
+        "bytes": 1024,
+        "name": "tiles/0/102"
+      },
+      {
+        "address": 2416130048,
+        "bytes": 1024,
+        "name": "tiles/0/103"
+      },
+      {
+        "address": 2416132096,
+        "bytes": 1024,
+        "name": "tiles/0/104"
+      },
+      {
+        "address": 2416134144,
+        "bytes": 1024,
+        "name": "tiles/0/105"
+      },
+      {
+        "address": 2416136192,
+        "bytes": 1024,
+        "name": "tiles/0/106"
+      },
+      {
+        "address": 2416138240,
+        "bytes": 1024,
+        "name": "tiles/0/107"
+      },
+      {
+        "address": 2416140288,
+        "bytes": 1024,
+        "name": "tiles/0/108"
+      },
+      {
+        "address": 2416142336,
+        "bytes": 1024,
+        "name": "tiles/0/109"
+      },
+      {
+        "address": 2416144384,
+        "bytes": 1024,
+        "name": "tiles/0/110"
+      },
+      {
+        "address": 2416146432,
+        "bytes": 1024,
+        "name": "tiles/0/111"
+      },
+      {
+        "address": 2416148480,
+        "bytes": 1024,
+        "name": "tiles/0/112"
+      },
+      {
+        "address": 2416150528,
+        "bytes": 1024,
+        "name": "tiles/0/113"
+      },
+      {
+        "address": 2416152576,
+        "bytes": 1024,
+        "name": "tiles/0/114"
+      },
+      {
+        "address": 2416154624,
+        "bytes": 1024,
+        "name": "tiles/0/115"
+      },
+      {
+        "address": 2416156672,
+        "bytes": 1024,
+        "name": "tiles/0/116"
+      },
+      {
+        "address": 2416158720,
+        "bytes": 1024,
+        "name": "tiles/0/117"
+      },
+      {
+        "address": 2416160768,
+        "bytes": 1024,
+        "name": "tiles/0/118"
+      },
+      {
+        "address": 2416162816,
+        "bytes": 1024,
+        "name": "tiles/0/119"
+      },
+      {
+        "address": 2416164864,
+        "bytes": 2048,
+        "name": "tiles/0/120"
+      },
+      {
+        "address": 2416166912,
+        "bytes": 2048,
+        "name": "tiles/0/121"
+      },
+      {
+        "address": 2416168960,
+        "bytes": 8192,
+        "name": "tiles/0/122"
+      }
+    ],
+    "sys_clk_freq_hz": 500000000,
+    "window": {
+      "address": 2415919104,
+      "bytes": 1879048192
+    },
+    "window_section": ".atlas_window"
+  },
+  "schema": "merlin.onchip_deployment.v1",
+  "target_memory": {
+    "agfi": "agfi-01801609946571cda",
+    "base": 2147483648,
+    "capacity_bytes": 2147483648,
+    "evidence": "TL100 Golden Gate elaboration, build-rpmu-tethered-tl100.log: bring-up AXI memory [0x80000000, 0x480000000) and FASED MainMemory_1 16 GiB allocation.",
+    "profile": "firesim-atlas-tl100",
+    "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364"
+  },
+  "window": {
+    "address": 2415919104,
+    "bytes": 1879048192
+  },
+  "window_image_reserve_bytes": 6992,
+  "window_required_bytes": 836992
+}

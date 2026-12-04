@@ -1,0 +1,384 @@
+{
+  "binding_sha256": "ce92d3b1d7c1835331b1f1ce68d8f1ad148961660e78a79329918f6e7e5c7b13",
+  "deployment": {
+    "allocations": [
+      {
+        "address": 2416025600,
+        "alignment": 64,
+        "bytes": 139280,
+        "name": "workspace",
+        "role": "application_workspace"
+      },
+      {
+        "address": 2416164928,
+        "alignment": 64,
+        "bytes": 16384,
+        "name": "input:arg3",
+        "role": "public_input"
+      },
+      {
+        "address": 2416181312,
+        "alignment": 64,
+        "bytes": 131072,
+        "name": "output:op1_0",
+        "role": "public_output"
+      },
+      {
+        "address": 2416312384,
+        "alignment": 64,
+        "bytes": 9728,
+        "name": "parameters",
+        "role": "immutable_parameters"
+      }
+    ],
+    "calls": [
+      {
+        "placement": "host"
+      },
+      {
+        "launches_per_invocation": 2,
+        "placement": "accelerator"
+      }
+    ],
+    "hash_ranges": [
+      {
+        "address": 2416181312,
+        "alignment": 64,
+        "bytes": 131072,
+        "endianness": "little",
+        "id": "op1_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op1_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            256
+          ]
+        }
+      }
+    ],
+    "host_allocation": {
+      "address": 2147483648,
+      "bytes": 268435456,
+      "declared_reservations": [
+        {
+          "bytes": 8192,
+          "name": "stack"
+        },
+        {
+          "bytes": 0,
+          "name": "heap"
+        }
+      ],
+      "measurement": "measured_sections",
+      "usable_bytes": 268435456
+    },
+    "host_linker_abi": "symbolic_reservations_v1",
+    "host_map": {
+      "csr_address": 262144,
+      "imem_address": 131072,
+      "imem_bytes": 131072
+    },
+    "inputs": [
+      {
+        "address": 2416164928,
+        "alignment": 64,
+        "bytes": 16384,
+        "endianness": "little",
+        "id": "arg3",
+        "index": 0,
+        "layout": "dense",
+        "name": "input:arg3",
+        "ownership": "caller",
+        "path": "inputs/input_000.bin",
+        "role": "public_input",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            32
+          ]
+        }
+      }
+    ],
+    "max_polls": 10000000,
+    "outputs": [
+      {
+        "address": 2416181312,
+        "alignment": 64,
+        "bytes": 131072,
+        "endianness": "little",
+        "id": "op1_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op1_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            256
+          ]
+        }
+      }
+    ],
+    "parameters": {
+      "address": 2416312384,
+      "alignment": 64,
+      "bytes": 9728,
+      "name": "parameters",
+      "path": "handoff/parameters.bin",
+      "role": "immutable_parameters",
+      "sha256": "c6ae40f2492535b271707a90f3dd564a2489a71ef7408a8fe671006a1a440c6c"
+    },
+    "placement": "oot_fixed_window",
+    "provider": {
+      "allocation_alignment": 64,
+      "host_allocation": {
+        "address": 2147483648,
+        "bytes": 268435456,
+        "declared_reservations": [
+          {
+            "bytes": 8192,
+            "name": "stack"
+          },
+          {
+            "bytes": 0,
+            "name": "heap"
+          }
+        ],
+        "measurement": "measured_sections",
+        "usable_bytes": 268435456
+      },
+      "host_map": {
+        "csr_address": 262144,
+        "imem_address": 131072,
+        "imem_bytes": 131072
+      },
+      "image_section": ".atlas_images",
+      "images": [
+        {
+          "bytes": 42832,
+          "capacity_bytes": 131072,
+          "imem_offset_bytes": 0,
+          "path": "tiles/0/program.bin",
+          "sha256": "505abe66cb32e43bfb939fc1f5a071463245073f262103af46866b5140ec944d",
+          "upload_convention": "counted_ensure_loaded"
+        }
+      ],
+      "parameter_section": ".atlas_parameters",
+      "reservations": [
+        {
+          "address": 2415919104,
+          "bytes": 1024,
+          "name": "tiles/0/0"
+        },
+        {
+          "address": 2415921152,
+          "bytes": 1024,
+          "name": "tiles/0/1"
+        },
+        {
+          "address": 2415923200,
+          "bytes": 1024,
+          "name": "tiles/0/2"
+        },
+        {
+          "address": 2415925248,
+          "bytes": 1024,
+          "name": "tiles/0/3"
+        },
+        {
+          "address": 2415927296,
+          "bytes": 1024,
+          "name": "tiles/0/4"
+        },
+        {
+          "address": 2415929344,
+          "bytes": 1024,
+          "name": "tiles/0/5"
+        },
+        {
+          "address": 2415931392,
+          "bytes": 1024,
+          "name": "tiles/0/6"
+        },
+        {
+          "address": 2415933440,
+          "bytes": 1024,
+          "name": "tiles/0/7"
+        },
+        {
+          "address": 2415935488,
+          "bytes": 1024,
+          "name": "tiles/0/8"
+        },
+        {
+          "address": 2415937536,
+          "bytes": 1024,
+          "name": "tiles/0/9"
+        },
+        {
+          "address": 2415939584,
+          "bytes": 1024,
+          "name": "tiles/0/10"
+        },
+        {
+          "address": 2415941632,
+          "bytes": 1024,
+          "name": "tiles/0/11"
+        },
+        {
+          "address": 2415943680,
+          "bytes": 2048,
+          "name": "tiles/0/12"
+        },
+        {
+          "address": 2415945728,
+          "bytes": 2048,
+          "name": "tiles/0/13"
+        },
+        {
+          "address": 2415947776,
+          "bytes": 2048,
+          "name": "tiles/0/14"
+        },
+        {
+          "address": 2415949824,
+          "bytes": 2048,
+          "name": "tiles/0/15"
+        },
+        {
+          "address": 2415951872,
+          "bytes": 2048,
+          "name": "tiles/0/16"
+        },
+        {
+          "address": 2415953920,
+          "bytes": 2048,
+          "name": "tiles/0/17"
+        },
+        {
+          "address": 2415955968,
+          "bytes": 2048,
+          "name": "tiles/0/18"
+        },
+        {
+          "address": 2415958016,
+          "bytes": 2048,
+          "name": "tiles/0/19"
+        },
+        {
+          "address": 2415960064,
+          "bytes": 65536,
+          "name": "tiles/0/20"
+        }
+      ],
+      "sys_clk_freq_hz": 500000000,
+      "window": {
+        "address": 2415919104,
+        "bytes": 1879048192
+      },
+      "window_section": ".atlas_window"
+    },
+    "schema": "merlin.onchip_deployment.v1",
+    "target_memory": {
+      "agfi": "agfi-01801609946571cda",
+      "base": 2147483648,
+      "capacity_bytes": 2147483648,
+      "evidence": "TL100 Golden Gate elaboration, build-rpmu-tethered-tl100.log: bring-up AXI memory [0x80000000, 0x480000000) and FASED MainMemory_1 16 GiB allocation.",
+      "profile": "firesim-atlas-tl100",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364"
+    },
+    "window": {
+      "address": 2415919104,
+      "bytes": 1879048192
+    },
+    "window_image_reserve_bytes": 42832,
+    "window_required_bytes": 403008
+  },
+  "expected_hashes": [
+    {
+      "bytes": 131072,
+      "name": "op1_0",
+      "role": "public_output",
+      "sha256": "af67183572ba11c8e96cb3d0aadd1c2882d8c16da0e7a119b119ef211aee9018"
+    }
+  ],
+  "scope": "unchanged authenticated source export fixture zero; no hardware claim",
+  "window_sha256": "a10d4eb3265492a9af4d457e2df9c12d3261350016df2c089278af330fef9ed8",
+  "bench": {
+    "entry_address": 2147483648
+  },
+  "runner": {
+    "schema": "atlas.kit.v1",
+    "record_tag": "ATLAS",
+    "target": "f2-pmu",
+    "pmu": {
+      "profile": "firesim-atlas-tl100",
+      "agfi": "agfi-01801609946571cda",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364",
+      "base": 266240,
+      "count": 228,
+      "bits": 64,
+      "headers_sha256": {
+        "tile_pmu_platform.h": "bf51cb39e7b67f38fd939335e82885ce225b3a9ff6f15383459f576e23f5c918",
+        "tile_pmu.h": "ebac0922ff3cd18b3853c4f39835bf9f7a09fe9f463ee5a5d566ff9ae39a345c",
+        "pmu_mmio.h": "915334b60198a7dc0a50a113c5b11971686971e4dea51e3e4e34841650ce2e6c"
+      }
+    }
+  },
+  "sizes": {
+    "chip": {
+      "loads": [
+        {
+          "address": 2147483648,
+          "file_bytes": 32392,
+          "memory_bytes": 43248,
+          "flags": 7
+        },
+        {
+          "address": 2415919104,
+          "file_bytes": 393280,
+          "memory_bytes": 393280,
+          "flags": 6
+        },
+        {
+          "address": 2416312384,
+          "file_bytes": 52560,
+          "memory_bytes": 52560,
+          "flags": 4
+        }
+      ],
+      "sha256": "70819b91f12f8ba9ba1d2f336bd6789eb64c68feb5daf64b91dae81f82db7803"
+    }
+  },
+  "bench_facts": {
+    "core_clock_hz": 500000000,
+    "receiver_baud": 115200,
+    "uart_divisor": 4339,
+    "requested_uart_baud": 115200,
+    "uart_divisor_basis": "predicted from configured clock and requested baud; not observed",
+    "mtime_hz": 500000,
+    "source": "declared by penguin_sophialake carriers firesim-tethered, unmeasured",
+    "carriers": [
+      "firesim-tethered"
+    ]
+  },
+  "platform_assumptions": {
+    "timeout_cycles": 12000000000,
+    "timeout_seconds": 24.0
+  },
+  "simulation_qualification": {
+    "memory-qualification.json": "d3391248c5f4033fd94bcc824839fe98a0f133fe4c734250ff7e5404a46e4979",
+    "qualification.json": "fd9dcde48fdd4a17584202aa34483b5328e3a8811f6f412bf2ee1b7ca01f452d"
+  }
+}

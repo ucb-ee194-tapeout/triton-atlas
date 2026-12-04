@@ -1,0 +1,765 @@
+diff --color -ruN '--exclude=__pycache__' pristine79/atlas_mlir_native/authored_application.py ov79/atlas_mlir_native/authored_application.py
+--- pristine79/atlas_mlir_native/authored_application.py	2026-12-04 02:21:28.000000000 -0800
++++ ov79/atlas_mlir_native/authored_application.py	2026-12-04 02:51:22.000000000 -0800
+@@ -24,7 +24,7 @@
+ from .mixed import digest
+ from .mixed_authored import _literals
+ from .soc import HOST_STACK_BYTES, SOC, deployment_ddr
+-from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp
++from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp
+ from .tile_abi import TileABI
+ from .static_quantize import emit_pack
+ 
+@@ -95,6 +95,9 @@
+         batch, height, width = (l.pop(key) for key in ("batch", "out_h", "out_w"))
+         spatial = height * width
+         result = [batch, n, height, width]
++    if isinstance(linear, TritonRegionOp):
++        l.pop("kernel")
++        l.pop("relu")
+     if l.get("bias") is None:
+         l.pop("bias", None)
+     if (tuple(linear.operands[:2]) != tuple(quantizer.results)
+@@ -231,7 +234,7 @@
+     return deployment, plans, workspace, bytes(params), offsets
+ 
+ 
+-def _tile_source(geometry, images, ports):
++def _tile_source(geometry, images, ports, triton=()):
+     rows, cols, width = geometry.tile_m, geometry.tile_n, geometry.tile_k
+     parts = [f"""
+ typedef struct {{
+@@ -261,12 +264,18 @@
+   return (uint16_t)((bits + 0x7fffu + ((bits >> 16) & 1u)) >> 16);
+ }}
+ """]
++    if len(triton) == len(images):
++        # Only inserted kernels: the qlinear panel copier would be unused (-Werror=unused-function).
++        head, _, rest = parts[0].partition("static void atlas_panel(")
++        parts[0] = head + "static inline float" + rest.partition("static inline float")[2]
+     for index, ((inputs, output), image) in enumerate(zip(ports, images, strict=True)):
+         symbol = f"tile_image_{index}"
+         parts.append(program_array(symbol, image))
+         access = [f"{{{p['address']}u, {p['bytes']}u, ATLAS_HOST_DEVICE_READ}}" for p in inputs]
+         access.append(f"{{{output['address']}u, {output['bytes']}u, ATLAS_HOST_DEVICE_WRITE}}")
+         parts.append(f"static const atlas_host_buffer tile_buffers_{index}[] = {{{', '.join(access)}}};")
++        if index in triton:
++            continue
+         calls = []
+         for position, port in enumerate(inputs[:len(inputs) // 2 * 2]):
+             operand, count = ("activation", rows) if position % 2 == 0 else ("weight", cols)
+@@ -300,7 +309,363 @@
+     return "\n".join(calls)
+ 
+ 
+-def _linear(geometry, shape, linear, selected, panels, entry):
++def _triton_check(inputs, outputs, shape):
++    """Check a kernel's slots against the placed contraction and return its grid (gx, gy, 1).
++
++    Placement (the minimal rule, recorded here): program id x walks 32-column tiles of the result (N) and y walks
++    32-row tiles (M), so the grid is (ceil(n/32), ceil(m/32), 1). Each cell's slots are evaluated like triton-atlas's
++    boundary.for_cell. The rule is then verified, not trusted: over all cells the output slot must write every
++    result element exactly once, and every input slot must read inside its host buffer."""
++    from . import triton_region
++    m, n, k, spatial = shape
++    args = sorted({s["arg"] for s in inputs})
++    if spatial is not None or args not in ([0, 1], [0, 1, 2], [0, 1, 2, 3]):
++        raise ValueError("the inserted kernel's host arguments must be x, w[, scale[, bias]]")
++    counts = {0: m * k, 1: n * k, 2: n, 3: n}
++    for s in inputs:
++        vector = s["arg"] >= 2
++        if (s["host_dtype"] != s["tile_dtype"] or s["tile_dtype"] not in ("f8E4M3FN", "bf16")
++                or (vector and (s["tile_dtype"] != "bf16" or s["vector_layout"] == "none"))
++                or (not vector and s["vector_layout"] != "none")):
++            raise ValueError("an inserted-kernel input slot has an unsupported dtype or layout")
++    if any(o["tile_dtype"] != "bf16" or o["host_dtype"] != "bf16" or o["vector_layout"] != "none" for o in outputs):
++        raise ValueError("the inserted kernel's outputs must be BF16 tiles")
++    # The grid is the kernel's own: the manifest's (else candidate.json's) [pid0, pid1] extents, as the kit lays out
++    # DRAM. Without one, the single-tile rule: x walks 32-column tiles of N and y walks 32-row tiles of M.
++    grid = triton_region.grid() or (-(-n // 32), -(-m // 32), 1)
++    written = []
++    for pz in range(grid[2]):
++        for py in range(grid[1]):
++            for px in range(grid[0]):
++                pid = (px, py, pz)
++                for s in inputs:
++                    cell = triton_region.at(s, pid)
++                    if not triton_region.elements(cell) <= set(range(counts[s["arg"]])):
++                        raise ValueError(f"input slot {s['index']} reads outside its host buffer at cell {pid}")
++                for o in outputs:
++                    cell = triton_region.at(o, pid)
++                    written.extend(sorted(triton_region.elements(cell)))
++    if sorted(written) != list(range(m * n)):
++        raise ValueError("the kernel grid does not write every result element exactly once")
++    return grid
++
++
++def _triton_tile(design, geometry, shape, index, sha):
++    """Check one inserted kernel against the placed region and return it as a tile entry."""
++    from collections import Counter
++    import importlib.util
++    import sys
++    from . import triton_region
++
++    raw, manifest, inputs, outputs = triton_region.kernel(sha)
++    base, output_base = manifest["dram_base"]["input"], manifest["dram_base"]["output"]
++    if base != geometry.input_base or output_base != base + len(inputs) * triton_region.SLOT_BYTES:
++        raise ValueError(f"kernel DRAM bases {base:#x}/{output_base:#x} differ from the deployment's "
++                         f"{geometry.input_base:#x}/{geometry.input_base + len(inputs) * triton_region.SLOT_BYTES:#x}; "
++                         "recompile the kernel with matching dram_base")
++    _triton_check(inputs, outputs, shape)
++    if len(inputs) > geometry.input_slots or len(raw) % 4 or len(raw) > geometry.imem_bytes:
++        raise ValueError("kernel needs more input slots, or an image that is not whole words within instruction memory")
++    words = [f"{int.from_bytes(raw[i:i + 4], 'little'):08x}" for i in range(0, len(raw), 4)]
++    tools = data_root() / "tools"
++    sys.path.insert(0, str(tools))
++    try:
++        spec = importlib.util.spec_from_file_location("atlas_tools_compile", tools / "compile.py")
++        compiler = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(compiler)
++    finally:
++        sys.path.remove(str(tools))
++    image, _ = compiler.checked_image(design, words, Counter())
++    if bytes(image) != raw:
++        raise ValueError("kernel image differs from its checked words")
++    port = lambda slot, address: dict(
++        index=slot["index"], address=address, bytes=1024 if slot["tile_dtype"] == "f8E4M3FN" else 2048,
++        dtype="fp8_e4m3fn" if slot["tile_dtype"] == "f8E4M3FN" else "bf16",
++        layout="row_major" if slot["tile_dtype"] == "f8E4M3FN" else "bf16_column_halves")
++    in_ports = [port(s, base + s["index"] * triton_region.SLOT_BYTES) for s in inputs]
++    # All output slots are contiguous from output_base: one write window of len(outputs) slots.
++    out_port = dict(port(outputs[0], output_base), bytes=len(outputs) * triton_region.SLOT_BYTES)
++    return index, raw, (in_ports, out_port)
++
++
++_TRITON_PACKER = r"""
++typedef struct { uint8_t fp8_tile, arg, transposed, vector; int16_t block[4], valid[4];
++                 int32_t offset, row_stride, col_stride, offset_pid[3], valid_pid[4][3]; uint16_t other; } atlas_slot;
++static const atlas_slot atlas_region_slots_@INDEX@[] = {
++  @TABLE@
++};
++static uint16_t atlas_region_elem(unsigned mode, const void *host, int64_t i) {
++  if (mode == 2) return ((const uint16_t *)host)[i];
++  const uint8_t code = ((const uint8_t *)host)[i];
++  if (mode == 0) return code;
++  const unsigned e = (code >> 3) & 15u, mant = code & 7u, sign = (unsigned)(code & 0x80u) << 8;
++  return e ? (uint16_t)(sign | ((e + 120u) << 7) | (mant << 4)) : (uint16_t)sign;
++}
++/* The slot as program `p` sees it: offset and valid are affine in the program ids, valid clamped to block. */
++static void atlas_region_cell(const atlas_slot *s, const int32_t *p, int64_t *offset, int32_t *valid) {
++  *offset = s->offset;
++  for (int j = 0; j < 3; ++j) *offset += (int64_t)s->offset_pid[j] * p[j];
++  for (int f = 0; f < 4; ++f) {
++    int64_t v = s->valid[f];
++    for (int j = 0; j < 3; ++j) v += (int64_t)s->valid_pid[f][j] * p[j];
++    valid[f] = (int32_t)v;
++  }
++  if (valid[0] < s->block[0]) valid[0] = s->block[0];
++  if (valid[2] > s->block[2]) valid[2] = s->block[2];
++  if (valid[1] < s->block[1]) valid[1] = s->block[1];
++  if (valid[3] > s->block[3]) valid[3] = s->block[3];
++  if (valid[2] < valid[0]) valid[2] = valid[0];
++  if (valid[3] < valid[1]) valid[3] = valid[1];
++}
++static int atlas_region_pack(uint8_t *bytes, const atlas_slot *s, const int32_t *p, const void *host,
++                             unsigned mode, int64_t count) {
++  static uint16_t tile[1024], moved[1024];
++  int64_t offset;
++  int32_t valid[4];
++  atlas_region_cell(s, p, &offset, valid);
++  memset(tile, 0, sizeof tile);
++  if (!s->vector) {
++    for (int r = s->block[0]; r < s->block[2]; ++r)
++      for (int c = s->block[1]; c < s->block[3]; ++c) tile[r * 32 + c] = s->other;
++    for (int r = valid[0]; r < valid[2]; ++r)
++      for (int c = valid[1]; c < valid[3]; ++c) {
++        const int64_t i = offset + (int64_t)r * s->row_stride + (int64_t)c * s->col_stride;
++        if (i < 0 || i >= count) return -3;
++        tile[r * 32 + c] = atlas_region_elem(mode, host, i);
++      }
++  } else {
++    uint16_t lane[32];
++    for (int i = 0; i < 32; ++i) lane[i] = (s->block[0] <= i && i < s->block[2]) ? s->other : 0;
++    for (int i = valid[0]; i < valid[2]; ++i) {
++      const int64_t j = offset + (int64_t)i * s->row_stride;
++      if (j < 0 || j >= count) return -3;
++      lane[i] = atlas_region_elem(mode, host, j);
++    }
++    for (int r = 0; r < 32; ++r)
++      for (int c = 0; c < 32; ++c) tile[r * 32 + c] = lane[s->vector == 1 ? r : c];
++  }
++  if (s->transposed) {
++    memcpy(moved, tile, sizeof tile);
++    for (int r = 0; r < 32; ++r)
++      for (int c = 0; c < 32; ++c) tile[r * 32 + c] = moved[c * 32 + r];
++  }
++  for (int r = 0; r < 32; ++r)
++    for (int c = 0; c < 32; ++c) {
++      if (s->fp8_tile) { bytes[r * 32 + c] = (uint8_t)tile[r * 32 + c]; continue; }
++      const size_t at = (size_t)(c / 16) * 1024u + ((size_t)r * 16u + (size_t)(c % 16)) * 2u;
++      bytes[at] = (uint8_t)tile[r * 32 + c];
++      bytes[at + 1] = (uint8_t)(tile[r * 32 + c] >> 8);
++    }
++  return 0;
++}
++static __attribute__((unused)) int atlas_region_unpack(uint16_t *result, int64_t count, const atlas_slot *s, const int32_t *p,
++                               const uint8_t *window) {
++  int64_t offset;
++  int32_t valid[4];
++  atlas_region_cell(s, p, &offset, valid);
++  for (int r = valid[0]; r < valid[2]; ++r)
++    for (int c = valid[1]; c < valid[3]; ++c) {
++      const int64_t i = offset + (int64_t)r * s->row_stride + (int64_t)c * s->col_stride;
++      if (i < 0 || i >= count) return -3;
++      const size_t at = (size_t)(c / 16) * 1024u + ((size_t)r * 16u + (size_t)(c % 16)) * 2u;
++      result[i] = (uint16_t)(window[at] | (window[at + 1] << 8));
++    }
++  return 0;
++}
++"""
++
++
++def _triton_slot_source(index, inputs, outs):
++    """C for a kernel's slot table and the generic manifest-driven tile packer (shared by region and mm modes)."""
++    def slot(s):
++        pids = lambda row: "{" + ", ".join(map(str, row)) + "}"
++        return (f"{{{int(s['tile_dtype'] == 'f8E4M3FN')}, {s.get('arg', 0)}, {int(s['transposed'])}, "
++                f"{('none', 'rows', 'cols').index(s['vector_layout'])}, {pids(s['block'])}, {pids(s['valid'])}, "
++                f"{s['offset']}, {s['row_stride']}, {s['col_stride']}, {pids(s['offset_pid'])}, "
++                f"{{{', '.join(pids(row) for row in s['valid_pid'])}}}, {int(s['other'] or 0)}}}")
++    table = ",\n  ".join(slot(s) for s in (*inputs, *outs))
++    return _TRITON_PACKER.replace("@INDEX@", str(index)).replace("@TABLE@", table)
++
++
++def _triton_mm_function(shape, tile):
++    """atlas_tile_<index> for a matmul-only kernel: same signature as the native tile, so the typed qlinear's host
++    epilogue (rescale, bias) is emitted unchanged by _linear. The result is the device output window, raw."""
++    from . import triton_region
++    index, raw, (ports, out_port) = tile
++    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    m, n, k, _ = shape
++    if sorted({s["arg"] for s in inputs}) != [0, 1]:
++        raise ValueError("a matmul-only kernel takes exactly the x and w host arguments")
++    gx, gy, gz = _triton_check(inputs, outputs, shape)
++    if len(inputs) != 2 or len(outputs) != 1 or gx * gy * gz != 1:
++        return _triton_mm_grid_function(shape, tile, (gx, gy, gz))
++    widen = [int(s["host_dtype"] == "bf16") for s in inputs]
++    return _triton_slot_source(index, inputs, outputs) + f"""
++static int atlas_tile_{index}(atlas_authored_context *ctx, const uint8_t *activation, const uint8_t *weight,
++                             size_t stride, size_t offset, size_t activation_rows, size_t weight_rows) {{
++  static uint8_t window[{triton_region.SLOT_BYTES}];
++  static const int32_t cell[3] = {{0, 0, 0}};
++  (void)stride; (void)offset; (void)activation_rows; (void)weight_rows;
++  const void *host[2] = {{activation, weight}};
++  const unsigned mode[2] = {{{widen[0]}, {widen[1]}}};
++  const int64_t count[2] = {{{m * k}, {n * k}}};
++  for (unsigned i = 0; i < 2; ++i) {{
++    const int status = atlas_region_pack(window, &atlas_region_slots_{index}[i], cell, host[i], mode[i], count[i]);
++    if (status) return status;
++    if (ctx->io.write(ctx->io.context, {ports[0]['address']}u + i * {triton_region.SLOT_BYTES}u, window,
++                      atlas_region_slots_{index}[i].fp8_tile ? 1024u : {triton_region.SLOT_BYTES}u)) return -2;
++  }}
++  int status = atlas_host_ensure_loaded(ctx->host, tile_image_{index}, sizeof(tile_image_{index}) / sizeof(uint32_t));
++  if (!status) status = atlas_host_start(ctx->host, tile_buffers_{index}, {len(ports) + 1}u);
++  if (!status) status = atlas_host_wait(ctx->host, ctx->polls);
++  if (status) return status;
++  return ctx->io.read(ctx->io.context, {out_port['address']}u, (uint8_t *)ctx->result, {out_port['bytes']}u) ? -2 : 0;
++}}
++"""
++
++
++def _triton_mm_grid_function(shape, tile, grid):
++    """atlas_tile_<index> for a matmul-only kernel with many slots or a grid. atlascc's per-tile host loop and epilogue
++    stay as they are. `atlas_mm_begin_<index>` (called at the top of the phase) clears a cache; the first tile call of
++    an invocation runs every grid cell once and files each 32x32 output window (2048 B, the native tile layout) by its
++    tile position; every tile call then copies its window from the cache into ctx->result."""
++    from . import triton_region
++    index, raw, (ports, out_port) = tile
++    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    m, n, k, _ = shape
++    if m % 32 or n % 32 or k > 32:
++        raise ValueError("the grid matmul-only kernel needs M and N in whole 32x32 tiles and one K32 panel")
++    for pz in range(grid[2]):
++        for py in range(grid[1]):
++            for px in range(grid[0]):
++                for o in outputs:
++                    cell = triton_region.at(o, (px, py, pz))
++                    row, col = divmod(cell["offset"], n)
++                    if (cell["valid"] != [0, 0, 32, 32] or o["row_stride"] != n or o["col_stride"] != 1
++                            or row % 32 or col % 32 or o["block"] != [0, 0, 32, 32]):
++                        raise ValueError("every output slot must be one whole aligned 32x32 tile of the result")
++    widen = [int(first["host_dtype"] == "bf16") for first in (next(s for s in inputs if s["arg"] == a) for a in (0, 1))]
++    nin, nout, B = len(inputs), len(outputs), triton_region.SLOT_BYTES
++    return _triton_slot_source(index, inputs, outputs) + f"""
++static struct {{ const uint8_t *host[2]; int filled; uint16_t tiles[{(m // 32) * (n // 32)}][{B // 2}]; }} atlas_mm_cache_{index};
++static void atlas_mm_begin_{index}(const uint8_t *activation, const uint8_t *weight) {{
++  atlas_mm_cache_{index}.host[0] = activation;
++  atlas_mm_cache_{index}.host[1] = weight;
++  atlas_mm_cache_{index}.filled = 0;
++}}
++static int atlas_mm_fill_{index}(atlas_authored_context *ctx) {{
++  static uint8_t window[{B}], outputs[{nout * B}];
++  const unsigned mode[2] = {{{widen[0]}, {widen[1]}}};
++  const int64_t count[2] = {{{m * k}, {n * k}}};
++  for (int32_t pz = 0; pz < {grid[2]}; ++pz)
++    for (int32_t py = 0; py < {grid[1]}; ++py)
++      for (int32_t px = 0; px < {grid[0]}; ++px) {{
++        const int32_t cell[3] = {{px, py, pz}};
++        for (unsigned i = 0; i < {nin}u; ++i) {{
++          const atlas_slot *slot = &atlas_region_slots_{index}[i];
++          const int status = atlas_region_pack(window, slot, cell, atlas_mm_cache_{index}.host[slot->arg],
++                                               mode[slot->arg], count[slot->arg]);
++          if (status) return status;
++          if (ctx->io.write(ctx->io.context, {ports[0]['address']}u + i * {B}u, window,
++                            slot->fp8_tile ? 1024u : {B}u)) return -2;
++        }}
++        int status = atlas_host_ensure_loaded(ctx->host, tile_image_{index}, sizeof(tile_image_{index}) / sizeof(uint32_t));
++        if (!status) status = atlas_host_start(ctx->host, tile_buffers_{index}, {len(ports) + 1}u);
++        if (!status) status = atlas_host_wait(ctx->host, ctx->polls);
++        if (status) return status;
++        if (ctx->io.read(ctx->io.context, {out_port['address']}u, outputs, {nout * B}u)) return -2;
++        for (unsigned o = 0; o < {nout}u; ++o) {{
++          const atlas_slot *slot = &atlas_region_slots_{index}[{nin} + o];
++          int64_t offset = slot->offset;
++          for (int j = 0; j < 3; ++j) offset += (int64_t)slot->offset_pid[j] * cell[j];
++          memcpy(atlas_mm_cache_{index}.tiles[(offset / {n} / 32) * {n // 32} + offset % {n} / 32], outputs + o * {B}u, {B}u);
++        }}
++      }}
++  atlas_mm_cache_{index}.filled = 1;
++  return 0;
++}}
++static int atlas_tile_{index}(atlas_authored_context *ctx, const uint8_t *activation, const uint8_t *weight,
++                             size_t stride, size_t offset, size_t activation_rows, size_t weight_rows) {{
++  (void)stride; (void)offset; (void)activation_rows; (void)weight_rows;
++  const size_t row = (size_t)(activation - atlas_mm_cache_{index}.host[0]) / {k}u;
++  const size_t col = (size_t)(weight - atlas_mm_cache_{index}.host[1]) / {k}u;
++  if (!atlas_mm_cache_{index}.filled) {{
++    const int status = atlas_mm_fill_{index}(ctx);
++    if (status) return status;
++  }}
++  memcpy(ctx->result, atlas_mm_cache_{index}.tiles[(row / 32) * {n // 32} + col / 32], {B}u);
++  return 0;
++}}
++"""
++
++
++def _triton_record(image):
++    from . import triton_region
++    _, manifest, _, _ = triton_region.kernel(sha256(image).hexdigest())
++    return dict(schema="atlas.triton-region.v1", program_sha256=sha256(image).hexdigest(), manifest=manifest)
++
++
++def _triton_launcher(geometry, shape, region, tile, entry):
++    """The phase C entry for an inserted kernel: for every grid cell, pack the manifest's slots, run the image and
++    unpack its output slot. Host arguments by manifest `arg`: 0 x codes, 1 w codes, 2 scale (BF16 2^(sx+sw)), 3 bias."""
++    from . import triton_region
++    index, raw, (ports, out_port) = tile
++    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    m, n, k, _ = shape
++    gx, gy, gz = _triton_check(inputs, outputs, shape)
++    args = sorted({s["arg"] for s in inputs})
++    if args[:3] != [0, 1, 2]:
++        raise ValueError("a region kernel takes at least x, w and scale")
++    first = {a: next(s for s in inputs if s["arg"] == a) for a in args}
++    # Arguments 0 and 1 take the FP8 codes: copied when the slot holds FP8, widened to BF16 (exact) when BF16.
++    modes = [int(first[0]["host_dtype"] == "bf16"), int(first[1]["host_dtype"] == "bf16"), 2, 2][:len(args)]
++    counts = [m * k, n * k, n, n][:len(args)]
++    hosts = ["inputs[0]", "inputs[2]", "scale", "inputs[4]"][:len(args)]
++    rank = _dtype(region.rhs_exp)[1] == [n, 1]
++    nin, nout = len(inputs), len(outputs)
++    return _triton_slot_source(index, inputs, outputs) + f"""
++int {entry}(void *context, const void *const *inputs, void *const *outputs) {{
++  atlas_authored_context *ctx = context;
++  static uint16_t scale[{n}];
++  static uint8_t window[{triton_region.SLOT_BYTES}];
++  const int32_t sx = *(const int32_t *)inputs[1];
++  const int32_t *sw = inputs[3];
++  for (size_t c = 0; c < {n}u; ++c) {{
++    const int64_t exponent = (int64_t)sx + sw[{"c" if rank else "0"}];
++    if (exponent < -126 || exponent > 127) return -4;
++    scale[c] = (uint16_t)(((uint32_t)(exponent + 127) << 23) >> 16);
++  }}
++  const void *host[{len(args)}] = {{{', '.join(hosts)}}};
++  const unsigned mode[{len(args)}] = {{{', '.join(map(str, modes))}}};
++  const int64_t count[{len(args)}] = {{{', '.join(map(str, counts))}}};
++  for (int32_t pz = 0; pz < {gz}; ++pz)
++    for (int32_t py = 0; py < {gy}; ++py)
++      for (int32_t px = 0; px < {gx}; ++px) {{
++        const int32_t cell[3] = {{px, py, pz}};
++        for (unsigned i = 0; i < {nin}u; ++i) {{
++          const atlas_slot *slot = &atlas_region_slots_{index}[i];
++          const int status = atlas_region_pack(window, slot, cell, host[slot->arg], mode[slot->arg], count[slot->arg]);
++          if (status) return status;
++          if (ctx->io.write(ctx->io.context, {ports[0]['address']}u + i * {triton_region.SLOT_BYTES}u, window,
++                            slot->fp8_tile ? 1024u : {triton_region.SLOT_BYTES}u)) return -2;
++        }}
++        int status = atlas_host_ensure_loaded(ctx->host, tile_image_{index}, sizeof(tile_image_{index}) / sizeof(uint32_t));
++        if (!status) status = atlas_host_start(ctx->host, tile_buffers_{index}, {len(ports) + 1}u);
++        if (!status) status = atlas_host_wait(ctx->host, ctx->polls);
++        if (status) return status;
++        for (unsigned o = 0; o < {nout}u; ++o) {{
++          if (ctx->io.read(ctx->io.context, {out_port['address']}u + o * {triton_region.SLOT_BYTES}u, window,
++                           {triton_region.SLOT_BYTES}u)) return -2;
++          status = atlas_region_unpack(outputs[0], {m * n}, &atlas_region_slots_{index}[{nin} + o], cell, window);
++          if (status) return status;
++        }}
++      }}
++  return 0;
++}}
++"""
++
++
++def _linear(geometry, shape, linear, selected, panels, entry, begin=None):
+     m, n, k, spatial = shape
+     rows, cols = geometry.tile_m, geometry.tile_n
+     group = cols // geometry.result_registers
+@@ -318,6 +683,7 @@
+   const uint16_t *bias = {'inputs[4]' if bias else 'NULL'};
+   uint16_t *result = outputs[0];
+   int status;
++{f"  atlas_mm_begin_{begin}(activation, weight);" if begin is not None else ""}
+   for (size_t row = 0; row < {m}u; row += {rows}u) {{
+     const size_t mr = {m}u - row < {rows}u ? {m}u - row : {rows}u;
+     for (size_t col = 0; col < {n}u; col += {cols}u) {{
+@@ -454,6 +820,7 @@
+     types = {slot: Param(slot, str(value.type.element_type), value.type.get_shape())
+              for slot, value in adapter.slots.items() if hasattr(value.type, "get_shape")}
+     phases, entries, sources, members, tiles = [], [], [], {}, {}
++    triton_tiles, mm_functions = set(), []
+     host_temporaries = {}
+     calls = [dict(placement="accelerator" if step.target == "device" else "host") for step in mixed.graph.steps]
+     for index, (region, step) in enumerate(zip(manifest["regions"], mixed.graph.steps, strict=True)):
+@@ -469,6 +836,26 @@
+                                      code_index=writes.index(quantizer.results[0]),
+                                      exponent_index=writes.index(quantizer.results[1])))
+             entries.append((entry, None))
++        elif step.target == "device" and len(ops) == 1 and isinstance(ops[0], TritonRegionOp):
++            region = ops[0]
++            quantizer = region.lhs_codes.owner
++            if onchip:
++                raise ValueError("the inserted Triton region supports the DDR placement only")
++            if not isinstance(quantizer, QuantizeActOp) or reads != list(region.operands):
++                raise ValueError("inserted region differs from placed operand order")
++            shape = _linear_contract(adapter, quantizer, region)
++            key = ("triton", _literals(region)["kernel"])
++            if key not in tiles:
++                tiles[key] = _triton_tile(design, geometry, shape, len(tiles), key[1])
++            triton_tiles.add(tiles[key][0])
++            from . import triton_region
++            _, _, kinputs, koutputs = triton_region.kernel(key[1])
++            if (region.bias is None) != (len({s["arg"] for s in kinputs}) == 3):
++                raise ValueError("the kernel's bias argument differs from the region's bias operand")
++            grid = _triton_check(kinputs, koutputs, shape)
++            calls[index]["launches_per_invocation"] = grid[0] * grid[1] * grid[2]
++            sources.append(_triton_launcher(geometry, shape, region, tiles[key], entry))
++            entries.append((entry, None))
+         elif step.target == "device":
+             if len(ops) != 1 or reads != list(ops[0].operands):
+                 raise ValueError("authored contraction differs from placed operand order")
+@@ -485,8 +872,25 @@
+                 shape = _linear_contract(adapter, quantizer, operation)
+                 m, n, k, _ = shape
+                 batch = 1
+-                selected = _tiles(design, geometry, k, out.parent / "oot", tiles, onchip=onchip)
+-                sources.append(_linear(geometry, shape, operation, selected, [key[0] for key in tiles], entry))
++                begin = None
++                from . import triton_region
++                if triton_region.mm_sha() is not None and isinstance(operation, QLinearOp):
++                    # Matmul-only inserted kernel: replaces the device tile; the host epilogue is emitted as usual.
++                    if onchip or k > geometry.tile_k:
++                        raise ValueError("the matmul-only Triton kernel supports one DDR K panel")
++                    key = ("triton-mm", triton_region.mm_sha())
++                    if key not in tiles:
++                        tiles[key] = _triton_tile(design, geometry, shape, len(tiles), key[1])
++                        mm_functions.append(_triton_mm_function(shape, tiles[key]))
++                    triton_tiles.add(tiles[key][0])
++                    selected = [tiles[key][0]]
++                    if any(f"atlas_mm_begin_{tiles[key][0]}(" in f for f in mm_functions):
++                        begin = tiles[key][0]
++                else:
++                    selected = _tiles(design, geometry, k, out.parent / "oot", tiles, onchip=onchip)
++                sources.append(_linear(geometry, shape, operation, selected,
++                                       [key[0] if isinstance(key[0], int) else 1 for key in tiles], entry,
++                                       begin=begin))
+             else:
+                 raise ValueError("the Atlas device phase requires one typed contraction")
+             calls[index]["launches_per_invocation"] = (batch * -(-m // geometry.tile_m)
+@@ -529,7 +933,7 @@
+     headers = runtime_headers(runtime)
+     combined_h = (headers["atlas_host_layout.h"] + headers["atlas_host.h"].replace('#include "atlas_host_layout.h"', ""))
+     source = '#include "deployment_adapter.h"\n' + (runtime / "atlas_host.c").read_text().replace('#include "atlas_host.h"', "")
+-    source += driver.source + _tile_source(geometry, images, ports) + "\n".join(sources) + binding
++    source += driver.source + _tile_source(geometry, images, ports, triton_tiles) + "".join(mm_functions) + "\n".join(sources) + binding
+     members.update({
+         "deployment.json": placement, "application-c.json": {},
+         "handoff/abi.json": {"source": "capsule_combined.c", "header": "capsule_combined.h", "host_phases": phases},
+@@ -538,6 +942,8 @@
+     })
+     for index, (image, plan) in enumerate(zip(images, plans, strict=True)):
+         members[f"tiles/{index}/program.bin"] = image
++        if index in triton_tiles:
++            members[f"tiles/{index}/triton-kernel.json"] = _triton_record(image)
+         members[f"tiles/{index}/execution_plan.json"] = plan
+     inventory = {name: _write(out, name, value) for name, value in members.items()}
+     _write(out, "manifest.json", {"schema": "atlas.oot.application.v1", "mixed_sha256": mixed.program_sha256,
+diff --color -ruN '--exclude=__pycache__' pristine79/atlas_mlir_native/authored_capture.py ov79/atlas_mlir_native/authored_capture.py
+--- pristine79/atlas_mlir_native/authored_capture.py	2026-12-04 02:21:28.000000000 -0800
++++ ov79/atlas_mlir_native/authored_capture.py	2026-12-04 02:22:01.000000000 -0800
+@@ -2,6 +2,7 @@
+ 
+ from dataclasses import dataclass
+ import json
++import os
+ from math import copysign, prod
+ from pathlib import Path
+ import tempfile
+@@ -227,6 +228,9 @@
+         saved, inputs, contract_bytes=(source.export_dir / "manifest.json").read_bytes(),
+         policy_bytes=(source.export_dir / "policy.json").read_bytes(), authored=True,
+     )
++    if os.environ.get("ATLAS_TRITON_REGION"):
++        from . import triton_region
++        saved, receipt = triton_region.select(saved, receipt)
+     calls = receipt["atlas"]["calls"]
+     native_sites = {call["node_id"] for call in calls}
+     source_results = sorted({(value["node_id"], value["result_index"])
+diff --color -ruN '--exclude=__pycache__' pristine79/atlas_mlir_native/mixed_authored.py ov79/atlas_mlir_native/mixed_authored.py
+--- pristine79/atlas_mlir_native/mixed_authored.py	2026-12-04 02:21:29.000000000 -0800
++++ ov79/atlas_mlir_native/mixed_authored.py	2026-12-04 02:22:05.000000000 -0800
+@@ -5,7 +5,7 @@
+ from xdsl.ir import BlockArgument
+ 
+ from .mixed_linalg import LinalgSource
+-from .source_ops import Atlas, PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp
++from .source_ops import Atlas, PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp
+ 
+ 
+ def _literals(op):
+@@ -15,10 +15,10 @@
+ 
+ class TypedSource(LinalgSource):
+     dialects = (Atlas,)
+-    device_operations = (QLinearOp.name, QConv2DOp.name, QKMatmulOp.name, PVMatmulOp.name)
++    device_operations = (QLinearOp.name, QConv2DOp.name, QKMatmulOp.name, PVMatmulOp.name, TritonRegionOp.name)
+ 
+     def implementation(self, op, decls):
+-        if isinstance(op, (QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, QuantizeActOp)):
++        if isinstance(op, (QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, QuantizeActOp, TritonRegionOp)):
+             return op.name
+         if op.name.startswith("atlas."):
+             raise ValueError(f"unsupported authored mixed operation {op.name}")
+diff --color -ruN '--exclude=__pycache__' pristine79/atlas_mlir_native/model_import.py ov79/atlas_mlir_native/model_import.py
+--- pristine79/atlas_mlir_native/model_import.py	2026-12-04 02:21:29.000000000 -0800
++++ ov79/atlas_mlir_native/model_import.py	2026-12-04 02:21:40.000000000 -0800
+@@ -5,7 +5,7 @@
+ from m2m.ir.decompositions import DecompResult
+ from xdsl.dialects.builtin import StringAttr
+ 
+-from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp
++from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp
+ 
+ 
+ def _lower(cls, operands, meta, name):
+@@ -43,5 +43,5 @@
+ 
+ 
+ def decompositions():
+-    native_ops = (QuantizeActOp, QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp)
++    native_ops = (QuantizeActOp, QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, TritonRegionOp)
+     return {cls.name + ".default": partial(_lower, cls) for cls in native_ops}
+diff --color -ruN '--exclude=__pycache__' pristine79/atlas_mlir_native/source_ops.py ov79/atlas_mlir_native/source_ops.py
+--- pristine79/atlas_mlir_native/source_ops.py	2026-12-04 02:21:29.000000000 -0800
++++ ov79/atlas_mlir_native/source_ops.py	2026-12-04 02:21:40.000000000 -0800
+@@ -69,6 +69,20 @@
+ 
+ 
+ @irdl_op_definition
++class TritonRegionOp(IRDLOperation):
++    """One inserted Triton kernel for a qlinear and the ReLU after it (route B, opt-in)."""
++    name = "atlas.triton_region"
++    lhs_codes = operand_def(TensorType)
++    lhs_exp = operand_def(TensorType)
++    rhs_codes = operand_def(TensorType)
++    rhs_exp = operand_def(TensorType)
++    bias = opt_operand_def(TensorType)
++    result = result_def(TensorType)
++    traits = traits_def(Pure())
++    verify_ = _verify_contraction
++
++
++@irdl_op_definition
+ class QConv2DOp(IRDLOperation):
+     """Unfolded-code contraction with the exporter's NCHW result boundary."""
+     name = "atlas.qconv2d"
+@@ -118,4 +132,4 @@
+     verify_ = _verify_contraction
+ 
+ 
+-Atlas = Dialect("atlas", [QuantizeActOp, QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp], [])
++Atlas = Dialect("atlas", [QuantizeActOp, QLinearOp, TritonRegionOp, QConv2DOp, QKMatmulOp, PVMatmulOp], [])
+diff --color -ruN '--exclude=__pycache__' pristine79/atlas_mlir_native/triton_region.py ov79/atlas_mlir_native/triton_region.py
+--- pristine79/atlas_mlir_native/triton_region.py	1969-12-31 16:00:00.000000000 -0800
++++ ov79/atlas_mlir_native/triton_region.py	2026-12-04 02:51:15.000000000 -0800
+@@ -0,0 +1,162 @@
++"""Route B: insert a hand-written Triton kernel for one FX-selected op group (qlinear + ReLU).
++
++Opt-in only: set ATLAS_TRITON_REGION to a kernel directory holding program.bin and manifest.json (a
++triton-atlas manifest, version 5). Unset, nothing here runs and the default path is unchanged.
++
++Capture side: select() rewrites the saved FX graph, replacing the first atlas::qlinear whose only user is
++aten.relu with one atlas::triton_region op, and rewrites the adapter receipt to match.
++Publish side: kernel() loads and checks the kernel directory named by the literal in the typed op.
++"""
++import hashlib
++import json
++import os
++from pathlib import Path
++
++from typing import Optional
++
++import torch
++
++ENV = "ATLAS_TRITON_REGION"
++SLOT_BYTES = 2048
++SCHEMA_VERSION = 5
++
++
++@torch.library.custom_op("atlas::triton_region", mutates_args=())
++def triton_region(x_codes: torch.Tensor, x_exp: torch.Tensor, w_codes: torch.Tensor, w_exp: torch.Tensor,
++                  bias: Optional[torch.Tensor], kernel: str, relu: bool, out_dtype: str,
++                  weight_format: str) -> torch.Tensor:
++    """qlinear (+ ReLU) as one inserted kernel. The eager body is the group it replaces (same numerics)."""
++    y = torch.ops.atlas.qlinear(x_codes, x_exp, w_codes, w_exp, bias, out_dtype, weight_format)
++    return torch.relu(y) if relu else y
++
++
++@triton_region.register_fake
++def _(x_codes, x_exp, w_codes, w_exp, bias, kernel, relu, out_dtype, weight_format):
++    return torch.empty(list(x_codes.shape[:-1]) + [w_codes.shape[0]], dtype=getattr(torch, out_dtype),
++                       device=x_codes.device)
++
++
++def directory():
++    value = os.environ.get(ENV)
++    return Path(value).resolve() if value else None
++
++
++def mode():
++    """"mm" when the kernel manifest has two inputs (x, w): only the contraction is replaced (typed qlinear kept)."""
++    folder = directory()
++    if folder is None:
++        return None
++    slots = json.loads((folder / "manifest.json").read_text())["inputs"]
++    return "mm" if len({s["arg"] for s in slots}) == 2 else "region"
++
++
++def mm_sha():
++    return _sha(directory() / "program.bin") if mode() == "mm" else None
++
++
++def _sha(path):
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++
++def select(saved, receipt):
++    """Replace the first qlinear -> relu group of the saved graph; keep the receipt in step. Returns (saved, receipt)."""
++    folder = directory()
++    if folder is None or mode() == "mm":
++        return saved, receipt
++    kernel = _sha(folder / "program.bin")
++    graph = saved.graph
++    nargs = len({slot["arg"] for slot in json.loads((folder / "manifest.json").read_text())["inputs"]})
++    # Four host arguments (x, w, scale, bias): the group is qlinear + its ReLU. Three (x, w, scale): qlinear alone.
++    with_relu = nargs == 4
++    for node in graph.nodes:
++        if node.op != "call_function" or node.target is not torch.ops.atlas.qlinear.default:
++            continue
++        users = list(node.users)
++        if with_relu and (len(users) != 1 or users[0].target is not torch.ops.aten.relu.default):
++            continue
++        if with_relu == (node.args[4] is None):
++            continue
++        break
++    else:
++        raise ValueError(f"{ENV} is set but the graph has no matching qlinear group")
++    relu = users[0] if with_relu else node
++    x_codes, x_exp, w_codes, w_exp, bias = node.args[:5]
++    literals = {"kernel": kernel, "relu": with_relu, "out_dtype": "bfloat16", "weight_format": "atlas_e4m3"}
++    if bias is None:
++        literals["bias"] = None
++    with graph.inserting_after(relu):
++        new = graph.call_function(torch.ops.atlas.triton_region.default,
++                                  (x_codes, x_exp, w_codes, w_exp, bias, kernel, with_relu, "bfloat16", "atlas_e4m3"))
++    new.meta.update({key: value for key, value in relu.meta.items()})
++    relu.replace_all_uses_with(new)
++    for spec in saved.graph_signature.output_specs:
++        if getattr(spec.arg, "name", None) == relu.name:
++            spec.arg.name = new.name
++    graph.erase_node(relu)
++    if relu is not node:
++        graph.erase_node(node)
++    graph.lint()
++    calls = receipt["atlas"]["calls"]
++    row, = [call for call in calls if call["node_id"] == node.name]
++    row.update(node_id=new.name, target=str(new.target), schema=str(new.target._schema), literals=literals,
++               results=[{"index": 0, "dtype": "bfloat16", "shape": [int(d) for d in relu.meta["val"].shape]}])
++    return saved, receipt
++
++
++def at(slot, pid):
++    """The slot as program `pid` (x, y, z) sees it: offset and valid affine in the ids, valid clamped to block
++    (an empty range becomes lo = hi). The same rule as triton-atlas boundary.for_cell and the C launcher."""
++    slot = dict(slot)
++    dot = lambda coefficients: sum(c * p for c, p in zip(coefficients, pid))
++    slot["offset"] += dot(slot["offset_pid"])
++    block = slot["block"]
++    lo_row, lo_col, hi_row, hi_col = (v + dot(c) for v, c in zip(slot["valid"], slot["valid_pid"]))
++    lo_row, hi_row = max(lo_row, block[0]), min(hi_row, block[2])
++    lo_col, hi_col = max(lo_col, block[1]), min(hi_col, block[3])
++    slot["valid"] = [lo_row, lo_col, max(lo_row, hi_row), max(lo_col, hi_col)]
++    return slot
++
++
++def elements(slot):
++    """The host element indices a memory slot reads or writes (its valid rectangle, or its valid lanes)."""
++    valid, offset = slot["valid"], slot["offset"]
++    row_stride, col_stride = slot["row_stride"], slot["col_stride"]
++    if slot["vector_layout"] != "none":
++        return {offset + i * row_stride for i in range(valid[0], valid[2])}
++    return {offset + row * row_stride + col * col_stride
++            for row in range(valid[0], valid[2]) for col in range(valid[1], valid[3])}
++
++
++def kernel(sha):
++    """(program bytes, manifest, input slots, output slots) of the kernel directory the typed op names."""
++    folder = directory()
++    if folder is None:
++        raise ValueError(f"the typed region needs {ENV} to name its kernel directory")
++    raw = (folder / "program.bin").read_bytes()
++    if hashlib.sha256(raw).hexdigest() != sha:
++        raise ValueError("kernel image differs from the one selected at capture")
++    manifest = json.loads((folder / "manifest.json").read_text())
++    if manifest.get("version") != SCHEMA_VERSION:
++        raise ValueError(f"kernel manifest must be version {SCHEMA_VERSION}")
++    inputs, outputs = manifest["inputs"], manifest["outputs"]
++    if (len(inputs) < 2 or not outputs or any(s["kind"] != "memory" for s in (*inputs, *outputs))
++            or [s["index"] for s in inputs] != list(range(len(inputs)))
++            or [s["index"] for s in outputs] != list(range(len(outputs)))):
++        raise ValueError("the inserted kernel needs memory input slots (x, w[, scale, bias]) and output slots 0..n-1")
++    return raw, manifest, inputs, outputs
++
++
++def grid():
++    """The kernel's launch grid [pid0 extent, pid1 extent] from manifest.json "grid", else candidate.json "grid" in the
++    same folder, else None. Candidate order matches the kit's DRAM layout: pid0 is the first id in offset_pid."""
++    folder = directory()
++    for name in ("manifest.json", "candidate.json"):
++        path = folder / name
++        if path.exists():
++            value = json.loads(path.read_text()).get("grid")
++            if value is not None:
++                value = [int(v) for v in value]
++                if not 1 <= len(value) <= 3 or min(value) < 1:
++                    raise ValueError(f"{name} grid {value} is not 1 to 3 positive extents")
++                return tuple(value + [1] * (3 - len(value)))
++    return None

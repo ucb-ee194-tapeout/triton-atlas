@@ -1,0 +1,299 @@
+[
+ {
+  "name": "bm32-bn32-bk32-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   8,
+   8
+  ],
+  "programs": 64,
+  "cycles": 610176,
+  "exact": true,
+  "mismatched": 0,
+  "words": 312,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   8,
+   4
+  ],
+  "programs": 32,
+  "cycles": 427104,
+  "exact": true,
+  "mismatched": 0,
+  "words": 713,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk32-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   8,
+   2
+  ],
+  "programs": 16,
+  "cycles": 362816,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1347,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #38 dma.load x4, x7, x9, ch4 at cycle 116: VmemBank(2) taken at 117 by #35 (issue >= 147)"
+ },
+ {
+  "name": "bm32-bn256-bk32-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   8,
+   1
+  ],
+  "programs": 8,
+  "cycles": 354240,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2610,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #38 dma.load x4, x7, x9, ch4 at cycle 116: VmemBank(2) taken at 117 by #35 (issue >= 147)"
+ },
+ {
+  "name": "bm64-bn32-bk32-mxu1",
+  "BM": 64,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   4,
+   8
+  ],
+  "programs": 32,
+  "cycles": 417312,
+  "exact": true,
+  "mismatched": 0,
+  "words": 786,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #130 dma.load x4, x7, x9, ch1 at cycle 3076: VmemBank(2) taken at 3077 by #127 (issue >= 3105)"
+ },
+ {
+  "name": "bm64-bn64-bk32-mxu1",
+  "BM": 64,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   4,
+   4
+  ],
+  "programs": 16,
+  "cycles": 337360,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1512,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #110 dma.load x4, x7, x9, ch2 at cycle 1263: VmemBank(2) taken at 1264 by #107 (issue >= 1292)"
+ },
+ {
+  "name": "bm64-bn128-bk32-mxu1",
+  "BM": 64,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   4,
+   2
+  ],
+  "programs": 8,
+  "cycles": 314160,
+  "exact": true,
+  "mismatched": 0,
+  "words": 2901,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #35 dma.load x4, x7, x9, ch4 at cycle 114: VmemBank(2) taken at 115 by #32 (issue >= 145)"
+ },
+ {
+  "name": "bm64-bn256-bk32-mxu1",
+  "BM": 64,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   4,
+   1
+  ],
+  "programs": 4,
+  "cycles": 323952,
+  "exact": true,
+  "mismatched": 0,
+  "words": 5825,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #35 dma.load x4, x7, x9, ch4 at cycle 114: VmemBank(2) taken at 115 by #32 (issue >= 145)"
+ },
+ {
+  "name": "bm128-bn32-bk32-mxu1",
+  "BM": 128,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   8
+  ],
+  "programs": 16,
+  "cycles": 378656,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1594,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #99 dma.load x4, x7, x9, ch1 at cycle 1184: VmemBank(2) taken at 1185 by #96 (issue >= 1215)"
+ },
+ {
+  "name": "bm128-bn64-bk32-mxu1",
+  "BM": 128,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   4
+  ],
+  "programs": 8,
+  "cycles": 307688,
+  "exact": true,
+  "mismatched": 0,
+  "words": 3028,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #110 dma.load x4, x7, x9, ch2 at cycle 1263: VmemBank(2) taken at 1264 by #107 (issue >= 1292)"
+ },
+ {
+  "name": "bm128-bn128-bk32-mxu1",
+  "BM": 128,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   2
+  ],
+  "programs": 4,
+  "cycles": 279392,
+  "exact": true,
+  "mismatched": 0,
+  "words": 5641,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #35 dma.load x4, x7, x9, ch4 at cycle 114: VmemBank(2) taken at 115 by #32 (issue >= 145)"
+ },
+ {
+  "name": "bm128-bn256-bk32-mxu1",
+  "BM": 128,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   2,
+   1
+  ],
+  "programs": 2,
+  "cycles": 283816,
+  "exact": true,
+  "mismatched": 0,
+  "words": 10712,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #159 dma.load x4, x7, x9, ch0 at cycle 4737: VmemBank(2) taken at 4738 by #157 (issue >= 4769)"
+ },
+ {
+  "name": "bm256-bn32-bk32-mxu1",
+  "BM": 256,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 343896,
+  "exact": true,
+  "mismatched": 0,
+  "words": 3284,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #99 dma.load x4, x7, x9, ch1 at cycle 1184: VmemBank(2) taken at 1185 by #96 (issue >= 1215)"
+ },
+ {
+  "name": "bm256-bn64-bk32-mxu1",
+  "BM": 256,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 304424,
+  "exact": true,
+  "mismatched": 0,
+  "words": 6033,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #110 dma.load x4, x7, x9, ch2 at cycle 1263: VmemBank(2) taken at 1264 by #107 (issue >= 1292)"
+ },
+ {
+  "name": "bm256-bn128-bk32-mxu1",
+  "BM": 256,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   2
+  ],
+  "programs": 2,
+  "cycles": 277530,
+  "exact": true,
+  "mismatched": 0,
+  "words": 10708,
+  "errata_ok": true,
+  "needs_interlocked": true,
+  "plain_error": "schedule error: #157 dma.load x4, x7, x9, ch0 at cycle 4737: VmemBank(2) taken at 4738 by #155 (issue >= 4769)"
+ },
+ {
+  "name": "bm256-bn256-bk32-mxu1",
+  "BM": 256,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   1
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "autotune/scripts/tune.py:84:1: error: spill rewrite work limit reached (budget=spill-atlas-virtual.max-spills, limit=256, used=256, requested=1)"
+ }
+]

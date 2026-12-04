@@ -1,0 +1,233 @@
+{
+  "objects_receipt_sha256": "97d7011c0a81ec0563beab060d73bdba4ec62faf674c3c9954fe354cd8c6c225",
+  "original_deployment_sha256": "6275cc763c68e80fd41ccfc6f00a33571a14f4ce47ba056ccddb7afc0cc702cf",
+  "platform_deployment": {
+    "allocations": [
+      {
+        "address": 2415925248,
+        "alignment": 64,
+        "bytes": 270352,
+        "name": "workspace",
+        "role": "application_workspace"
+      },
+      {
+        "address": 2416195648,
+        "alignment": 64,
+        "bytes": 16384,
+        "name": "input:arg3",
+        "role": "public_input"
+      },
+      {
+        "address": 2416212032,
+        "alignment": 64,
+        "bytes": 131072,
+        "name": "output:op3_0",
+        "role": "public_output"
+      },
+      {
+        "address": 2416343104,
+        "alignment": 64,
+        "bytes": 9728,
+        "name": "parameters",
+        "role": "immutable_parameters"
+      }
+    ],
+    "calls": [
+      {
+        "placement": "host"
+      },
+      {
+        "launches_per_invocation": 64,
+        "placement": "accelerator"
+      },
+      {
+        "placement": "host"
+      }
+    ],
+    "hash_ranges": [
+      {
+        "address": 2416212032,
+        "alignment": 64,
+        "bytes": 131072,
+        "endianness": "little",
+        "id": "op3_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op3_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            256
+          ]
+        }
+      }
+    ],
+    "host_allocation": {
+      "address": 2147483648,
+      "bytes": 268435456,
+      "declared_reservations": [
+        {
+          "bytes": 8192,
+          "name": "stack"
+        },
+        {
+          "bytes": 0,
+          "name": "heap"
+        }
+      ],
+      "measurement": "measured_sections",
+      "usable_bytes": 268435456
+    },
+    "host_linker_abi": "symbolic_reservations_v1",
+    "host_map": {
+      "csr_address": 262144,
+      "imem_address": 131072,
+      "imem_bytes": 131072
+    },
+    "inputs": [
+      {
+        "address": 2416195648,
+        "alignment": 64,
+        "bytes": 16384,
+        "endianness": "little",
+        "id": "arg3",
+        "index": 0,
+        "layout": "dense",
+        "name": "input:arg3",
+        "ownership": "caller",
+        "path": "inputs/input_000.bin",
+        "role": "public_input",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            32
+          ]
+        }
+      }
+    ],
+    "max_polls": 10000000,
+    "outputs": [
+      {
+        "address": 2416212032,
+        "alignment": 64,
+        "bytes": 131072,
+        "endianness": "little",
+        "id": "op3_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op3_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            256,
+            256
+          ]
+        }
+      }
+    ],
+    "parameters": {
+      "address": 2416343104,
+      "alignment": 64,
+      "bytes": 9728,
+      "name": "parameters",
+      "path": "handoff/parameters.bin",
+      "role": "immutable_parameters",
+      "sha256": "c6ae40f2492535b271707a90f3dd564a2489a71ef7408a8fe671006a1a440c6c"
+    },
+    "placement": "oot_fixed_window",
+    "provider": {
+      "allocation_alignment": 64,
+      "host_allocation": {
+        "address": 2147483648,
+        "bytes": 268435456,
+        "declared_reservations": [
+          {
+            "bytes": 8192,
+            "name": "stack"
+          },
+          {
+            "bytes": 0,
+            "name": "heap"
+          }
+        ],
+        "measurement": "measured_sections",
+        "usable_bytes": 268435456
+      },
+      "host_map": {
+        "csr_address": 262144,
+        "imem_address": 131072,
+        "imem_bytes": 131072
+      },
+      "image_section": ".atlas_images",
+      "images": [
+        {
+          "bytes": 152,
+          "capacity_bytes": 131072,
+          "imem_offset_bytes": 0,
+          "path": "tiles/0/program.bin",
+          "sha256": "68096b8962c845b360eeefd229048e160894210fd99e4025344cc2c2bd3fae91",
+          "upload_convention": "counted_ensure_loaded"
+        }
+      ],
+      "parameter_section": ".atlas_parameters",
+      "reservations": [
+        {
+          "address": 2415919104,
+          "bytes": 1024,
+          "name": "tiles/0/0"
+        },
+        {
+          "address": 2415921152,
+          "bytes": 1024,
+          "name": "tiles/0/1"
+        },
+        {
+          "address": 2415923200,
+          "bytes": 2048,
+          "name": "tiles/0/2"
+        }
+      ],
+      "sys_clk_freq_hz": 500000000,
+      "window": {
+        "address": 2415919104,
+        "bytes": 1879048192
+      },
+      "window_section": ".atlas_window"
+    },
+    "schema": "merlin.onchip_deployment.v1",
+    "target_memory": {
+      "agfi": "agfi-01801609946571cda",
+      "base": 2147483648,
+      "capacity_bytes": 2147483648,
+      "evidence": "TL100 Golden Gate elaboration, build-rpmu-tethered-tl100.log: bring-up AXI memory [0x80000000, 0x480000000) and FASED MainMemory_1 16 GiB allocation.",
+      "profile": "firesim-atlas-tl100",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364"
+    },
+    "window": {
+      "address": 2415919104,
+      "bytes": 1879048192
+    },
+    "window_image_reserve_bytes": 160,
+    "window_required_bytes": 433728
+  },
+  "settings": {
+    "carriers": [
+      "firesim-tethered"
+    ],
+    "clock_basis": "declared by penguin_sophialake carriers firesim-tethered, unmeasured",
+    "clock_hz": 500000000,
+    "mtime_hz": 500000,
+    "receiver_baud": 115200,
+    "uart_divisor": 4339
+  },
+  "source_application_manifest_sha256": "8cc0388cc9d95c80f057e6ea6d5beeaf08b4ddc2e27a6dec54dd9092448d9de5"
+}

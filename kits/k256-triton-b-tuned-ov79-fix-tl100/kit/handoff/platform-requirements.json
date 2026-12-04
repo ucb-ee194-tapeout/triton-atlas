@@ -1,0 +1,18 @@
+{
+  "APPLICATION_BUNDLE": {
+    "owner": "platform-owned",
+    "source": "platform location of the application and bound handoff",
+    "value": null
+  },
+  "APPLICATION_LINKER": {
+    "owner": "compiler-required",
+    "source": "generated chip.ld; platform resolves its installed path",
+    "value": "handoff/chip.ld"
+  },
+  "SYS_CLK_FREQ": {
+    "owner": "compiler-required",
+    "scope": "all platform translation units, including drivers",
+    "source": "deployment.json:provider.sys_clk_freq_hz",
+    "value": 500000000
+  }
+}

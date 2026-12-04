@@ -1,0 +1,173 @@
+[
+ {
+  "name": "bm32-bn32-bk32-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 436592,
+  "exact": true,
+  "mismatched": 0,
+  "words": 346,
+  "slots": 33,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk64-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 436592,
+  "exact": true,
+  "mismatched": 0,
+  "words": 346,
+  "slots": 33,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk128-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 436592,
+  "exact": true,
+  "mismatched": 0,
+  "words": 346,
+  "slots": 33,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 337808,
+  "exact": true,
+  "mismatched": 0,
+  "words": 659,
+  "slots": 50,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk64-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 348904,
+  "exact": true,
+  "mismatched": 0,
+  "words": 644,
+  "slots": 50,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk128-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   8
+  ],
+  "programs": 8,
+  "cycles": 342312,
+  "exact": true,
+  "mismatched": 0,
+  "words": 614,
+  "slots": 50,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk32-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 299088,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1300,
+  "slots": 84,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk64-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 298364,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1124,
+  "slots": 84,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk128-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   4
+  ],
+  "programs": 4,
+  "cycles": 293244,
+  "exact": true,
+  "mismatched": 0,
+  "words": 1084,
+  "slots": 84,
+  "errata_ok": true,
+  "needs_interlocked": false
+ }
+]

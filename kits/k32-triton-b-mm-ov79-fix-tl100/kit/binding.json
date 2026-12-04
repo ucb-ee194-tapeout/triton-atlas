@@ -1,0 +1,233 @@
+{
+  "objects_receipt_sha256": "c29ad11f2f63eb48afffa86dd6cbfcb085bb08f5c9243e92a6f77482bd695e02",
+  "original_deployment_sha256": "5c7eaee43671906cabf8f43d89b34a830d5c011044b67d5108c13419edfdd8c7",
+  "platform_deployment": {
+    "allocations": [
+      {
+        "address": 2415925248,
+        "alignment": 64,
+        "bytes": 5136,
+        "name": "workspace",
+        "role": "application_workspace"
+      },
+      {
+        "address": 2415930432,
+        "alignment": 64,
+        "bytes": 2048,
+        "name": "input:arg3",
+        "role": "public_input"
+      },
+      {
+        "address": 2415932480,
+        "alignment": 64,
+        "bytes": 2048,
+        "name": "output:op3_0",
+        "role": "public_output"
+      },
+      {
+        "address": 2415934528,
+        "alignment": 64,
+        "bytes": 1216,
+        "name": "parameters",
+        "role": "immutable_parameters"
+      }
+    ],
+    "calls": [
+      {
+        "placement": "host"
+      },
+      {
+        "launches_per_invocation": 1,
+        "placement": "accelerator"
+      },
+      {
+        "placement": "host"
+      }
+    ],
+    "hash_ranges": [
+      {
+        "address": 2415932480,
+        "alignment": 64,
+        "bytes": 2048,
+        "endianness": "little",
+        "id": "op3_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op3_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            32,
+            32
+          ]
+        }
+      }
+    ],
+    "host_allocation": {
+      "address": 2147483648,
+      "bytes": 268435456,
+      "declared_reservations": [
+        {
+          "bytes": 8192,
+          "name": "stack"
+        },
+        {
+          "bytes": 0,
+          "name": "heap"
+        }
+      ],
+      "measurement": "measured_sections",
+      "usable_bytes": 268435456
+    },
+    "host_linker_abi": "symbolic_reservations_v1",
+    "host_map": {
+      "csr_address": 262144,
+      "imem_address": 131072,
+      "imem_bytes": 131072
+    },
+    "inputs": [
+      {
+        "address": 2415930432,
+        "alignment": 64,
+        "bytes": 2048,
+        "endianness": "little",
+        "id": "arg3",
+        "index": 0,
+        "layout": "dense",
+        "name": "input:arg3",
+        "ownership": "caller",
+        "path": "inputs/input_000.bin",
+        "role": "public_input",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            32,
+            32
+          ]
+        }
+      }
+    ],
+    "max_polls": 10000000,
+    "outputs": [
+      {
+        "address": 2415932480,
+        "alignment": 64,
+        "bytes": 2048,
+        "endianness": "little",
+        "id": "op3_0",
+        "index": 0,
+        "layout": "dense",
+        "name": "output:op3_0",
+        "ownership": "caller",
+        "role": "public_output",
+        "type": {
+          "dtype": "bf16",
+          "numerical_policy": "raw-bit-pattern",
+          "shape": [
+            32,
+            32
+          ]
+        }
+      }
+    ],
+    "parameters": {
+      "address": 2415934528,
+      "alignment": 64,
+      "bytes": 1216,
+      "name": "parameters",
+      "path": "handoff/parameters.bin",
+      "role": "immutable_parameters",
+      "sha256": "17e4102e5daa289fee30b7191a1732301a1c423239a66d12ab3b2e7d5396547e"
+    },
+    "placement": "oot_fixed_window",
+    "provider": {
+      "allocation_alignment": 64,
+      "host_allocation": {
+        "address": 2147483648,
+        "bytes": 268435456,
+        "declared_reservations": [
+          {
+            "bytes": 8192,
+            "name": "stack"
+          },
+          {
+            "bytes": 0,
+            "name": "heap"
+          }
+        ],
+        "measurement": "measured_sections",
+        "usable_bytes": 268435456
+      },
+      "host_map": {
+        "csr_address": 262144,
+        "imem_address": 131072,
+        "imem_bytes": 131072
+      },
+      "image_section": ".atlas_images",
+      "images": [
+        {
+          "bytes": 168,
+          "capacity_bytes": 131072,
+          "imem_offset_bytes": 0,
+          "path": "tiles/0/program.bin",
+          "sha256": "212ad3d24eceee8644a05b417454d257480058a82e2620352e09da8917d84a31",
+          "upload_convention": "counted_ensure_loaded"
+        }
+      ],
+      "parameter_section": ".atlas_parameters",
+      "reservations": [
+        {
+          "address": 2415919104,
+          "bytes": 1024,
+          "name": "tiles/0/0"
+        },
+        {
+          "address": 2415921152,
+          "bytes": 1024,
+          "name": "tiles/0/1"
+        },
+        {
+          "address": 2415923200,
+          "bytes": 2048,
+          "name": "tiles/0/2"
+        }
+      ],
+      "sys_clk_freq_hz": 500000000,
+      "window": {
+        "address": 2415919104,
+        "bytes": 1879048192
+      },
+      "window_section": ".atlas_window"
+    },
+    "schema": "merlin.onchip_deployment.v1",
+    "target_memory": {
+      "agfi": "agfi-01801609946571cda",
+      "base": 2147483648,
+      "capacity_bytes": 2147483648,
+      "evidence": "TL100 Golden Gate elaboration, build-rpmu-tethered-tl100.log: bring-up AXI memory [0x80000000, 0x480000000) and FASED MainMemory_1 16 GiB allocation.",
+      "profile": "firesim-atlas-tl100",
+      "profile_sha256": "71a5b782d707e666d6bf7cb9c9d5e8bc0e92aa7143d4fae5b47c9726cf42e364"
+    },
+    "window": {
+      "address": 2415919104,
+      "bytes": 1879048192
+    },
+    "window_image_reserve_bytes": 176,
+    "window_required_bytes": 16640
+  },
+  "settings": {
+    "carriers": [
+      "firesim-tethered"
+    ],
+    "clock_basis": "declared by penguin_sophialake carriers firesim-tethered, unmeasured",
+    "clock_hz": 500000000,
+    "mtime_hz": 500000,
+    "receiver_baud": 115200,
+    "uart_divisor": 4339
+  },
+  "source_application_manifest_sha256": "869724d34822a2c0c9f76d415c9f167fc087fbd3d8a326f86a4615b3ba721f8c"
+}

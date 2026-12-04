@@ -1,0 +1,143 @@
+[
+ {
+  "name": "bm32-bn64-bk32-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   88
+  ],
+  "programs": 88,
+  "cycles": 14347080,
+  "exact": true,
+  "mismatched": 0,
+  "words": 135,
+  "slots": 194,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn64-bk64-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   88
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune_kl.py:101:15: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand's slot index does not move by a fixed step per K step"
+ },
+ {
+  "name": "bm32-bn64-bk128-mxu1",
+  "BM": 32,
+  "BN": 64,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   88
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune_kl.py:101:15: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand's slot index does not move by a fixed step per K step"
+ },
+ {
+  "name": "bm32-bn128-bk32-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   44
+  ],
+  "programs": 44,
+  "cycles": 11671924,
+  "exact": true,
+  "mismatched": 0,
+  "words": 233,
+  "slots": 324,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn128-bk64-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   44
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune_kl.py:101:15: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand's slot index does not move by a fixed step per K step"
+ },
+ {
+  "name": "bm32-bn128-bk128-mxu1",
+  "BM": 32,
+  "BN": 128,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   44
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune_kl.py:101:15: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand's slot index does not move by a fixed step per K step"
+ },
+ {
+  "name": "bm32-bn256-bk32-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   22
+  ],
+  "programs": 22,
+  "cycles": 10877922,
+  "exact": true,
+  "mismatched": 0,
+  "words": 432,
+  "slots": 584,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn256-bk64-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   22
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune_kl.py:101:15: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand's slot index does not move by a fixed step per K step"
+ },
+ {
+  "name": "bm32-bn256-bk128-mxu1",
+  "BM": 32,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   22
+  ],
+  "cycles": null,
+  "exact": false,
+  "error": "kernels/kernel_source_tune_kl.py:101:15: atlas: unsupported linalg.matmul: keep_k_loop: a K-chain operand's slot index does not move by a fixed step per K step"
+ }
+]

@@ -1,0 +1,38 @@
+{
+ "workload": "decoder-layer gate",
+ "M": 32,
+ "K": 2048,
+ "N": 5632,
+ "config": {
+  "BM": 32,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1"
+ },
+ "grid": [
+  1,
+  22
+ ],
+ "programs": 22,
+ "model_cycles": 10227426,
+ "byte_exact_vs_native_shape_reference": true,
+ "program_words": 7460,
+ "input_slots": 584,
+ "host_bytes_per_program": {
+  "packed_input": 606208,
+  "unpacked_output": 16384
+ },
+ "host_bytes_per_call": {
+  "packed_input": 13336576,
+  "unpacked_output": 360448
+ },
+ "md5": {
+  "program.bin": "9e27d5d29ad4ab2da8c110814fe6875a",
+  "manifest.json": "8c96ab6adefb6d62eb9e00a9d8d1e57b"
+ },
+ "stack": {
+  "triton_atlas": "main d799bbd",
+  "penguin_perfmodel": "bb2d5cd rtl-numerics interlocked"
+ },
+ "reference": "dl-shape-gate-native-tl100/kit/reference/output_000.bin (stock atlascc, seed-17 weights, not the layer's)"
+}

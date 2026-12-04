@@ -1,0 +1,35 @@
+{
+ "workload": "perf-matmul",
+ "role": "tuned",
+ "config": {
+  "BM": 64,
+  "BN": 256,
+  "BK": 128,
+  "matmul_unit": "mxu1"
+ },
+ "operands": "fp8 codes (float8_e4m3fn), add_rounding=rne",
+ "grid": [
+  1,
+  2
+ ],
+ "programs": 2,
+ "model_cycles": 200990,
+ "byte_exact_vs_native": true,
+ "needs_interlocked": false,
+ "program_words": 2094,
+ "input_slots": 88,
+ "md5": {
+  "program.bin": "ba6e1a1d40ba9d527195230c47b874be",
+  "manifest.json": "3a9bf74b389b15d125c70cb94bf61536"
+ },
+ "stack": {
+  "triton_atlas": "main d799bbd",
+  "penguin_perfmodel": "bb2d5cd rtl-numerics, interlocked wrapper",
+  "triton": "b7ddcf8"
+ },
+ "run": "UNITS=mxu1 OPERANDS=fp8 INTERLOCKED=<npu-il wrapper> PENGUIN_PERFMODEL=<npu-il> python kernel_source_tune.py perf-matmul out (case added in this copy)",
+ "expected_sha256": "cadde7b376f1056766aa90f5f2b789e05946e1b8ed020700ff13367a29930631",
+ "expected_source": "perf-matmul-native-tl100/kit/reference/output_000.bin",
+ "triton_output_sha256": "cadde7b376f1056766aa90f5f2b789e05946e1b8ed020700ff13367a29930631",
+ "sweep": "sweep.json"
+}

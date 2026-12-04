@@ -1,0 +1,16 @@
+{
+  "mixed_sha256": "92203e4634d968279e8cd4ec4db836dec698ff03617cb81f748b19cadaec49d5",
+  "schema": "atlas.oot.application.v1",
+  "stage_artifacts": {
+    "application-c.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "deployment.json": "e897c6e5448610721eded4017df9d8a20dfdfeb25ad159c521e9983d85160066",
+    "handoff/abi.json": "efb041e4fabc3ce8ed682a53c946e20632c7f5d3ef84bc259a14c832df3d20ef",
+    "handoff/capsule_combined.c": "50113c924bfbbd2635a6cfed01628ef248f9ce2c3a6104f6a2d5d42530eaf916",
+    "handoff/capsule_combined.h": "c8532c264e3f02c5f701e2f5e50d761ea96ff6b5f936ddb0c4bfbae7bb2d2b6b",
+    "handoff/deployment_adapter.h": "c480357272933ff297c591d0c70edae29f22a9dd1ab136ba13e8d250d4b81692",
+    "handoff/parameters.bin": "3f472f6a8c24d1ec215f0194fc2e34f7695bdf6b85a04e1ab22a91151b31683d",
+    "tiles/0/execution_plan.json": "9b94a3734fef9abcade364cb517908bca61fea89ee411b01d4baee0bc719c1b2",
+    "tiles/0/program.bin": "badbebd736f6a39a881111fcdffd7c2954735dae77b56bceb9d24f073a425618",
+    "tiles/0/triton-kernel.json": "23635b6df2f9705e78bd64af6a127bc3a4cb03f53ec42d14fccde563313c6796"
+  }
+}

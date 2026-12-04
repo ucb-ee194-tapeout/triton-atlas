@@ -1,0 +1,29 @@
+diff --color -ruN '--exclude=__pycache__' ov79both6/atlas_mlir_native/reference_eval/export_io.py ov79dl/atlas_mlir_native/reference_eval/export_io.py
+--- ov79both6/atlas_mlir_native/reference_eval/export_io.py	2026-12-04 07:56:06.000000000 -0800
++++ ov79dl/atlas_mlir_native/reference_eval/export_io.py	2026-12-04 08:05:59.000000000 -0800
+@@ -16,7 +16,9 @@
+ import numpy as np
+ 
+ from .evaluator import Tensor, _arity, _references, _select_indices
+-from .source_io import checked_path
++from .source_io import MATMUL_TARGETS, MEAN_TARGETS, checked_path
++
++_HOST_ORDER_SITE_TARGETS = MEAN_TARGETS | MATMUL_TARGETS
+ 
+ 
+ # In torch/_export/serde/schema.py, 8.17 adds nested tensor arguments and
+@@ -369,6 +371,14 @@
+                     outputs = [{"as_tensor": item} for item in items]
+                     node["result_container"] = True
+                 node["results"] = [_result(x, graph["tensor_values"]) for x in outputs]
++                # ov79dl: serialized PT2 nodes here carry no "name", so the id above is source_node_N, but the
++                # authenticated capture binding keys host orders by the fx node name ("mean", "mean_1", "matmul").
++                # The node's single result id is "value:<fx name>", i.e. that same name. For the host-order targets
++                # only (mean/matmul), use it as the node id so export_capture_rules finds the site. Every other id
++                # is unchanged.
++                if (not source.get("name") and node["target"] in _HOST_ORDER_SITE_TARGETS
++                        and len(node["results"]) == 1 and node["results"][0]["id"].startswith("value:")):
++                    node["id"] = node["results"][0]["id"].removeprefix("value:")
+                 append(node)
+             except (KeyError, TypeError, ValueError) as exc:
+                 raise ValueError(f"serialized source node {name} ({source['target']}): {exc}") from exc

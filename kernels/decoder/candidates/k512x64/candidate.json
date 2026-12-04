@@ -1,0 +1,36 @@
+{
+ "workload": "s512 layer sk",
+ "M": 32,
+ "K": 512,
+ "N": 64,
+ "config": {
+  "BM": 32,
+  "BN": 64,
+  "BK": 32,
+  "matmul_unit": "mxu1"
+ },
+ "grid": [
+  1,
+  1
+ ],
+ "programs": 1,
+ "model_cycles": 42226,
+ "exact_vs_standalone_native_reference": true,
+ "program_words": 659,
+ "input_slots": 50,
+ "host_bytes_per_program": {
+  "packed_input": 53248,
+  "unpacked_output": 4096
+ },
+ "host_bytes_per_call": {
+  "packed_input": 53248,
+  "unpacked_output": 4096
+ },
+ "md5": {
+  "program.bin": "5406fc6efec089c34b5a2f38018a9396",
+  "manifest.json": "475c22b56283f98b75531bf4eb472171"
+ },
+ "stack": {
+  "triton_atlas": "main d799bbd"
+ }
+}

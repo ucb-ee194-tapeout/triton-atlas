@@ -1,0 +1,357 @@
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/authored_application.py ov79sm/atlas_mlir_native/authored_application.py
+--- ov79/atlas_mlir_native/authored_application.py	2026-12-04 02:51:22.000000000 -0800
++++ ov79sm/atlas_mlir_native/authored_application.py	2026-12-04 03:41:12.000000000 -0800
+@@ -24,7 +24,7 @@
+ from .mixed import digest
+ from .mixed_authored import _literals
+ from .soc import HOST_STACK_BYTES, SOC, deployment_ddr
+-from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp
++from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp, TritonSoftmaxOp
+ from .tile_abi import TileABI
+ from .static_quantize import emit_pack
+ 
+@@ -350,7 +350,36 @@
+     return grid
+ 
+ 
+-def _triton_tile(design, geometry, shape, index, sha):
++def _softmax_check(inputs, outputs, shape):
++    """Check a softmax kernel's slots against the placed [rows, cols] BF16 scores and return its grid (gx, gy, gz).
++
++    The kernel reads one host argument (the scores) and writes the probabilities; every slot is a plain BF16 memory
++    tile. Each cell's slots are evaluated like triton-atlas boundary.for_cell; over all cells every input slot must
++    read inside the scores and the output slots must write every result element exactly once."""
++    from . import triton_region
++    rows, cols = shape
++    if {s["arg"] for s in inputs} != {0}:
++        raise ValueError("a softmax kernel takes exactly one host argument, the scores")
++    for s in (*inputs, *outputs):
++        if (s["host_dtype"] != "bf16" or s["tile_dtype"] != "bf16" or s["vector_layout"] != "none"
++                or s["transposed"]):
++            raise ValueError("a softmax kernel slot must be a plain BF16 tile")
++    grid = triton_region.grid() or (1, 1, 1)
++    written = []
++    for pz in range(grid[2]):
++        for py in range(grid[1]):
++            for px in range(grid[0]):
++                for s in inputs:
++                    if not triton_region.elements(triton_region.at(s, (px, py, pz))) <= set(range(rows * cols)):
++                        raise ValueError(f"softmax input slot {s['index']} reads outside the scores")
++                for o in outputs:
++                    written.extend(sorted(triton_region.elements(triton_region.at(o, (px, py, pz)))))
++    if sorted(written) != list(range(rows * cols)):
++        raise ValueError("the softmax kernel does not write every result element exactly once")
++    return grid
++
++
++def _triton_tile(design, geometry, shape, index, sha, check=None):
+     """Check one inserted kernel against the placed region and return it as a tile entry."""
+     from collections import Counter
+     import importlib.util
+@@ -363,7 +392,7 @@
+         raise ValueError(f"kernel DRAM bases {base:#x}/{output_base:#x} differ from the deployment's "
+                          f"{geometry.input_base:#x}/{geometry.input_base + len(inputs) * triton_region.SLOT_BYTES:#x}; "
+                          "recompile the kernel with matching dram_base")
+-    _triton_check(inputs, outputs, shape)
++    (check or _triton_check)(inputs, outputs, shape)
+     if len(inputs) > geometry.input_slots or len(raw) % 4 or len(raw) > geometry.imem_bytes:
+         raise ValueError("kernel needs more input slots, or an image that is not whole words within instruction memory")
+     words = [f"{int.from_bytes(raw[i:i + 4], 'little'):08x}" for i in range(0, len(raw), 4)]
+@@ -665,6 +694,43 @@
+ """
+ 
+ 
++def _triton_softmax_launcher(shape, tile, entry):
++    """The phase C entry for an inserted softmax kernel: for every grid cell, pack the scores into the manifest's input
++    slots (BF16 split-half tiles, same packer as the region launcher), run the image, unpack the output slots into P."""
++    from . import triton_region
++    index, raw, (ports, out_port) = tile
++    _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
++    rows, cols = shape
++    gx, gy, gz = _softmax_check(inputs, outputs, shape)
++    nin, nout, B = len(inputs), len(outputs), triton_region.SLOT_BYTES
++    return _triton_slot_source(index, inputs, outputs) + f"""
++int {entry}(void *context, const void *const *inputs, void *const *outputs) {{
++  atlas_authored_context *ctx = context;
++  static uint8_t window[{B}];
++  for (int32_t pz = 0; pz < {gz}; ++pz)
++    for (int32_t py = 0; py < {gy}; ++py)
++      for (int32_t px = 0; px < {gx}; ++px) {{
++        const int32_t cell[3] = {{px, py, pz}};
++        for (unsigned i = 0; i < {nin}u; ++i) {{
++          const int status = atlas_region_pack(window, &atlas_region_slots_{index}[i], cell, inputs[0], 2, {rows * cols});
++          if (status) return status;
++          if (ctx->io.write(ctx->io.context, {ports[0]['address']}u + i * {B}u, window, {B}u)) return -2;
++        }}
++        int status = atlas_host_ensure_loaded(ctx->host, tile_image_{index}, sizeof(tile_image_{index}) / sizeof(uint32_t));
++        if (!status) status = atlas_host_start(ctx->host, tile_buffers_{index}, {len(ports) + 1}u);
++        if (!status) status = atlas_host_wait(ctx->host, ctx->polls);
++        if (status) return status;
++        for (unsigned o = 0; o < {nout}u; ++o) {{
++          if (ctx->io.read(ctx->io.context, {out_port['address']}u + o * {B}u, window, {B}u)) return -2;
++          status = atlas_region_unpack(outputs[0], {rows * cols}, &atlas_region_slots_{index}[{nin} + o], cell, window);
++          if (status) return status;
++        }}
++      }}
++  return 0;
++}}
++"""
++
++
+ def _linear(geometry, shape, linear, selected, panels, entry, begin=None):
+     m, n, k, spatial = shape
+     rows, cols = geometry.tile_m, geometry.tile_n
+@@ -856,6 +922,22 @@
+             calls[index]["launches_per_invocation"] = grid[0] * grid[1] * grid[2]
+             sources.append(_triton_launcher(geometry, shape, region, tiles[key], entry))
+             entries.append((entry, None))
++        elif step.target == "device" and len(ops) == 1 and isinstance(ops[0], TritonSoftmaxOp):
++            if onchip:
++                raise ValueError("the inserted Triton softmax supports the DDR placement only")
++            if reads != list(ops[0].operands) or len(writes) != 1:
++                raise ValueError("inserted softmax differs from placed operand order")
++            rows, cols = ops[0].scores.type.get_shape()
++            key = ("triton-softmax", _literals(ops[0])["kernel"])
++            if key not in tiles:
++                tiles[key] = _triton_tile(design, geometry, (rows, cols), len(tiles), key[1], check=_softmax_check)
++            triton_tiles.add(tiles[key][0])
++            from . import triton_region
++            _, _, kinputs, koutputs = triton_region.kernel(key[1])
++            grid = _softmax_check(kinputs, koutputs, (rows, cols))
++            calls[index]["launches_per_invocation"] = grid[0] * grid[1] * grid[2]
++            sources.append(_triton_softmax_launcher((rows, cols), tiles[key], entry))
++            entries.append((entry, None))
+         elif step.target == "device":
+             if len(ops) != 1 or reads != list(ops[0].operands):
+                 raise ValueError("authored contraction differs from placed operand order")
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/mixed_authored.py ov79sm/atlas_mlir_native/mixed_authored.py
+--- ov79/atlas_mlir_native/mixed_authored.py	2026-12-04 02:22:05.000000000 -0800
++++ ov79sm/atlas_mlir_native/mixed_authored.py	2026-12-04 03:40:31.000000000 -0800
+@@ -5,7 +5,7 @@
+ from xdsl.ir import BlockArgument
+ 
+ from .mixed_linalg import LinalgSource
+-from .source_ops import Atlas, PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp
++from .source_ops import Atlas, PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp, TritonSoftmaxOp
+ 
+ 
+ def _literals(op):
+@@ -15,10 +15,12 @@
+ 
+ class TypedSource(LinalgSource):
+     dialects = (Atlas,)
+-    device_operations = (QLinearOp.name, QConv2DOp.name, QKMatmulOp.name, PVMatmulOp.name, TritonRegionOp.name)
++    device_operations = (QLinearOp.name, QConv2DOp.name, QKMatmulOp.name, PVMatmulOp.name, TritonRegionOp.name,
++                         TritonSoftmaxOp.name)
+ 
+     def implementation(self, op, decls):
+-        if isinstance(op, (QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, QuantizeActOp, TritonRegionOp)):
++        if isinstance(op, (QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, QuantizeActOp, TritonRegionOp,
++                           TritonSoftmaxOp)):
+             return op.name
+         if op.name.startswith("atlas."):
+             raise ValueError(f"unsupported authored mixed operation {op.name}")
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/model_import.py ov79sm/atlas_mlir_native/model_import.py
+--- ov79/atlas_mlir_native/model_import.py	2026-12-04 02:21:40.000000000 -0800
++++ ov79sm/atlas_mlir_native/model_import.py	2026-12-04 03:40:31.000000000 -0800
+@@ -5,7 +5,7 @@
+ from m2m.ir.decompositions import DecompResult
+ from xdsl.dialects.builtin import StringAttr
+ 
+-from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp
++from .source_ops import PVMatmulOp, QConv2DOp, QKMatmulOp, QLinearOp, QuantizeActOp, TritonRegionOp, TritonSoftmaxOp
+ 
+ 
+ def _lower(cls, operands, meta, name):
+@@ -43,5 +43,5 @@
+ 
+ 
+ def decompositions():
+-    native_ops = (QuantizeActOp, QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, TritonRegionOp)
++    native_ops = (QuantizeActOp, QLinearOp, QConv2DOp, QKMatmulOp, PVMatmulOp, TritonRegionOp, TritonSoftmaxOp)
+     return {cls.name + ".default": partial(_lower, cls) for cls in native_ops}
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/reference_eval/__main__.py ov79sm/atlas_mlir_native/reference_eval/__main__.py
+--- ov79/atlas_mlir_native/reference_eval/__main__.py	2026-12-04 02:21:29.000000000 -0800
++++ ov79sm/atlas_mlir_native/reference_eval/__main__.py	2026-12-04 03:40:57.000000000 -0800
+@@ -115,8 +115,12 @@
+                         node["source_cpu_capability"] = capability
+                 dead = dead_forward_values(nodes)
+                 record["dead_forward_values"] = dead
++                from .decisions import TritonSoftmaxRoute
++                route = TritonSoftmaxRoute(args.export_capture_binding, args.receipt_sha256)
++                if route.nodes:
++                    record["triton_softmax_route"] = route.record
+                 result = evaluate([node for node in nodes if node["id"] not in dead], constants, inputs, rules,
+-                                  host_orders=host_orders)
++                                  host_orders=host_orders, decisions=route if route.nodes else None)
+                 values = result.outputs if isinstance(result.outputs, (list, tuple)) else [result.outputs]
+                 outputs = {f"output_{i}": v.raw for i, v in enumerate(values)}
+                 if not outputs or not any(np.count_nonzero(a) for a in outputs.values()):
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/reference_eval/decisions.py ov79sm/atlas_mlir_native/reference_eval/decisions.py
+--- ov79/atlas_mlir_native/reference_eval/decisions.py	2026-12-04 02:21:29.000000000 -0800
++++ ov79sm/atlas_mlir_native/reference_eval/decisions.py	2026-12-04 03:43:04.000000000 -0800
+@@ -7,6 +7,7 @@
+ 
+ import json
+ import re
++from hashlib import sha256
+ from collections import defaultdict
+ 
+ from .source_io import checked_path, digest
+@@ -293,3 +294,38 @@
+         for path, expected in self._identities.items():
+             if digest(path) != expected:
+                 raise ValueError("decision identity changed during evaluation: " + path)
++
++
++class TritonSoftmaxRoute:
++    """Route B (opt-in): the export's own softmax node runs under atlas-mlir's device row-softmax policy.
++
++    A kit whose authenticated capture binding carries an `atlas.triton_softmax.default` call replaces that softmax by
++    a device kernel. The kernel is meant to be bit-equal to the policy model (placed_device._softmax, route
++    source_softmax, absolute-32 score domain), so the reference evaluates the named source node on that model and
++    every other node as before. The model, its tables and its domain checks are the stock ones; only the node's
++    placement is chosen here, from the authenticated binding, as SelectedDecisions chooses it from the application."""
++
++    def __init__(self, binding_path, binding_sha256):
++        from .placed_device import ABSOLUTE32_DOMAIN, _SOFTMAX_POLICIES
++        from .source_io import checked_path
++        raw = checked_path(binding_path).read_bytes()
++        if sha256(raw).hexdigest() != binding_sha256:
++            raise ValueError("authored capture binding differs from trusted digest")
++        calls = json.loads(raw)["adapter"]["atlas"]["calls"]
++        self.nodes = {call["literals"]["source_node"]: call["node_id"]
++                      for call in calls if call["target"] == "atlas.triton_softmax.default"}
++        self._rule = {"region": "triton_softmax", "policy": _SOFTMAX_POLICIES["source_softmax"],
++                      "score_domain": ABSOLUTE32_DOMAIN}
++        self.record = {"schema": "atlas.triton_softmax_route.v1", "binding_sha256": binding_sha256,
++                       "device_softmax_fx_nodes": self.nodes, "policy": self._rule["policy"],
++                       "score_domain": self._rule["score_domain"]}
++
++    def node_rules(self, node, base_rules, *, input_free=False):
++        # Export node ids are source_node_N; the replaced FX node is the one whose result is `value:<fx name>`.
++        if not {"value:" + name for name in self.nodes} & {r["id"] for r in node.get("results", ())}:
++            return base_rules
++        return {**base_rules, "execution": "device", "authenticated_placement": True,
++                "selected_routes": ["source_softmax"], "softmax": dict(self._rule)}
++
++    def verify(self):
++        pass
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/source_ops.py ov79sm/atlas_mlir_native/source_ops.py
+--- ov79/atlas_mlir_native/source_ops.py	2026-12-04 02:21:40.000000000 -0800
++++ ov79sm/atlas_mlir_native/source_ops.py	2026-12-04 03:40:31.000000000 -0800
+@@ -83,6 +83,23 @@
+ 
+ 
+ @irdl_op_definition
++class TritonSoftmaxOp(IRDLOperation):
++    """One inserted Triton kernel for a BF16 row softmax over the last axis (route B, opt-in)."""
++    name = "atlas.triton_softmax"
++    scores = operand_def(TensorType)
++    result = result_def(TensorType)
++    traits = traits_def(Pure())
++
++    def verify_(self):
++        for value in (self.scores, self.result):
++            if not (isinstance(value.type, TensorType) and isinstance(value.type.element_type, BFloat16Type)
++                    and len(value.type.get_shape()) == 2):
++                raise VerifyException("the inserted softmax takes and returns a BF16 matrix")
++        if self.scores.type.get_shape() != self.result.type.get_shape():
++            raise VerifyException("the inserted softmax preserves its shape")
++
++
++@irdl_op_definition
+ class QConv2DOp(IRDLOperation):
+     """Unfolded-code contraction with the exporter's NCHW result boundary."""
+     name = "atlas.qconv2d"
+@@ -132,4 +149,4 @@
+     verify_ = _verify_contraction
+ 
+ 
+-Atlas = Dialect("atlas", [QuantizeActOp, QLinearOp, TritonRegionOp, QConv2DOp, QKMatmulOp, PVMatmulOp], [])
++Atlas = Dialect("atlas", [QuantizeActOp, QLinearOp, TritonRegionOp, TritonSoftmaxOp, QConv2DOp, QKMatmulOp, PVMatmulOp], [])
+diff --color -ruN '--exclude=__pycache__' ov79/atlas_mlir_native/triton_region.py ov79sm/atlas_mlir_native/triton_region.py
+--- ov79/atlas_mlir_native/triton_region.py	2026-12-04 02:51:15.000000000 -0800
++++ ov79sm/atlas_mlir_native/triton_region.py	2026-12-04 03:40:42.000000000 -0800
+@@ -36,6 +36,18 @@
+                        device=x_codes.device)
+ 
+ 
++@torch.library.custom_op("atlas::triton_softmax", mutates_args=())
++def triton_softmax(scores: torch.Tensor, kernel: str, source_node: str) -> torch.Tensor:
++    """BF16 row softmax as one inserted kernel. The eager body is the node it replaces; the deployment's reference
++    does not call it (it evaluates the export's own softmax under atlas-mlir's device row-softmax policy)."""
++    return torch.softmax(scores, dim=-1)
++
++
++@triton_softmax.register_fake
++def _(scores, kernel, source_node):
++    return torch.empty_like(scores)
++
++
+ def directory():
+     value = os.environ.get(ENV)
+     return Path(value).resolve() if value else None
+@@ -47,7 +59,8 @@
+     if folder is None:
+         return None
+     slots = json.loads((folder / "manifest.json").read_text())["inputs"]
+-    return "mm" if len({s["arg"] for s in slots}) == 2 else "region"
++    hosts = len({s["arg"] for s in slots})
++    return "softmax" if hosts == 1 else "mm" if hosts == 2 else "region"
+ 
+ 
+ def mm_sha():
+@@ -64,6 +77,8 @@
+     if folder is None or mode() == "mm":
+         return saved, receipt
+     kernel = _sha(folder / "program.bin")
++    if mode() == "softmax":
++        return _select_softmax(saved, receipt, kernel)
+     graph = saved.graph
+     nargs = len({slot["arg"] for slot in json.loads((folder / "manifest.json").read_text())["inputs"]})
+     # Four host arguments (x, w, scale, bias): the group is qlinear + its ReLU. Three (x, w, scale): qlinear alone.
+@@ -103,6 +118,43 @@
+     return saved, receipt
+ 
+ 
++def _select_softmax(saved, receipt, kernel):
++    """Replace the first aten.softmax over the last axis of a BF16 matrix by one atlas::triton_softmax node. The new
++    node is a native site of the receipt (placed in graph order), so the typed-source check binds it like the
++    contractions. Its `source_node` literal names the replaced node: the reference evaluates that node of the export
++    under atlas-mlir's device row-softmax policy."""
++    graph = saved.graph
++    for node in graph.nodes:
++        if node.op == "call_function" and node.target is torch.ops.aten.softmax.int and node.args[1] in (-1, 1):
++            break
++    else:
++        raise ValueError(f"{ENV} names a softmax kernel but the graph has no softmax over the last axis")
++    scores, = node.args[:1]
++    shape = [int(d) for d in node.meta["val"].shape]
++    calls = receipt["atlas"]["calls"]
++    producer = [call for call in calls if call["node_id"] == scores.name]
++    if len(shape) != 2 or node.meta["val"].dtype != torch.bfloat16 or len(producer) != 1:
++        raise ValueError("the inserted softmax needs BF16 scores of a typed Atlas result in a matrix")
++    with graph.inserting_after(node):
++        new = graph.call_function(torch.ops.atlas.triton_softmax.default, (scores, kernel, node.name))
++    new.meta.update({key: value for key, value in node.meta.items()})
++    node.replace_all_uses_with(new)
++    for spec in saved.graph_signature.output_specs:
++        if getattr(spec.arg, "name", None) == node.name:
++            spec.arg.name = new.name
++    graph.erase_node(node)
++    graph.lint()
++    order = {n.name: i for i, n in enumerate(graph.nodes)}
++    calls.append({"invocation": 0, "literals": {"kernel": kernel, "source_node": node.name}, "node_id": new.name,
++                  "operands": [{"buffer": None, "dtype": "bfloat16", "input_index": None, "node_id": scores.name,
++                                "result_index": 0, "role": "scores", "shape": shape}],
++                  "results": [{"dtype": "bfloat16", "index": 0, "shape": shape}],
++                  "schema": str(new.target._schema), "site_id": producer[0].get("site_id"),
++                  "target": str(new.target)})
++    calls.sort(key=lambda call: order[call["node_id"]])
++    return saved, receipt
++
++
+ def at(slot, pid):
+     """The slot as program `pid` (x, y, z) sees it: offset and valid affine in the ids, valid clamped to block
+     (an empty range becomes lo = hi). The same rule as triton-atlas boundary.for_cell and the C launcher."""

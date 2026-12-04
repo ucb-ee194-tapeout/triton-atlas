@@ -1,0 +1,59 @@
+[
+ {
+  "name": "bm32-bn32-bk32-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 32,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 1109632,
+  "exact": true,
+  "mismatched": 0,
+  "words": 854,
+  "slots": 89,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk64-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 64,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 1109616,
+  "exact": true,
+  "mismatched": 0,
+  "words": 854,
+  "slots": 89,
+  "errata_ok": true,
+  "needs_interlocked": false
+ },
+ {
+  "name": "bm32-bn32-bk128-mxu1",
+  "BM": 32,
+  "BN": 32,
+  "BK": 128,
+  "matmul_unit": "mxu1",
+  "grid": [
+   1,
+   16
+  ],
+  "programs": 16,
+  "cycles": 1109616,
+  "exact": true,
+  "mismatched": 0,
+  "words": 854,
+  "slots": 89,
+  "errata_ok": true,
+  "needs_interlocked": false
+ }
+]

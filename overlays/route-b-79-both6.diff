@@ -1,0 +1,435 @@
+diff --color -ruN '--exclude=__pycache__' ov79both/atlas_mlir_native/authored_application.py ov79both6/atlas_mlir_native/authored_application.py
+--- ov79both/atlas_mlir_native/authored_application.py	2026-12-04 03:40:29.000000000 -0800
++++ ov79both6/atlas_mlir_native/authored_application.py	2026-12-04 07:56:13.000000000 -0800
+@@ -318,11 +318,13 @@
+     result element exactly once, and every input slot must read inside its host buffer."""
+     from . import triton_region
+     m, n, k, spatial = shape
+-    args = sorted({s["arg"] for s in inputs})
++    args = sorted({s["arg"] for s in inputs if "arg" in s})
+     if spatial is not None or args not in ([0, 1], [0, 1, 2], [0, 1, 2, 3]):
+         raise ValueError("the inserted kernel's host arguments must be x, w[, scale[, bias]]")
+     counts = {0: m * k, 1: n * k, 2: n, 3: n}
+     for s in inputs:
++        if s["kind"] == "constant" or s.get("role") in _BIAS_ROUTE_ROLES:
++            continue  # schema 6: built at publish by bias_route (the roles may be FP8 vector tiles)
+         vector = s["arg"] >= 2
+         if (s["host_dtype"] != s["tile_dtype"] or s["tile_dtype"] not in ("f8E4M3FN", "bf16")
+                 or (vector and (s["tile_dtype"] != "bf16" or s["vector_layout"] == "none"))
+@@ -339,6 +341,8 @@
+             for px in range(grid[0]):
+                 pid = (px, py, pz)
+                 for s in inputs:
++                    if s["kind"] == "constant":
++                        continue
+                     cell = triton_region.at(s, pid)
+                     if not triton_region.elements(cell) <= set(range(counts[s["arg"]])):
+                         raise ValueError(f"input slot {s['index']} reads outside its host buffer at cell {pid}")
+@@ -511,6 +515,7 @@
+ """
+ 
+ 
++_BIAS_ROUTE_ROLES = ("bias_pieces_fp8", "bias_unshift_bf16", "bias_shift_bf16", "scale_shifted_bf16")
+ _TRITON_PRE = {}   # tile index -> input slots whose BF16 tile is prebuilt at publish
+ _TRITON_FAST = {}  # tile index -> input slot indices that took the memcpy path (reported)
+ 
+@@ -530,7 +535,7 @@
+     fast = set()
+     for s in inputs:
+         if (s["tile_dtype"] != "f8E4M3FN" or s["host_dtype"] != "f8E4M3FN" or s["vector_layout"] != "none"
+-                or s["block"] != [0, 0, 32, 32] or s["arg"] not in hosts):
++                or s["block"] != [0, 0, 32, 32] or s.get("arg") not in hosts):
+             continue
+         strides = (s["row_stride"], s["col_stride"])
+         if strides != ((1, 32) if s["transposed"] else (32, 1)):
+@@ -567,6 +572,8 @@
+ 
+     def slot(s):
+         pids = lambda row: "{" + ", ".join(map(str, row)) + "}"
++        s = {"offset": 0, "row_stride": 0, "col_stride": 0, "offset_pid": [0, 0, 0], "valid_pid": [[0, 0, 0]] * 4,
++             "other": 0, **s}  # a constant slot has no addressing fields
+         return (f"{{{int(s['tile_dtype'] == 'f8E4M3FN')}, {s.get('arg', 0)}, {int(s['transposed'])}, "
+                 f"{('none', 'rows', 'cols').index(s['vector_layout'])}, {pids(s['block'])}, {pids(s['valid'])}, "
+                 f"{s['offset']}, {s['row_stride']}, {s['col_stride']}, {pids(s['offset_pid'])}, "
+@@ -694,6 +701,40 @@
+     return dict(schema="atlas.triton-region.v1", program_sha256=sha256(image).hexdigest(), manifest=manifest)
+ 
+ 
++def _triton_route_tiles(inputs, grid, scale, bias):
++    """Schema 6 (bias on MXU1): prebuild, at publish, every bias-route slot and constant slot of every cell with the
++    triton-atlas packer (bias_route.pack_input_tile, copied from boundary.py@d799bbd), padded to a 2048-byte slot.
++    `scale` and `bias` are the BF16 host buffers of arguments 2 and 3. A bias or scale outside the exact route's range
++    raises here (the packer's own range check): pass bias_on_mxu=False when compiling the kernel to keep the exact add.
++    Returns (unique tiles, {(slot index, cell id): unique id}) like _triton_bias_tiles."""
++    from . import bias_route, triton_region
++    hosts = {2: scale, 3: bias}
++    unique, ids, table = [], {}, {}
++    for s in inputs:
++        if s["kind"] != "constant" and s.get("role") not in bias_route._BIAS_ROUTE_ROLES:
++            continue
++        cid = 0
++        for pz in range(grid[2]):
++            for py in range(grid[1]):
++                for px in range(grid[0]):
++                    pid = (px, py, pz)
++                    if s["kind"] == "constant":
++                        data = bias_route.pack_input_tile(s, None)
++                    else:
++                        companion = None
++                        if s.get("companion") is not None:
++                            other = inputs[s["companion"]]
++                            companion = (triton_region.at(other, pid), hosts[other["arg"]])
++                        data = bias_route.pack_input_tile(triton_region.at(s, pid), hosts[s["arg"]], companion)
++                    data = data + bytes(triton_region.SLOT_BYTES - len(data))
++                    ids.setdefault(data, len(ids))
++                    if ids[data] == len(unique):
++                        unique.append(data)
++                    table[(s["index"], cid)] = ids[data]
++                    cid += 1
++    return unique, table
++
++
+ def _triton_bias_tiles(inputs, grid, count, constant):
+     """Prebuild, at publish, the BF16 tile of every constant-bias slot in every cell (a Python port of the generic vector
+     packer: lane fill, valid range, split-half layout). Returns (unique tile bytes list, {(slot, cell id): unique id}).
+@@ -730,7 +771,7 @@
+     return unique, table
+ 
+ 
+-def _triton_launcher(geometry, shape, region, tile, entry, bias_constant=None):
++def _triton_launcher(geometry, shape, region, tile, entry, bias_constant=None, route_constants=None):
+     """The phase C entry for an inserted kernel: for every grid cell, pack the manifest's slots, run the image and
+     unpack its output slot. Host arguments by manifest `arg`: 0 x codes, 1 w codes, 2 scale (BF16 2^(sx+sw)), 3 bias."""
+     from . import triton_region
+@@ -738,17 +779,38 @@
+     _, manifest, inputs, outputs = triton_region.kernel(sha256(raw).hexdigest())
+     m, n, k, _ = shape
+     gx, gy, gz = _triton_check(inputs, outputs, shape)
+-    args = sorted({s["arg"] for s in inputs})
++    args = sorted({s["arg"] for s in inputs if "arg" in s})
+     if args[:3] != [0, 1, 2]:
+         raise ValueError("a region kernel takes at least x, w and scale")
+-    first = {a: next(s for s in inputs if s["arg"] == a) for a in args}
++    first = {a: next(s for s in inputs if s.get("arg") == a) for a in args}
+     # Arguments 0 and 1 take the FP8 codes: copied when the slot holds FP8, widened to BF16 (exact) when BF16.
+     modes = [int(first[0]["host_dtype"] == "bf16"), int(first[1]["host_dtype"] == "bf16"), 2, 2][:len(args)]
+     counts = [m * k, n * k, n, n][:len(args)]
+     hosts = ["inputs[0]", "inputs[2]", "scale", "inputs[4]"][:len(args)]
+     rank = _dtype(region.rhs_exp)[1] == [n, 1]
+     nin, nout = len(inputs), len(outputs)
+-    pre_tiles, pre = _triton_bias_tiles(inputs, (gx, gy, gz), n, bias_constant) if bias_constant else ([], {})
++    route = any(s.get("role") in _BIAS_ROUTE_ROLES for s in inputs)
++    if not route and any(s.get("kind") == "constant" for s in inputs):
++        # Constant slots are only built on the bias route; the generic packer would read host argument 0 instead.
++        raise ValueError("a constant input slot outside the bias-on-MXU1 route is not supported")
++    if route:
++        if route_constants is None:
++            raise ValueError("a bias-on-MXU1 kernel needs a static activation exponent and constant weight exponents and bias")
++        sx_bytes, sw_bytes, bias_bytes = route_constants
++        if len(bias_bytes) != 2 * n or len(sw_bytes) not in (4, 4 * n) or len(sx_bytes) != 4:
++            raise ValueError("bias must be BF16 [n] and the exponents int32")
++        sx = int.from_bytes(sx_bytes[:4], "little", signed=True)
++        sws = [int.from_bytes(sw_bytes[4 * j:4 * j + 4], "little", signed=True) for j in range(len(sw_bytes) // 4)]
++        scale_bits = []
++        for c in range(n):
++            exponent = sx + sws[c if rank else 0]
++            if exponent < -126 or exponent > 127:  # the C path returns -4 here
++                raise ValueError(f"scale exponent {exponent} of channel {c} is outside BF16's normal range")
++            scale_bits.append(exponent + 127 << 7)  # (exponent + 127) << 23 >> 16, as the C below computes it
++        scale_bytes = b"".join(v.to_bytes(2, "little") for v in scale_bits)
++        pre_tiles, pre = _triton_route_tiles(inputs, (gx, gy, gz), scale_bytes, bias_bytes)
++    else:
++        pre_tiles, pre = _triton_bias_tiles(inputs, (gx, gy, gz), n, bias_constant) if bias_constant else ([], {})
+     cells = gx * gy * gz
+     pre_source = ""
+     if pre_tiles:
+@@ -779,7 +841,7 @@
+         for (unsigned i = 0; i < {nin}u; ++i) {{
+           const atlas_slot *slot = &atlas_region_slots_{index}[i];
+ {"          if (atlas_pre_" + str(index) + "[i][(pz * " + str(gy) + " + py) * " + str(gx) + " + px] >= 0) {" if pre_tiles else ""}
+-{"            if (ctx->io.write(ctx->io.context, " + str(ports[0]['address']) + "u + i * " + str(triton_region.SLOT_BYTES) + "u, atlas_pre_tiles_" + str(index) + "[atlas_pre_" + str(index) + "[i][(pz * " + str(gy) + " + py) * " + str(gx) + " + px]], " + str(triton_region.SLOT_BYTES) + "u)) return -2;" if pre_tiles else ""}
++{"            if (ctx->io.write(ctx->io.context, " + str(ports[0]['address']) + "u + i * " + str(triton_region.SLOT_BYTES) + "u, atlas_pre_tiles_" + str(index) + "[atlas_pre_" + str(index) + "[i][(pz * " + str(gy) + " + py) * " + str(gx) + " + px]], " + ("(slot->fp8_tile ? 1024u : " + str(triton_region.SLOT_BYTES) + "u)" if route else str(triton_region.SLOT_BYTES) + "u") + ")) return -2;" if pre_tiles else ""}
+ {"            continue; }" if pre_tiles else ""}
+           const int status = atlas_region_pack(window, slot, cell, host[slot->arg], mode[slot->arg], count[slot->arg]);
+           if (status) return status;
+@@ -987,14 +1049,19 @@
+             triton_tiles.add(tiles[key][0])
+             from . import triton_region
+             _, _, kinputs, koutputs = triton_region.kernel(key[1])
+-            if (region.bias is None) != (len({s["arg"] for s in kinputs}) == 3):
++            if (region.bias is None) != (len({s["arg"] for s in kinputs if "arg" in s}) == 3):
+                 raise ValueError("the kernel's bias argument differs from the region's bias operand")
+             grid = _triton_check(kinputs, koutputs, shape)
+             calls[index]["launches_per_invocation"] = grid[0] * grid[1] * grid[2]
+             bias_constant = None
+             if region.bias is not None and reads[4] in adapter.constants:
+                 bias_constant = adapter.constants[reads[4]].tobytes(order="C")
+-            sources.append(_triton_launcher(geometry, shape, region, tiles[key], entry, bias_constant))
++            route_constants = None
++            static_exp = _quantizer_contract(quantizer)[0]  # the activation exponent s_x: a publish-time constant when static
++            if region.bias is not None and static_exp is not None and all(step.inputs[j] in adapter.constants for j in (3, 4)):
++                route_constants = (static_exp.to_bytes(4, "little", signed=True),
++                                   *(adapter.constants[step.inputs[j]].tobytes(order="C") for j in (3, 4)))
++            sources.append(_triton_launcher(geometry, shape, region, tiles[key], entry, bias_constant, route_constants))
+             entries.append((entry, None))
+         elif step.target == "device":
+             if len(ops) != 1 or reads != list(ops[0].operands):
+diff --color -ruN '--exclude=__pycache__' ov79both/atlas_mlir_native/bias_route.py ov79both6/atlas_mlir_native/bias_route.py
+--- ov79both/atlas_mlir_native/bias_route.py	1969-12-31 16:00:00.000000000 -0800
++++ ov79both6/atlas_mlir_native/bias_route.py	2026-12-04 07:56:13.000000000 -0800
+@@ -0,0 +1,212 @@
++"""Bias-on-MXU1 (schema 6) input tiles, built at publish.
++
++Copied VERBATIM from ucb-ee194-tapeout/triton-atlas, python/triton_atlas_backend/boundary.py at commit d799bbd
++(lines 41-242: constants, _host_size, _to_tile_bits, _lanes, _fill, _pack_bias, _route_columns, _bf16_value, _shifted,
++_bias_route_tile, build_tile, _bf16_position, pack_input_tile). Only this header and the import line differ.
++The deployment calls pack_input_tile() once per grid cell for every bias-route slot and constant slot, and embeds the
++bytes as constant tiles, so nothing new runs on the timed path.
++"""
++import struct
++
++SCHEMA_VERSION = 6
++SLOT_BYTES = 2048
++_SIZE = {"bf16": 2, "f8E4M3FN": 1, "f32": 4, "e8m0": 1}
++_E8M0_ZERO_BF16, _E8M0_NAN_BF16 = 0x0040, 0x7FC0
++_BIAS_ROUTE_ROLES = ("bias_pieces_fp8", "bias_unshift_bf16", "bias_shift_bf16", "scale_shifted_bf16")
++
++
++def _check_version(manifest):
++    if manifest.get("version") != SCHEMA_VERSION:
++        raise ValueError(f"packer needs a version-{SCHEMA_VERSION} kernel manifest, got {manifest.get('version')!r}")
++
++
++def _host_size(dtype):
++    if dtype not in _SIZE:
++        raise ValueError(f"unsupported host dtype {dtype!r}")
++    return _SIZE[dtype]
++
++
++def _to_tile_bits(host, index, host_dtype, tile_dtype):
++    """The raw element at `index` of a host buffer, as raw bits of the tile dtype."""
++    size = _host_size(host_dtype)
++    raw = int.from_bytes(host[index * size:(index + 1) * size], "little")
++    if host_dtype == tile_dtype:
++        return raw
++    if host_dtype == "e8m0" and tile_dtype == "bf16":
++        return {0: _E8M0_ZERO_BF16, 255: _E8M0_NAN_BF16}.get(raw, raw << 7)
++    raise ValueError(f"unsupported cast from host {host_dtype} to tile {tile_dtype}")
++
++
++def _lanes(slot, host):
++    """The 32 lane values of a vector slot, as raw bits of the host dtype: the gathered elements inside valid, `other`
++    (0 when there is none) in the rest of block, 0 outside block."""
++    size = _host_size(slot["host_dtype"])
++    if len(host) % size:
++        raise ValueError("host buffer length disagrees with its dtype")
++    count = len(host) // size
++    block, valid = slot["block"], slot["valid"]
++    lanes = [slot["other"] or 0 if block[0] <= i < block[2] else 0 for i in range(32)]
++    for i in range(valid[0], valid[2]):
++        index = slot["offset"] + i * slot["row_stride"]
++        if not 0 <= index < count:
++            raise ValueError(f"the slot of argument {slot['arg']} reads element {index}, outside its host buffer")
++        lanes[i] = int.from_bytes(host[index * size:(index + 1) * size], "little")
++    return lanes
++
++
++def _fill(tile, lo_row, lo_col, hi_row, hi_col, value):
++    for row in range(lo_row, hi_row):
++        tile[row * 32 + lo_col:row * 32 + hi_col] = [value] * (hi_col - lo_col)
++
++
++def _pack_bias(bits):
++    """(t, codes) for one finite BF16 bias: b * 2^t = the sum of the four E4M3 codes times the selector's 2^-6, 2^8,
++    2^-6, 2^8 (hi under the first pair, lo under the second; all 0 for a zero bias, with t = 0). Every finite BF16
++    bias, packed this way, was run through the whole sequence against every BF16 y with penguin-perfmodel@bb2d5cd
++    rtl-math (inner_product_dot, mul): all match RNE(y + b) when y * 2^t is zero or normal, except -0 + -0."""
++    codes = [0] * 4
++    if bits & 0x7FFF == 0:
++        return 0, codes
++    sign, exponent, fraction = bits >> 15, (bits >> 7) & 255, bits & 127
++    if exponent == 0:  # a subnormal: normalise its significand to 8 bits
++        lead = fraction.bit_length() - 1
++        significand, p0 = fraction << (7 - lead), lead - 133
++    else:
++        significand, p0 = 128 | fraction, exponent - 127
++    low_part = significand & 15
++    floor = -5 if low_part else -12
++    t = floor - p0 if p0 < floor else (15 - p0 if p0 > 15 else 0)
++
++    def put(base, piece_exponent, piece_fraction):
++        # a piece of exponent <= 1 goes under the selector's 2^-6, else under 2^8; either way its code's exponent is
++        # in -6..7, which E4M3 holds
++        row, anchor = (base, -6) if piece_exponent <= 1 else (base + 1, 8)
++        codes[row] = sign << 7 | (piece_exponent - anchor + 7) << 3 | piece_fraction
++
++    put(0, p0 + t, (significand >> 4) & 7)
++    if low_part:
++        lead = low_part.bit_length() - 1
++        put(2, p0 + t - 7 + lead, (low_part << (3 - lead)) & 7)
++    return t, codes
++
++
++def _route_columns(slot, scales, biases):
++    """(t, codes) per column, after the range check of the module docstring; raises ValueError naming the column.
++    Only the slot that pass 6 gave `k` (the shifted scale, or the shift when there is no scale) gets the range check;
++    the bias pieces get the finiteness check alone."""
++    k = slot.get("k")
++    bound = k * 480.0**2 * (1 + 2.0**-8)**(k / 32) if k else None
++    packs = []
++    for lane, (scale, bias) in enumerate(zip(scales, biases)):
++        where = f"column {lane} of the tile at element {slot['offset']} of argument {slot['arg']}"
++        advice = "; pass bias_on_mxu=False to keep the exact add"
++        if (bias >> 7) & 255 == 255:
++            raise ValueError(f"bias_on_mxu: the bias of {where} is infinite or NaN{advice}")
++        t, codes = _pack_bias(bias)
++        packs.append((t, codes))
++        if bound is None:
++            continue
++        for name, bits in (("scale", scale), ("scale times 2^t", _shifted(scale, t))):
++            ok = bits is not None and (bits & 0x7FFF == 0 or 2.0**-107 <= abs(_bf16_value(bits))
++                                       and abs(_bf16_value(bits)) * bound < 2.0**127)
++            if not ok:
++                raise ValueError(f"bias_on_mxu: the {name} of {where} is outside the exact route's range (zero, or a "
++                                 f"normal number with 2^-107 <= |x| and |x| * {bound:.4g} < 2^127, K = {k}){advice}")
++    return packs
++
++
++def _bf16_value(bits):
++    return struct.unpack("<f", (bits << 16).to_bytes(4, "little"))[0]
++
++
++def _shifted(bits, t):
++    """The BF16 bits of `bits` * 2^t, or None when the result is not zero or normal (or `bits` is not finite)."""
++    if bits & 0x7FFF == 0:
++        return bits
++    exponent = ((bits >> 7) & 255) + t
++    if (bits >> 7) & 255 in (0, 255) or not 1 <= exponent <= 254:
++        return None
++    return bits & 0x807F | exponent << 7
++
++
++def _bias_route_tile(slot, host, companion):
++    """The 1024 values of a slot derived from the bias (and scale): see the module docstring."""
++    lanes = _lanes(slot, host)
++    role = slot["role"]
++    if role == "scale_shifted_bf16":
++        other, other_host = companion
++        scales, biases = lanes, _lanes(other, other_host)
++    else:
++        scales, biases = [0x3F80] * 32, lanes  # no scale: s = 1
++    packs = _route_columns(slot, scales, biases)
++    tile = [0] * 1024
++    if role == "bias_pieces_fp8":
++        for n, (_, codes) in enumerate(packs):
++            tile[n * 32:n * 32 + 4] = codes
++        return tile
++    if role == "bias_unshift_bf16":
++        values = [(127 - t) << 7 for t, _ in packs]
++    elif role == "bias_shift_bf16":
++        values = [(127 + t) << 7 for t, _ in packs]
++    else:
++        values = [_shifted(scale, t) for scale, (t, _) in zip(scales, packs)]
++    for row in range(32):
++        for col in range(32):
++            tile[row * 32 + col] = values[row if slot["vector_layout"] == "rows" else col]
++    return tile
++
++
++def build_tile(slot, host, companion=None):
++    """The slot's logical 32x32 tile as 1024 raw values (row-major), before byte ordering. `companion` is for a
++    scale_shifted_bf16 slot: its bias_pieces_fp8 slot and that slot's host buffer."""
++    if slot["kind"] == "constant":
++        return list(slot["pattern"])
++    if slot["role"] in _BIAS_ROUTE_ROLES:
++        return _bias_route_tile(slot, host, companion)
++    size = _host_size(slot["host_dtype"])
++    if len(host) % size:
++        raise ValueError("host buffer length disagrees with its dtype")
++    count = len(host) // size
++    tile = [0] * 1024
++    block, valid = slot["block"], slot["valid"]
++    _fill(tile, *block, slot["other"] or 0)
++    offset, row_stride, col_stride = slot["offset"], slot["row_stride"], slot["col_stride"]
++
++    def read(index):
++        if not 0 <= index < count:
++            raise ValueError(f"the slot of argument {slot['arg']} reads element {index}, outside its host buffer")
++        return _to_tile_bits(host, index, slot["host_dtype"], slot["tile_dtype"])
++
++    layout = slot["vector_layout"]
++    if layout == "none":
++        for row in range(valid[0], valid[2]):
++            for col in range(valid[1], valid[3]):
++                tile[row * 32 + col] = read(offset + row * row_stride + col * col_stride)
++    else:
++        lanes = [slot["other"] or 0 if block[0] <= i < block[2] else 0 for i in range(32)]
++        for i in range(valid[0], valid[2]):
++            lanes[i] = read(offset + i * row_stride)
++        for row in range(32):
++            for col in range(32):
++                tile[row * 32 + col] = lanes[row if layout == "rows" else col]
++    if slot["transposed"]:
++        tile = [tile[col * 32 + row] for row in range(32) for col in range(32)]
++    return tile
++
++
++def _bf16_position(row, col):
++    return (col // 16) * 1024 + (row * 16 + col % 16) * 2
++
++
++def pack_input_tile(slot, host, companion=None):
++    """The bytes of one input slot: 1024 for an FP8 tile, 2048 for a BF16 tile."""
++    tile = build_tile(slot, host, companion)
++    if slot["tile_dtype"] == "f8E4M3FN":
++        return bytes(tile)
++    out = bytearray(2048)
++    for row in range(32):
++        for col in range(32):
++            position = _bf16_position(row, col)
++            out[position:position + 2] = tile[row * 32 + col].to_bytes(2, "little")
++    return bytes(out)
++
+diff --color -ruN '--exclude=__pycache__' ov79both/atlas_mlir_native/triton_region.py ov79both6/atlas_mlir_native/triton_region.py
+--- ov79both/atlas_mlir_native/triton_region.py	2026-12-04 03:29:32.000000000 -0800
++++ ov79both6/atlas_mlir_native/triton_region.py	2026-12-04 07:56:13.000000000 -0800
+@@ -19,6 +19,7 @@
+ ENV = "ATLAS_TRITON_REGION"
+ SLOT_BYTES = 2048
+ SCHEMA_VERSION = 5
++SCHEMAS = (5, 6)  # 6: bias-on-MXU1 manifests (constant slots have no "arg"; route slots are built at publish)
+ 
+ 
+ @torch.library.custom_op("atlas::triton_region", mutates_args=())
+@@ -47,7 +48,7 @@
+     if folder is None:
+         return None
+     slots = json.loads((folder / "manifest.json").read_text())["inputs"]
+-    return "mm" if len({s["arg"] for s in slots}) == 2 else "region"
++    return "mm" if len({s["arg"] for s in slots if "arg" in s}) == 2 else "region"
+ 
+ 
+ def mm_sha():
+@@ -65,7 +66,7 @@
+         return saved, receipt
+     kernel = _sha(folder / "program.bin")
+     graph = saved.graph
+-    nargs = len({slot["arg"] for slot in json.loads((folder / "manifest.json").read_text())["inputs"]})
++    nargs = len({slot["arg"] for slot in json.loads((folder / "manifest.json").read_text())["inputs"] if "arg" in slot})
+     # Four host arguments (x, w, scale, bias): the group is qlinear + its ReLU. Three (x, w, scale): qlinear alone.
+     with_relu = nargs == 4
+     for node in graph.nodes:
+@@ -136,10 +137,10 @@
+     if hashlib.sha256(raw).hexdigest() != sha:
+         raise ValueError("kernel image differs from the one selected at capture")
+     manifest = json.loads((folder / "manifest.json").read_text())
+-    if manifest.get("version") != SCHEMA_VERSION:
+-        raise ValueError(f"kernel manifest must be version {SCHEMA_VERSION}")
++    if manifest.get("version") not in SCHEMAS:
++        raise ValueError(f"kernel manifest must be version {' or '.join(map(str, SCHEMAS))}")
+     inputs, outputs = manifest["inputs"], manifest["outputs"]
+-    if (len(inputs) < 2 or not outputs or any(s["kind"] != "memory" for s in (*inputs, *outputs))
++    if (len(inputs) < 2 or not outputs or any(s["kind"] != "memory" for s in outputs) or any(s["kind"] not in ("memory", "constant") for s in inputs)
+             or [s["index"] for s in inputs] != list(range(len(inputs)))
+             or [s["index"] for s in outputs] != list(range(len(outputs)))):
+         raise ValueError("the inserted kernel needs memory input slots (x, w[, scale, bias]) and output slots 0..n-1")

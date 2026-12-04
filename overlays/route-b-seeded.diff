@@ -1,0 +1,64 @@
+diff --color -ruN '--exclude=__pycache__' ov79k/atlas_mlir_native/authored_application.py ov79k2/atlas_mlir_native/authored_application.py
+--- ov79k/atlas_mlir_native/authored_application.py	2026-12-04 03:41:48.000000000 -0800
++++ ov79k2/atlas_mlir_native/authored_application.py	2026-12-04 04:19:01.000000000 -0800
+@@ -148,8 +148,6 @@
+     def refuse(why):
+         raise ValueError(f"Triton tile image {folder} does not fit (panels={panels}, seeded={seeded}): {why}")
+ 
+-    if seeded:
+-        refuse("a seeded (accumulator-tile) Triton image is not supported")
+     raw = (folder / "program.bin").read_bytes()
+     manifest = json.loads((folder / "manifest.json").read_text())
+     inputs, outputs = manifest.get("inputs", []), manifest.get("outputs", [])
+@@ -158,22 +156,38 @@
+         refuse("manifest is not version 5")
+     if (geometry.tile_m, geometry.tile_n, geometry.tile_k) != (32, 32, 32):
+         refuse("the geometry is not 32x32x32")
+-    if len(inputs) != 2 * panels or len(outputs) != 1 or len(inputs) > geometry.input_slots:
+-        refuse(f"needs {2 * panels} input slots and one output slot, manifest has {len(inputs)} and {len(outputs)}")
++    if len(inputs) != 2 * panels + seeded or len(outputs) != 1 or len(inputs) > geometry.input_slots:
++        refuse(f"needs {2 * panels + seeded} input slots and one output slot, manifest has {len(inputs)} and {len(outputs)}")
+     if len(raw) % 4 or len(raw) > geometry.imem_bytes:
+         refuse("image is not whole words within instruction memory")
+     if manifest["dram_base"]["input"] != base or manifest["dram_base"]["output"] != base + len(inputs) * stride:
+         refuse(f"dram_base differs from the deployment's {base:#x} / {base + len(inputs) * stride:#x}")
+     ports = []
++    if seeded:  # the seed is the LAST slot: a loaded BF16 tile used as the dot accumulator (triton-atlas 0d0bb17)
++        seed = inputs[-1]
++        if (seed["index"] != 2 * panels or seed["role"] != "constant_bf16" or seed["kind"] != "memory"
++                or seed["tile_dtype"] != "bf16" or seed["host_dtype"] != "bf16" or seed["block"] != [0, 0, 32, 32]
++                or seed["row_stride"] != 32 or seed["col_stride"] != 1 or seed["offset"] != 0
++                or seed["vector_layout"] != "none" or seed["transposed"]):
++            refuse("the last slot is not a plain 32x32 constant_bf16 seed (row_stride 32, col_stride 1, not vector/transposed)")
++        inputs = inputs[:-1]
++    seen = Counter()  # panels so far per role: the manifest's slot order may be grouped (unseeded) or interleaved (seeded)
+     for position, slot in enumerate(inputs):
+-        role, panel = ("activation_fp8", position) if position < panels else ("weight_fp8_kn", position - panels)
+-        if (slot["index"] != position or slot["role"] != role or slot["kind"] != "memory"
++        role = slot["role"]
++        panel = seen[role]
++        seen[role] += 1
++        if (slot["index"] != position or role not in ("activation_fp8", "weight_fp8_kn") or slot["kind"] != "memory"
+                 or slot["tile_dtype"] != "f8E4M3FN" or slot["host_dtype"] != "f8E4M3FN"
+                 or slot["block"] != [0, 0, 32, 32] or slot["offset"] != 32 * panel or slot["vector_layout"] != "none"
+                 or slot["transposed"] != (role != "activation_fp8")):
+             refuse(f"input slot {position} is not the {role} 32x32 panel {panel}")
+         ports.append(dict(index=position, address=base + position * stride, bytes=geometry.register_bytes,
+                           dtype="fp8_e4m3fn", layout="row_major", role=role, panel=panel))
++    if seen["activation_fp8"] != panels or seen["weight_fp8_kn"] != panels:
++        refuse(f"needs {panels} activation and {panels} weight panels, manifest has {dict(seen)}")
++    if seeded:  # native's trailing seed port: bf16_column_halves, same bytes as the previous segment's result
++        ports.append(dict(index=2 * panels, address=base + 2 * panels * stride, bytes=geometry.result_bytes,
++                          dtype="bf16", layout="bf16_column_halves", role="constant_bf16"))
+     out = outputs[0]
+     if out["index"] != 0 or out["tile_dtype"] != "bf16" or out["host_dtype"] != "bf16" or out["vector_layout"] != "none":
+         refuse("output slot is not one BF16 tile")
+@@ -189,7 +203,7 @@
+     image, _ = compiler.checked_image(design, words, Counter())
+     if bytes(image) != raw:
+         refuse("image differs from its checked words")
+-    out_port = dict(index=0, address=base + len(inputs) * stride, bytes=stride, dtype="bf16",
++    out_port = dict(index=0, address=base + (2 * panels + seeded) * stride, bytes=stride, dtype="bf16",
+                     layout="bf16_column_halves")
+     return index, raw, (ports, out_port)
+ 

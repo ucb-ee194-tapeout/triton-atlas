@@ -1,0 +1,170 @@
+{
+  "schema": "atlas.deployment_memory.v1",
+  "soc": {
+    "identity": "firesim-atlas-tl100",
+    "sha256": "6992d99de26cde92389bdd4aa4dc854c83ee2fff3463a14e8b908d8297defff8",
+    "kit_member": "bench/soc.json"
+  },
+  "ddr": {
+    "address": 2147483648,
+    "bytes": 2147483648
+  },
+  "host_reservation": {
+    "address": 2147483648,
+    "bytes": 268435456,
+    "basis": "fixed device ABI window following the linked host"
+  },
+  "host": {
+    "address": 2147483648,
+    "bytes": 268435456,
+    "declared_reservations": [
+      {
+        "bytes": 8192,
+        "name": "stack"
+      },
+      {
+        "bytes": 0,
+        "name": "heap"
+      }
+    ],
+    "measurement": "measured_sections",
+    "usable_bytes": 268435456
+  },
+  "host_symbols": {
+    "__heap_start": 2147531824,
+    "__heap_end": 2147531824,
+    "__stack_start": 2147531824,
+    "__stack_end": 2147540016,
+    "__sp": 2147540016
+  },
+  "window": {
+    "address": 2415919104,
+    "bytes": 1879048192
+  },
+  "allocations": [
+    {
+      "address": 2416177152,
+      "alignment": 64,
+      "bytes": 104016,
+      "name": "workspace",
+      "role": "application_workspace"
+    },
+    {
+      "address": 2416281216,
+      "alignment": 64,
+      "bytes": 124800,
+      "name": "input:arg2",
+      "role": "public_input"
+    },
+    {
+      "address": 2416406016,
+      "alignment": 64,
+      "bytes": 41600,
+      "name": "output:op1_0",
+      "role": "public_output"
+    },
+    {
+      "address": 2416447616,
+      "alignment": 64,
+      "bytes": 308480,
+      "name": "parameters",
+      "role": "immutable_parameters"
+    }
+  ],
+  "sections": [
+    {
+      "name": ".text",
+      "type": 1,
+      "flags": 6,
+      "size": 11986,
+      "alignment": 16,
+      "address": 2147483648
+    },
+    {
+      "name": ".rodata",
+      "type": 1,
+      "flags": 2,
+      "size": 25033,
+      "alignment": 16,
+      "address": 2147495648
+    },
+    {
+      "name": ".data",
+      "type": 1,
+      "flags": 3,
+      "size": 136,
+      "alignment": 64,
+      "address": 2147520704
+    },
+    {
+      "name": ".bss",
+      "type": 8,
+      "flags": 3,
+      "size": 10976,
+      "alignment": 16,
+      "address": 2147520848
+    },
+    {
+      "name": ".window",
+      "type": 1,
+      "flags": 3,
+      "size": 528512,
+      "alignment": 1,
+      "address": 2415919104
+    },
+    {
+      "name": ".atlas_parameters",
+      "type": 1,
+      "flags": 2,
+      "size": 308480,
+      "alignment": 1,
+      "address": 2416447616
+    },
+    {
+      "name": ".atlas_images",
+      "type": 1,
+      "flags": 2,
+      "size": 756,
+      "alignment": 16,
+      "address": 2416756096
+    }
+  ],
+  "instruction_images": {
+    "57e1c1ae14e92582e2a00ec315132b12aded5f5b7d44613d9fde3fd9f3830611": {
+      "address": 2416756096,
+      "bytes": 756
+    }
+  },
+  "loads": [
+    {
+      "address": 2147483648,
+      "file_bytes": 37192,
+      "memory_bytes": 48176,
+      "flags": 7,
+      "file_offset": 4096
+    },
+    {
+      "address": 2415919104,
+      "file_bytes": 528512,
+      "memory_bytes": 528512,
+      "flags": 6,
+      "file_offset": 45056
+    },
+    {
+      "address": 2416447616,
+      "file_bytes": 309236,
+      "memory_bytes": 309236,
+      "flags": 4,
+      "file_offset": 573568
+    }
+  ],
+  "parameters": {
+    "address": 2416447616,
+    "alignment": 64,
+    "bytes": 308480,
+    "name": "parameters",
+    "path": "handoff/parameters.bin",
+    "role": "immutable_parameters",
+    "sha256": "5a8a1ed81396120c0faa472a2b01d546fdf0ab575499e1d9bb033323292e8444"
+  }
+}

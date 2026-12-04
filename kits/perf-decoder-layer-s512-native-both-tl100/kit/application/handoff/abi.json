@@ -1,0 +1,61 @@
+{
+  "header": "capsule_combined.h",
+  "host_phases": [
+    {
+      "entry": "atlas_phase_0",
+      "native": "atlas_phase_0.native.o",
+      "rv64": "atlas_phase_0.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_3",
+      "native": "atlas_phase_3.native.o",
+      "rv64": "atlas_phase_3.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_6",
+      "native": "atlas_phase_6.native.o",
+      "rv64": "atlas_phase_6.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_9",
+      "native": "atlas_phase_9.native.o",
+      "rv64": "atlas_phase_9.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_13",
+      "native": "atlas_phase_13.native.o",
+      "rv64": "atlas_phase_13.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_16",
+      "native": "atlas_phase_16.native.o",
+      "rv64": "atlas_phase_16.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_18",
+      "native": "atlas_phase_18.native.o",
+      "rv64": "atlas_phase_18.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_21",
+      "native": "atlas_phase_21.native.o",
+      "rv64": "atlas_phase_21.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_24",
+      "native": "atlas_phase_24.native.o",
+      "rv64": "atlas_phase_24.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_27",
+      "native": "atlas_phase_27.native.o",
+      "rv64": "atlas_phase_27.rv64.o"
+    },
+    {
+      "entry": "atlas_phase_30",
+      "native": "atlas_phase_30.native.o",
+      "rv64": "atlas_phase_30.rv64.o"
+    }
+  ],
+  "source": "capsule_combined.c"
+}

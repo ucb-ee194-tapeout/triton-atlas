@@ -1,0 +1,4227 @@
+{
+  "manifest": {
+    "dram_base": {
+      "input": 2415919104,
+      "output": 2415970304
+    },
+    "grid": [
+      1,
+      2,
+      1
+    ],
+    "inputs": [
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 0,
+        "kind": "memory",
+        "offset": 0,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          256,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 1,
+        "kind": "memory",
+        "offset": 1024,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -32,
+          0,
+          224,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 2,
+        "kind": "memory",
+        "offset": 2048,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -64,
+          0,
+          192,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 3,
+        "kind": "memory",
+        "offset": 3072,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -96,
+          0,
+          160,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 4,
+        "kind": "memory",
+        "offset": 4096,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -128,
+          0,
+          128,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 5,
+        "kind": "memory",
+        "offset": 5120,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -160,
+          0,
+          96,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 6,
+        "kind": "memory",
+        "offset": 6144,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -192,
+          0,
+          64,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 0,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 7,
+        "kind": "memory",
+        "offset": 7168,
+        "offset_pid": [
+          8192,
+          0,
+          0
+        ],
+        "other": 0,
+        "role": "activation_fp8",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          -224,
+          0,
+          32,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 1,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 8,
+        "kind": "memory",
+        "offset": 0,
+        "offset_pid": [
+          0,
+          4096,
+          0
+        ],
+        "other": null,
+        "role": "weight_fp8_nk",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 1,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 9,
+        "kind": "memory",
+        "offset": 1024,
+        "offset_pid": [
+          0,
+          4096,
+          0
+        ],
+        "other": null,
+        "role": "weight_fp8_nk",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 1,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 10,
+        "kind": "memory",
+        "offset": 2048,
+        "offset_pid": [
+          0,
+          4096,
+          0
+        ],
+        "other": null,
+        "role": "weight_fp8_nk",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 1,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "f8E4M3FN",
+        "index": 11,
+        "kind": "memory",
+        "offset": 3072,
+        "offset_pid": [
+          0,
+          4096,
+          0
+        ],
+        "other": null,
+        "role": "weight_fp8_nk",
+        "row_stride": 32,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 2,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "companion": 16,
+        "host_dtype": "bf16",
+        "index": 12,
+        "k": 32,
+        "kind": "memory",
+        "offset": 0,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "scale_shifted_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 2,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "companion": 17,
+        "host_dtype": "bf16",
+        "index": 13,
+        "k": 32,
+        "kind": "memory",
+        "offset": 32,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "scale_shifted_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 2,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "companion": 18,
+        "host_dtype": "bf16",
+        "index": 14,
+        "k": 32,
+        "kind": "memory",
+        "offset": 64,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "scale_shifted_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 2,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "companion": 19,
+        "host_dtype": "bf16",
+        "index": 15,
+        "k": 32,
+        "kind": "memory",
+        "offset": 96,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "scale_shifted_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 16,
+        "kind": "memory",
+        "offset": 0,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_pieces_fp8",
+        "row_stride": 1,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 17,
+        "kind": "memory",
+        "offset": 32,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_pieces_fp8",
+        "row_stride": 1,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 18,
+        "kind": "memory",
+        "offset": 64,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_pieces_fp8",
+        "row_stride": 1,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 19,
+        "kind": "memory",
+        "offset": 96,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_pieces_fp8",
+        "row_stride": 1,
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "host_dtype": "f8E4M3FN",
+        "index": 20,
+        "kind": "constant",
+        "pattern": [
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          8,
+          120,
+          8,
+          120,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "role": "constant_fp8",
+        "tile_dtype": "f8E4M3FN",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 21,
+        "kind": "memory",
+        "offset": 0,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_unshift_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 22,
+        "kind": "memory",
+        "offset": 32,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_unshift_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 23,
+        "kind": "memory",
+        "offset": 64,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_unshift_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      },
+      {
+        "arg": 3,
+        "block": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 24,
+        "kind": "memory",
+        "offset": 96,
+        "offset_pid": [
+          0,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "bias_unshift_bf16",
+        "row_stride": 1,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          32,
+          1
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "cols"
+      }
+    ],
+    "name": "qlinear",
+    "numerics": {
+      "options": {
+        "add_rounding": {
+          "explicit": true,
+          "value": "rne"
+        },
+        "bias_on_mxu": {
+          "explicit": false,
+          "value": true
+        },
+        "dot_bf16_operands": {
+          "explicit": false,
+          "value": "refuse"
+        },
+        "dot_fp8_scales": {
+          "explicit": false,
+          "value": []
+        },
+        "exp_clamp": {
+          "explicit": false,
+          "value": true
+        },
+        "f32_arithmetic": {
+          "explicit": false,
+          "value": "bf16"
+        },
+        "fold_bias_into_dot": {
+          "explicit": false,
+          "value": false
+        },
+        "matmul_unit": {
+          "explicit": true,
+          "value": "mxu1"
+        }
+      },
+      "options_changed": [],
+      "rules": [
+        {
+          "authority": "hw",
+          "bound": "as triton-atlas/tt.reduce:maximumf:bf16.result, at signed zero and NaN. For a NaN operand, maxnum and minnum return the other operand, while the VPU orders a positive NaN above +inf and a negative NaN below -inf, and returns the NaN when it wins (torch/arith.maxnumf:bf16.result).",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": false,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": false,
+            "differs_torch": true
+          },
+          "id": "hw/arith.maxnumf:bf16.result",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:98:13",
+          "site": "arith.maxnumf:bf16",
+          "status": "implemented"
+        },
+        {
+          "authority": "hw",
+          "bound": "NaN results are the canonical 0x7FC0; torch's NaN bits depend on its CPU kernel (torch/arith.mulf:bf16.result).",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": false,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": false,
+            "differs_torch": true
+          },
+          "id": "hw/arith.mulf:bf16.result",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:94:9",
+          "site": "arith.mulf:bf16",
+          "status": "implemented"
+        },
+        {
+          "authority": "hw",
+          "bound": "torch accumulates in f32 and rounds once at the end; MXU1 rounds to BF16 after every K32 instruction, aligns by truncation and wraps outside derived/kchain.bound (export/tt.dot:f8.result).",
+          "count": 32,
+          "flags": {
+            "approx": false,
+            "assumes_domain": true,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": false,
+            "differs_torch": true
+          },
+          "id": "hw/tt.dot:f8.result@matmul_unit=mxu1",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:93:15",
+          "site": "tt.dot:f8",
+          "status": "implemented"
+        },
+        {
+          "authority": "triton-atlas",
+          "bound": "an f32 constant that BF16 cannot hold exactly is rounded to BF16, so it changes by up to half a BF16 ulp where torch keeps f32.",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": false,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": false,
+            "differs_torch": true
+          },
+          "id": "triton-atlas/arith.constant:f32.result@f32_arithmetic=bf16",
+          "loc": "/bwrcq/C/jonathan.l/bringup/triton-atlas/.claude/worktrees/acc-seed-trial/.venv/lib/python3.14/site-packages/triton/language/standard.py:155:12",
+          "site": "arith.constant:f32",
+          "status": "implemented"
+        },
+        {
+          "authority": "triton-atlas",
+          "bound": "",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": false,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": false,
+            "differs_torch": false
+          },
+          "id": "triton-atlas/arith.truncf:f32->bf16.result",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:94:9",
+          "site": "arith.truncf:f32->bf16",
+          "status": "implemented"
+        },
+        {
+          "authority": "triton-atlas",
+          "bound": "only the sum -0 + -0 gives +0: a -0 bias added to a -0 y (a negative scale on an all-zero dot) returns +0, because MXU1 never returns -0, where torch gives -0.",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": true,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": true,
+            "differs_torch": true
+          },
+          "id": "triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:93:15",
+          "site": "tt.dot:f8",
+          "status": "implemented"
+        },
+        {
+          "authority": "triton-atlas",
+          "bound": "only when a nonzero accumulator is pushed: it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate).",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": false,
+            "differs_atlas_mlir": true,
+            "differs_atlascc": true,
+            "differs_torch": true
+          },
+          "id": "triton-atlas/tt.dot:f8.seed",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:93:15",
+          "site": "tt.dot:f8",
+          "status": "implemented"
+        },
+        {
+          "authority": "triton-atlas",
+          "bound": "",
+          "count": 1,
+          "flags": {
+            "approx": false,
+            "assumes_domain": false,
+            "differs_atlas_mlir": false,
+            "differs_atlascc": false,
+            "differs_torch": false
+          },
+          "id": "triton-atlas/tt.load:masked.result",
+          "loc": "/tmp/claude-201250/-bwrcq-C-jonathan-l-bringup/f638db81-003b-4943-8426-c53ad406b8a9/scratchpad/perf/k256-tuned-d799/kernel_source_tune.py:91:13",
+          "site": "tt.load:masked",
+          "status": "implemented"
+        }
+      ],
+      "type_changes": [
+        {
+          "change": "f32->bf16",
+          "count": 1,
+          "loc": "/bwrcq/C/jonathan.l/bringup/triton-atlas/.claude/worktrees/acc-seed-trial/.venv/lib/python3.14/site-packages/triton/language/standard.py:155:12",
+          "site": "arith.constant:f32"
+        }
+      ]
+    },
+    "outputs": [
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 0,
+        "kind": "memory",
+        "offset": 0,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          0,
+          256,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 1,
+        "kind": "memory",
+        "offset": 32,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          -32,
+          256,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 2,
+        "kind": "memory",
+        "offset": 64,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          -64,
+          256,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 3,
+        "kind": "memory",
+        "offset": 96,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          0,
+          -96,
+          256,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 4,
+        "kind": "memory",
+        "offset": 8192,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -32,
+          0,
+          224,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 5,
+        "kind": "memory",
+        "offset": 8224,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -32,
+          -32,
+          224,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 6,
+        "kind": "memory",
+        "offset": 8256,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -32,
+          -64,
+          224,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 7,
+        "kind": "memory",
+        "offset": 8288,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -32,
+          -96,
+          224,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 8,
+        "kind": "memory",
+        "offset": 16384,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -64,
+          0,
+          192,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 9,
+        "kind": "memory",
+        "offset": 16416,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -64,
+          -32,
+          192,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 10,
+        "kind": "memory",
+        "offset": 16448,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -64,
+          -64,
+          192,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 11,
+        "kind": "memory",
+        "offset": 16480,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -64,
+          -96,
+          192,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "companion": 16,
+        "host_dtype": "bf16",
+        "index": 12,
+        "k": 32,
+        "kind": "memory",
+        "offset": 24576,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -96,
+          0,
+          160,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "companion": 17,
+        "host_dtype": "bf16",
+        "index": 13,
+        "k": 32,
+        "kind": "memory",
+        "offset": 24608,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -96,
+          -32,
+          160,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "companion": 18,
+        "host_dtype": "bf16",
+        "index": 14,
+        "k": 32,
+        "kind": "memory",
+        "offset": 24640,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -96,
+          -64,
+          160,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "companion": 19,
+        "host_dtype": "bf16",
+        "index": 15,
+        "k": 32,
+        "kind": "memory",
+        "offset": 24672,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -96,
+          -96,
+          160,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 16,
+        "kind": "memory",
+        "offset": 32768,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -128,
+          0,
+          128,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 17,
+        "kind": "memory",
+        "offset": 32800,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -128,
+          -32,
+          128,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 18,
+        "kind": "memory",
+        "offset": 32832,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -128,
+          -64,
+          128,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 19,
+        "kind": "memory",
+        "offset": 32864,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -128,
+          -96,
+          128,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 20,
+        "kind": "memory",
+        "offset": 40960,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -160,
+          0,
+          96,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 21,
+        "kind": "memory",
+        "offset": 40992,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -160,
+          -32,
+          96,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 22,
+        "kind": "memory",
+        "offset": 41024,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -160,
+          -64,
+          96,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 23,
+        "kind": "memory",
+        "offset": 41056,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -160,
+          -96,
+          96,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 24,
+        "kind": "memory",
+        "offset": 49152,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -192,
+          0,
+          64,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 25,
+        "kind": "memory",
+        "offset": 49184,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -192,
+          -32,
+          64,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 26,
+        "kind": "memory",
+        "offset": 49216,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -192,
+          -64,
+          64,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 27,
+        "kind": "memory",
+        "offset": 49248,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -192,
+          -96,
+          64,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 28,
+        "kind": "memory",
+        "offset": 57344,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -224,
+          0,
+          32,
+          128
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 29,
+        "kind": "memory",
+        "offset": 57376,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -224,
+          -32,
+          32,
+          96
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 30,
+        "kind": "memory",
+        "offset": 57408,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -224,
+          -64,
+          32,
+          64
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      },
+      {
+        "arg": 4,
+        "block": [
+          0,
+          0,
+          32,
+          32
+        ],
+        "col_stride": 1,
+        "host_dtype": "bf16",
+        "index": 31,
+        "kind": "memory",
+        "offset": 57440,
+        "offset_pid": [
+          65536,
+          128,
+          0
+        ],
+        "other": null,
+        "role": "output_bf16",
+        "row_stride": 256,
+        "tile_dtype": "bf16",
+        "transposed": false,
+        "valid": [
+          -224,
+          -96,
+          32,
+          32
+        ],
+        "valid_pid": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            -256,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "vector_layout": "none"
+      }
+    ],
+    "version": 6
+  },
+  "program_sha256": "01c65ee2609a4d6f35cab4597f408f0d8cc37419eceb099d99d95e9bf28c7e75",
+  "schema": "atlas.triton-region.v1"
+}
