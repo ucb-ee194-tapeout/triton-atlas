@@ -470,9 +470,9 @@ def R_torch_arith_addf_bf16_result_add_rounding_rne : Rule {  // torch/arith.add
   let Lowering = [{59 VPU ops: qualified_rne_add.py's 55-op sequence (the truncating VPU add, the bits it dropped recovered exactly, then one ulp added when they pass half an ulp, ties to even), with 4 ops before its last multiply that keep the truncating add's magnitude when it is infinite or NaN.}];
   let Domain = [{the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros), plus infinity and NaN, which give the IEEE result as torch does: an infinity plus a finite value is that infinity, +inf plus -inf is NaN, and a NaN operand gives NaN. Subnormals and other finite values outside the ranges are outside. A finite compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let AssumesDomain = 1;
-  let Note = [{The f32 adds that f32_arithmetic=bf16 retypes to BF16 use this lowering too. qualified_rne_add.py admits finite inputs only; the 4 ops for infinity and NaN are triton-atlas's. They keep the truncating add's result, which is IEEE's for those inputs (hw/arith.addf:bf16.result@add_rounding=truncate), and change no finite result. A NaN result is the canonical 0x7FC0 (hw/float.nan); torch's BF16 NaN is 0x7FC0 or 0xFFFF by its conversion path (torch/bf16.f32-to-bf16-rne), and neither keeps an input's payload. Only the bits differ, so differs_torch stays off.}];
+  let Note = [{The f32 adds that f32_arithmetic=bf16 retypes to BF16 use this lowering too. qualified_rne_add.py admits finite inputs only; the 4 ops for infinity and NaN are triton-atlas's. They keep the truncating add's result, which is IEEE's for those inputs (hw/arith.addf:bf16.result@add_rounding=truncate), and change no finite result. They rely on min's total order, where +NaN sorts above +inf, so min(+NaN, inf) is inf (hw/vmaximum.bf16.compare). A NaN result is the canonical 0x7FC0 (hw/float.nan); torch's BF16 NaN is 0x7FC0 or 0xFFFF by its conversion path (torch/bf16.f32-to-bf16-rne), and neither keeps an input's payload. Only the bits differ, so differs_torch stays off.}];
   let Inputs = [Input<0, "mag_pow2", -32, 32>, Input<1, "mag_pow2", -32, 32>];
-  let Because = [S_hw_vadd_bf16_result, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
+  let Because = [S_hw_vadd_bf16_result, S_hw_vmaximum_bf16_compare, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
 def R_torch_arith_subf_bf16_result_add_rounding_rne : Rule {  // torch/arith.subf:bf16.result@add_rounding=rne
@@ -487,7 +487,7 @@ def R_torch_arith_subf_bf16_result_add_rounding_rne : Rule {  // torch/arith.sub
   let AssumesDomain = 1;
   let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. The f32 subs that f32_arithmetic=bf16 retypes to BF16 use this lowering too. Infinity and NaN behave as for the add, NaN bits included.}];
   let Inputs = [Input<0, "mag_pow2", -32, 32>, Input<1, "mag_pow2", -32, 32>];
-  let Because = [S_hw_vadd_bf16_result, S_torch_arith_subf_bf16_result_by_atlas_mlir, S_torch_sub_bf16, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
+  let Because = [S_hw_vadd_bf16_result, S_hw_vmaximum_bf16_compare, S_torch_arith_subf_bf16_result_by_atlas_mlir, S_torch_sub_bf16, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
 def R_torch_arith_mulf_bf16_result : Rule {  // torch/arith.mulf:bf16.result
