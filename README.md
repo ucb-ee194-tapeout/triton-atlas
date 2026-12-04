@@ -779,8 +779,8 @@ Metrics that grade a compiler, not a workload, all from the same TL100 runs with
 
 | Run | Launches | Utilization streamed | Roofline efficiency | Amplification | VPU busy | C_atlas vs native |
 |---|---:|---:|---:|---:|---:|---:|
-| native (same host fixes) | 32 | 0.0682% | 32.5% | 2.571 | 0 | 1.00 |
-| Triton autotuned (same host fixes) | 2 | 0.1764% | 83.9% | 1.143 | 0.0125% | 0.39 time (2.59x speedup, suite N) |
+| native (same host fixes) | 32 | 0.0682% | 30.0% § (perf printed 32.5%) | 2.769 § (2.571) | 0 | 1.00 |
+| Triton autotuned (same host fixes) | 2 | 0.1764% | 77.7% § (perf printed 83.9%) | 1.231 § (1.143) | 0.0125% | 0.39 time (2.59x speedup, suite N) |
 | Triton default 32x32x32 | 32 | 0.0628% | 29.9% | 2.857 | 0.0048% | 1.09 time (0.92x speedup) |
 
 **The first ten suite I runs.** Cells marked (c) carry the read-count correction of 2.6. Values are `perf`'s [read `perf` output; the correction by us]:
@@ -799,7 +799,7 @@ Metrics that grade a compiler, not a workload, all from the same TL100 runs with
 | 256x256x32 Triton matmul only | 1 | not corrected (0.0882%) | not corrected (100.1%) | not corrected (0.990) | 0.0077% | 0 | 4.2% | 0.40 |
 
 What the scorecard shows:
-- **The autotuned kernel scores higher than the default lowering on every grade.** perf matmul: 83.9% roofline efficiency vs 32.5%, amplification 1.14 vs 2.57. 256x256x32: 76.3% vs 40.4%, 1.27 vs 1.76. It loads each operand fewer times.
+- **The autotuned kernel scores higher than the default lowering on every grade.** perf matmul: 77.7% roofline efficiency vs 30.0%, amplification 1.23 vs 2.77 (§). 256x256x32: 76.3% vs 40.4%, 1.27 vs 1.76. It loads each operand fewer times.
 - **Default 32x32 is the worst.** Amplification 2.9 to 4.8; efficiency 18% to 30%.
 - **Busy is tiny everywhere.** MXU1 is busy 0.005% to 0.05% of the run: the chip waits on DRAM.
 - **Triton uses the VPU, native does not.** Triton's epilogue (scale, bias, ReLU) runs on the VPU (0.7% to 1.4% busy); native does it on the host [inferred].
@@ -825,12 +825,15 @@ The run spends 99.3% of Atlas time stalled on a DMA fence (waiting for data): th
 | Metric | atlascc default lowering | tuned Triton kernel |
 |---|---:|---:|
 | Operational intensity (model FLOPs ÷ DRAM bytes) | 28.4 FLOP/B | 64.0 FLOP/B |
-| DRAM bytes ÷ compulsory bytes | 2.57 | 1.14 |
-| Fraction of roofline | 32.5 % | 83.9 % |
+| DRAM bytes ÷ compulsory bytes | 2.77 § | 1.23 § |
+| Fraction of roofline, kernel scope (over Atlas time) | 30.0 % § | 77.7 % § |
+| Fraction of roofline, application scope (over the whole run; the window atlascc's TinyLlama 6.06 % uses) | 5.2 % | 10.8 % |
 | Compute utilization, data on chip (`kernel_utilization_resident`) | being measured | being measured |
 | Streamed utilization (`kernel_utilization_streamed`, data from DRAM; not the cross-team compute utilization) | 0.068 % | 0.176 % |
 
-The roofline view accounts for memory: the tuned kernel reaches 84 % of the time its DRAM traffic allows. The compute-utilization view ignores memory (no DRAM traffic in the window); those runs are in progress.
+The roofline view accounts for memory: the tuned kernel reaches 78 % of the time its DRAM traffic allows (kernel scope).
+
+§ Compulsory-byte correction: atlascc's perf tool counts the input x at BF16 (32,768 B), but Atlas reads its FP8 codes (16,384 B). With x as FP8 the compulsory bytes drop from 229,376 B to 212,992 B, so amplification and roofline efficiency are recomputed; perf's printed values are shown in parentheses. Both flows share the same bytes, so the comparison direction holds. Busy columns are over the whole run; over Atlas time the DMA engine is active 99.4 % (native) and 99.5 % (tuned). The compute-utilization view ignores memory (no DRAM traffic in the window); those runs are in progress.
 
 ## 2.6 The `perf` census correction
 
