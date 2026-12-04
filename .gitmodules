@@ -11,3 +11,8 @@
 	url = https://github.com/llvm/llvm-project.git
 	shallow = true
 	update = none
+[submodule "third_party/penguin-perfmodel"]
+	path = third_party/penguin-perfmodel
+	url = https://github.com/ucb-ee194-tapeout/penguin-perfmodel
+	shallow = true
+	update = none

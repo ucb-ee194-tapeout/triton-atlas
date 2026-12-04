@@ -19,20 +19,12 @@ def run(command):
 
 
 def _lower_and_emit(output, atlas_bin, report, debug=False, triton_atlas_opt=DEFAULT_TRITON_ATLAS_OPT):
-    """Own the complete machine handoff; callers never run cleanup separately."""
-    printing = ["--mlir-print-debuginfo"] if debug else []
-    # Atlas-only tools do not register the ttatlas metadata dialect.
-    run([
-        atlas_bin / "atlas-opt", output / "kernel.virtual.mlir", "--allow-unregistered-dialect", "--atlas-compile",
-        *printing, "-o", output / "kernel.machine.mlir"
-    ])
+    """The backend's machine steps (the npu target's atlas_program stage), keeping their files in `output`."""
+    from triton_atlas_backend import npu
+
+    npu.emit((output / "kernel.virtual.mlir").read_text(), folder=output, debug=debug, atlas_bin=atlas_bin,
+             triton_atlas_opt=triton_atlas_opt)
     report["machine_lowering"] = True
-    run([
-        triton_atlas_opt, output / "kernel.machine.mlir", "--ttatlas-finalize-machine-handoff", *printing, "-o",
-        output / "kernel.emit.mlir"
-    ])
-    program = run([atlas_bin / "atlas-emit", "--program-json", output / "kernel.emit.mlir"])
-    (output / "kernel.program.json").write_text(program)
     report["instruction_emission"] = True
 
 
