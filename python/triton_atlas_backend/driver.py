@@ -70,7 +70,9 @@ class AtlasDriver(DriverBase):
         return torch.device("cpu")
 
     def get_benchmarker(self):
-        raise NotImplementedError("benchmarking comes with the model's cycle count")
+        if _target() != "npu":
+            raise NotImplementedError("benchmarking needs TRITON_ATLAS_TARGET=npu (virtual mode compiles only)")
+        return do_bench
 
     def get_current_device(self):
         return 0
@@ -106,8 +108,26 @@ class AtlasDriver(DriverBase):
                    *args):
             if enter_hook is not None:
                 enter_hook(launch_metadata)
-            npu.launch(metadata.name, manifest, function, (gridX, gridY, gridZ), [args[i] for i in runtime])
+            cycles = npu.launch(metadata.name, manifest, function, (gridX, gridY, gridZ), [args[i] for i in runtime])
+            _cycles[0] += cycles
             if exit_hook is not None:
                 exit_hook(launch_metadata)
 
         return launch
+
+
+# The cycles of every launch so far, summed, for do_bench.
+_cycles = [0]
+
+
+def do_bench(fn, warmup=None, rep=None, grad_to_none=None, quantiles=None, return_mode="mean"):
+    """triton.testing.do_bench's shape, but measured in penguin-perfmodel cycles, not milliseconds: runs `fn` once
+    (the model is deterministic, so warmup and repetitions change nothing) and returns the cycles of every kernel it
+    launched, summed (grid cells and kernels run one after another on the one Atlas). With `quantiles`, a list of
+    that number per quantile, as Triton's autotuner expects."""
+    start = _cycles[0]
+    fn()
+    cycles = _cycles[0] - start
+    if quantiles is not None:
+        return [cycles] * len(quantiles)
+    return [cycles] if return_mode == "all" else cycles
