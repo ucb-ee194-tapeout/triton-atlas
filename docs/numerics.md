@@ -13,7 +13,7 @@
 
 | Option | Values | Default | Meaning |
 |---|---|---|---|
-| `add_rounding` | truncate, rne | rne | How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot, f32 adds retyped to BF16 and the adds across tiles of a tl.sum row reduction included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does, with a 55-op VPU sequence per add. |
+| `add_rounding` | truncate, rne | rne | How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot, f32 adds retyped to BF16 and the adds across tiles of a tl.sum row reduction included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does, with a 59-op VPU sequence per add. |
 | `dot_bf16_operands` | refuse, quantize_fp8 | refuse | a BF16 tl.dot operand is refused, or quantized to FP8 with the scales in dot_fp8_scales |
 | `exp_clamp` | false, true | true | insert max(x, -200) before the exp table |
 | `f32_arithmetic` | bf16, refuse | bf16 | whether f32 element-wise work runs in BF16 (and is reported) or is refused |
@@ -49,14 +49,14 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw)
 |---|---|
 | Status | implemented |
 | Meaning | a + b is rounded once to the nearest BF16, ties to even, as torch's BF16 add does. Every bias add, residual add and other source add follows this. |
-| Lowering | 55 VPU ops (qualified_rne_add.py's sequence): the truncating VPU add, the bits it dropped recovered exactly, then one ulp added when they pass half an ulp, ties to even. |
-| Domain | the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros); NaN, infinity and subnormals are outside. A compile-time constant outside them is reported as assumes_domain; data is not checked. |
+| Lowering | 59 VPU ops: qualified_rne_add.py's 55-op sequence (the truncating VPU add, the bits it dropped recovered exactly, then one ulp added when they pass half an ulp, ties to even), with 4 ops before its last multiply that keep the truncating add's magnitude when it is infinite or NaN. |
+| Domain | the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros), plus infinity and NaN, which give the IEEE result as torch does: an infinity plus a finite value is that infinity, +inf plus -inf is NaN, and a NaN operand gives NaN. Subnormals and other finite values outside the ranges are outside. A finite compile-time constant outside them is reported as assumes_domain; data is not checked. |
 | Inputs | operand 0: a signed zero or a normal value with magnitude in [2^-32, 2^32]; operand 1: a signed zero or a normal value with magnitude in [2^-32, 2^32] |
 | Replaces | torch/arith.addf:bf16.result |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
-| Note | The f32 adds that f32_arithmetic=bf16 retypes to BF16 use this lowering too. |
+| Note | The f32 adds that f32_arithmetic=bf16 retypes to BF16 use this lowering too. qualified_rne_add.py admits finite inputs only; the 4 ops for infinity and NaN are triton-atlas's. They keep the truncating add's result, which is IEEE's for those inputs (hw/arith.addf:bf16.result@add_rounding=truncate), and change no finite result. They rely on min's total order, where +NaN sorts above +inf, so min(+NaN, inf) is inf (hw/vmaximum.bf16.compare). A NaN result is the canonical 0x7FC0 (hw/float.nan); torch's BF16 NaN is 0x7FC0 or 0xFFFF by its conversion path (torch/bf16.f32-to-bf16-rne), and neither keeps an input's payload. Only the bits differ, so differs_torch stays off. |
 
-Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith.addf:bf16.result#atlas-mlir`](#source-torcharithaddfbf16resultatlas-mlir) (atlas-mlir) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
+Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`torch/arith.addf:bf16.result#atlas-mlir`](#source-torcharithaddfbf16resultatlas-mlir) (atlas-mlir) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
 
 ### `arith.cmpf`
 
@@ -415,14 +415,14 @@ Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw)
 |---|---|
 | Status | implemented |
 | Meaning | a - b is rounded once to the nearest BF16, ties to even, as torch's BF16 sub does. |
-| Lowering | a multiply by -1, then the 55 VPU ops of torch/arith.addf:bf16.result@add_rounding=rne. |
-| Domain | the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros); NaN, infinity and subnormals are outside. A compile-time constant outside them is reported as assumes_domain; data is not checked. |
+| Lowering | a multiply by -1, then the 59 VPU ops of torch/arith.addf:bf16.result@add_rounding=rne. |
+| Domain | the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros), plus infinity and NaN, which give the IEEE result as torch does: an infinity plus a finite value is that infinity, +inf plus -inf is NaN, and a NaN operand gives NaN. Subnormals and other finite values outside the ranges are outside. A finite compile-time constant outside them is reported as assumes_domain; data is not checked. |
 | Inputs | operand 0: a signed zero or a normal value with magnitude in [2^-32, 2^32]; operand 1: a signed zero or a normal value with magnitude in [2^-32, 2^32] |
 | Replaces | torch/arith.subf:bf16.result |
 | Assumes domain | yes: the Domain limits inputs that the compiler cannot check at run time |
-| Note | qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. The f32 subs that f32_arithmetic=bf16 retypes to BF16 use this lowering too. |
+| Note | qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. The f32 subs that f32_arithmetic=bf16 retypes to BF16 use this lowering too. Infinity and NaN behave as for the add, NaN bits included. |
 
-Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`torch/arith.subf:bf16.result#atlas-mlir`](#source-torcharithsubfbf16resultatlas-mlir) (atlas-mlir) · [`torch/sub.bf16`](#source-torchsubbf16) (torch) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
+Sources: [`hw/vadd.bf16.result`](#source-hwvaddbf16result) (hw) · [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`torch/arith.subf:bf16.result#atlas-mlir`](#source-torcharithsubfbf16resultatlas-mlir) (atlas-mlir) · [`torch/sub.bf16`](#source-torchsubbf16) (torch) · [`torch/add.bf16`](#source-torchaddbf16) (torch) · [`torch/bf16.binary-float-then-round`](#source-torchbf16binary-float-then-round) (torch) · [`torch/bf16.f32-to-bf16-rne`](#source-torchbf16f32-to-bf16-rne) (torch)
 
 ### `arith.truncf`
 
@@ -1253,7 +1253,7 @@ Sources: [`hw/vmaximum.bf16.compare`](#source-hwvmaximumbf16compare) (hw) · [`t
 |---|---|
 | Status | implemented |
 | Meaning | a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to right with the exact BF16 add (rounded once to nearest even), starting from a +0 seed tile. |
-| Lowering | as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate, with each add across tiles lowered as torch/arith.addf:bf16.result@add_rounding=rne (55 VPU ops). The add to the +0 seed stays one VPU add: adding +0 to a BF16 value is exact, so it already rounds to nearest even. |
+| Lowering | as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate, with each add across tiles lowered as torch/arith.addf:bf16.result@add_rounding=rne (59 VPU ops). The add to the +0 seed stays one VPU add: adding +0 to a BF16 value is exact, so it already rounds to nearest even. |
 | Domain | every BF16 code within a tile; the tile sums added across tiles must lie in the exact add's domain (each a signed zero or \|x\| in [2^-32, 2^32]). Data is not checked. |
 | Differs from torch | a pairwise FP32 tree rounded to BF16 per tile and a rounded add across tiles, instead of torch's f32 reduction order rounded once. |
 | Differs from atlas-mlir | as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate (atlas-mlir/tt.reduce:addf:bf16.result). |
@@ -1851,7 +1851,7 @@ Authority: `hw`. min and max compare raw bits in a total order (NaN and signed z
 
 - penguin-perfmodel@bb2d5cd [`rtl-math/src/lib.rs:45-52`](https://github.com/ucb-ee194-tapeout/penguin-perfmodel/blob/bb2d5cdfb085a46ea533e5635ebd7a55ce44b532/rtl-math/src/lib.rs#L45-L52), [`rtl-math/src/lib.rs:165-168`](https://github.com/ucb-ee194-tapeout/penguin-perfmodel/blob/bb2d5cdfb085a46ea533e5635ebd7a55ce44b532/rtl-math/src/lib.rs#L165-L168): min/max on the ordered-bit total order (negative: all bits flipped; positive: sign flipped); a tie keeps the second operand
 
-Cited by [`atlas-mlir/tt.reduce:maximumf:bf16.result`](#atlas-mlirttreducemaximumfbf16result), [`atlas-mlir/tt.reduce:maxnumf:bf16.result`](#atlas-mlirttreducemaxnumfbf16result), [`hw/arith.maximumf:bf16.result`](#hwarithmaximumfbf16result), [`hw/arith.maxnumf:bf16.result`](#hwarithmaxnumfbf16result), [`hw/arith.minimumf:bf16.result`](#hwarithminimumfbf16result), [`hw/arith.minnumf:bf16.result`](#hwarithminnumfbf16result), [`torch/arith.maximumf:bf16.result`](#torcharithmaximumfbf16result), [`torch/arith.maxnumf:bf16.result`](#torcharithmaxnumfbf16result), [`torch/arith.minimumf:bf16.result`](#torcharithminimumfbf16result), [`torch/arith.minnumf:bf16.result`](#torcharithminnumfbf16result), [`torch/tt.reduce:minimumf:bf16.result`](#torchttreduceminimumfbf16result), [`torch/tt.reduce:minnumf:bf16.result`](#torchttreduceminnumfbf16result), [`triton-atlas/tt.clampf:bf16.result`](#triton-atlasttclampfbf16result), [`triton-atlas/tt.reduce:maximumf:bf16.result`](#triton-atlasttreducemaximumfbf16result), [`triton-atlas/tt.reduce:maxnumf:bf16.result`](#triton-atlasttreducemaxnumfbf16result), [`triton-atlas/tt.reduce:minimumf:bf16.result`](#triton-atlasttreduceminimumfbf16result), [`triton-atlas/tt.reduce:minnumf:bf16.result`](#triton-atlasttreduceminnumfbf16result).
+Cited by [`atlas-mlir/tt.reduce:maximumf:bf16.result`](#atlas-mlirttreducemaximumfbf16result), [`atlas-mlir/tt.reduce:maxnumf:bf16.result`](#atlas-mlirttreducemaxnumfbf16result), [`hw/arith.maximumf:bf16.result`](#hwarithmaximumfbf16result), [`hw/arith.maxnumf:bf16.result`](#hwarithmaxnumfbf16result), [`hw/arith.minimumf:bf16.result`](#hwarithminimumfbf16result), [`hw/arith.minnumf:bf16.result`](#hwarithminnumfbf16result), [`torch/arith.addf:bf16.result@add_rounding=rne`](#torcharithaddfbf16resultadd_roundingrne), [`torch/arith.maximumf:bf16.result`](#torcharithmaximumfbf16result), [`torch/arith.maxnumf:bf16.result`](#torcharithmaxnumfbf16result), [`torch/arith.minimumf:bf16.result`](#torcharithminimumfbf16result), [`torch/arith.minnumf:bf16.result`](#torcharithminnumfbf16result), [`torch/arith.subf:bf16.result@add_rounding=rne`](#torcharithsubfbf16resultadd_roundingrne), [`torch/tt.reduce:minimumf:bf16.result`](#torchttreduceminimumfbf16result), [`torch/tt.reduce:minnumf:bf16.result`](#torchttreduceminnumfbf16result), [`triton-atlas/tt.clampf:bf16.result`](#triton-atlasttclampfbf16result), [`triton-atlas/tt.reduce:maximumf:bf16.result`](#triton-atlasttreducemaximumfbf16result), [`triton-atlas/tt.reduce:maxnumf:bf16.result`](#triton-atlasttreducemaxnumfbf16result), [`triton-atlas/tt.reduce:minimumf:bf16.result`](#triton-atlasttreduceminimumfbf16result), [`triton-atlas/tt.reduce:minnumf:bf16.result`](#triton-atlasttreduceminnumfbf16result).
 
 ### Source `hw/vmul.bf16.result`
 
