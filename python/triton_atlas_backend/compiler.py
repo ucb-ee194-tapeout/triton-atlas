@@ -180,7 +180,7 @@ class AtlasNumericsWarning(UserWarning):
     """What differs numerically in a compiled kernel, one warning per kernel, raised when Triton compiles the kernel (not on a cache hit), built from the manifest's numerics.rules
     flags (docs/numerics.md). It goes through `warnings`, so a caller can filter it or turn it into an error
     (warnings.simplefilter("error", AtlasNumericsWarning)). Reports planned rules and type changes; the per-rule flags
-    (differs_torch, differs_atlas_mlir, approx, assumes_domain) are in the manifest's numerics.rules."""
+    (differs_torch, differs_atlas_mlir, differs_atlascc, approx, assumes_domain) are in the manifest's numerics.rules."""
 
 
 def _ops(count):

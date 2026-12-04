@@ -24,8 +24,9 @@
 //     some value;
 //   - a meaning has a When, Sets or Lowering, or is refused; another rule's
 //     authority has only meanings; two rules get the same id;
-//   - a DiffersFrom* text cites a torch, atlas-mlir or export id that is no
-//     meaning of an authority the text may cite;
+//   - a DiffersFrom* text cites a torch, atlas-mlir, export or atlascc id
+//   that
+//     is no meaning of an authority the text may cite;
 // and when the sources don't decide the spec (checks 1, 2 and 4 are asserts and
 // types in the .td files):
 //   3. a source is cited by no rule;
@@ -280,7 +281,7 @@ void checkCitations(const Spec &spec, const Record *r, StringRef field,
     word = word.rtrim(".:");
     StringRef authority = word.split('/').first;
     if (authority.size() == word.size() ||
-        !is_contained({"torch", "atlas-mlir", "export"}, authority))
+        !is_contained({"torch", "atlas-mlir", "export", "atlascc"}, authority))
       continue;
     auto cited = byId.find(word.str());
     if (!is_contained(allowed, authority) || cited == byId.end() ||
@@ -333,6 +334,7 @@ void checkSpec(const Spec &spec, const std::vector<Point> &points) {
     checkCitations(spec, r, "DiffersFromTorch", {"torch", "export"}, byId);
     checkCitations(spec, r, "DiffersFromAtlasMlir", {"atlas-mlir", "export"},
                    byId);
+    checkCitations(spec, r, "DiffersFromAtlascc", {"atlascc"}, byId);
     // A replaced id is retired: no live rule may use it again.
     for (StringRef old : r->getValueAsListOfStrings("Replaces"))
       if (auto it = byId.find(old.str()); it != byId.end())
@@ -466,7 +468,7 @@ void emitCpp(raw_ostream &os, const Spec &spec,
   // it makes.
   os << "struct RuleInfo { llvm::StringRef id, subject, authority, status; "
         "Slot slot; llvm::StringRef differsFromTorch, differsFromAtlasMlir, "
-        "retype; bool assumesDomain; };\n"
+        "differsFromAtlascc, retype; bool assumesDomain; };\n"
         "inline constexpr RuleInfo kRules[] = {\n";
   auto quoted = [](StringRef text) {
     std::string out;
@@ -479,11 +481,12 @@ void emitCpp(raw_ostream &os, const Spec &spec,
   for (const Record *r : spec.rules)
     os << formatv(
         "    {{\"{0}\", \"{1}\", \"{2}\", \"{3}\", Slot::{4}, {5}, {6}, "
-        "{7}, {8}},\n",
+        "{7}, {8}, {9}},\n",
         spec.ids.at(r), subjectKey(r), name(r->getValueAsDef("Authority")),
         r->getValueAsString("Status"), slotOf(r),
         quoted(r->getValueAsString("DiffersFromTorch")),
         quoted(r->getValueAsString("DiffersFromAtlasMlir")),
+        quoted(r->getValueAsString("DiffersFromAtlascc")),
         quoted(r->getValueAsString("Retype")),
         r->getValueAsBit("AssumesDomain") ? "true" : "false");
   os << "};\n";
@@ -697,6 +700,7 @@ std::string specJson(const Spec &spec) {
         {"differs_from_torch", r->getValueAsString("DiffersFromTorch")},
         {"differs_from_atlas_mlir",
          r->getValueAsString("DiffersFromAtlasMlir")},
+        {"differs_from_atlascc", r->getValueAsString("DiffersFromAtlascc")},
         {"assumes_domain", r->getValueAsBit("AssumesDomain")},
         {"retype", r->getValueAsString("Retype")},
         {"note", r->getValueAsString("Note")},
@@ -833,7 +837,7 @@ std::string rulesTable(const Spec &spec) {
         "reads `<authority>/<site or group>.<aspect>`, then "
         "`@<option>=<value>` when it holds only for that value. A rule whose "
         "role is `meaning` is never selected: it states what torch, "
-        "atlas-mlir or the export computes.\n\n"
+        "atlas-mlir, the export or atlascc computes.\n\n"
      << "## Contents\n\n- " << link("Options", "Options") << "\n- "
      << link("Rules by op", "Rules by op") << ": ";
   std::vector<std::string> toc;
@@ -895,6 +899,7 @@ std::string rulesTable(const Spec &spec) {
       row("Differs from torch", r->getValueAsString("DiffersFromTorch"));
       row("Differs from atlas-mlir",
           r->getValueAsString("DiffersFromAtlasMlir"));
+      row("Differs from atlascc", r->getValueAsString("DiffersFromAtlascc"));
       if (r->getValueAsBit("AssumesDomain"))
         row("Assumes domain", "yes: the Domain limits inputs that the "
                               "compiler cannot check at run time");

@@ -134,6 +134,7 @@
         "flags": {
           "differs_torch": true,
           "differs_atlas_mlir": false,
+          "differs_atlascc": false,
           "approx": false,
           "assumes_domain": true
         },

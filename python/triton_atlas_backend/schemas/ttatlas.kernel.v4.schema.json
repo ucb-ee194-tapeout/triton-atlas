@@ -371,6 +371,7 @@
                 "required": [
                   "differs_torch",
                   "differs_atlas_mlir",
+                  "differs_atlascc",
                   "approx",
                   "assumes_domain"
                 ],
@@ -382,6 +383,10 @@
                   "differs_atlas_mlir": {
                     "type": "boolean",
                     "description": "the result differs from atlas-mlir's device code"
+                  },
+                  "differs_atlascc": {
+                    "type": "boolean",
+                    "description": "the result differs from what atlascc deploys"
                   },
                   "approx": {
                     "type": "boolean",

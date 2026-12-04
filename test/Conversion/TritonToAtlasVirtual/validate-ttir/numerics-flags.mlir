@@ -10,13 +10,15 @@
 // The MLP adds its bias, which the default add_rounding, rne, can't lower yet.
 // RNE: error: atlas: unsupported tt.dot: numerics rule torch/arith.addf:bf16.result@add_rounding=rne is not lowered yet
 
-// With add_rounding = truncate the manifest reports the VPU add's difference from torch, the dot's assumed domain, and
-// the option that differs from its default.
+// With add_rounding = truncate the manifest reports the VPU add's difference from torch and from atlascc, the dot's
+// assumed domain, and the option that differs from its default. The max and the MXU1 dot have no difference from
+// atlascc to report.
 // FLAGS: func.func @mlp
 // FLAGS-SAME: \22options\22:{\22add_rounding\22:{\22explicit\22:false,\22value\22:\22truncate\22}
 // FLAGS-SAME: \22options_changed\22:[{\22default\22:\22rne\22,\22name\22:\22add_rounding\22,\22value\22:\22truncate\22}]
-// FLAGS-SAME: \22differs_torch\22:true},\22id\22:\22hw/arith.addf:bf16.result@add_rounding=truncate\22
-// FLAGS-SAME: \22assumes_domain\22:true,\22differs_atlas_mlir\22:{{[a-z]+}},\22differs_torch\22:{{[a-z]+}}},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22
+// FLAGS-SAME: \22differs_atlascc\22:true,\22differs_torch\22:true},\22id\22:\22hw/arith.addf:bf16.result@add_rounding=truncate\22
+// FLAGS-SAME: \22differs_atlascc\22:false,\22differs_torch\22:true},\22id\22:\22hw/arith.maxnumf:bf16.result\22
+// FLAGS-SAME: \22assumes_domain\22:true,\22differs_atlas_mlir\22:{{[a-z]+}},\22differs_atlascc\22:false,\22differs_torch\22:{{[a-z]+}}},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22
 
 // An f32 constant BF16 can't hold exactly (0.1) compiles: pass 5 rounds it, and the rule reports the difference.
 // CHECK-LABEL: module attributes

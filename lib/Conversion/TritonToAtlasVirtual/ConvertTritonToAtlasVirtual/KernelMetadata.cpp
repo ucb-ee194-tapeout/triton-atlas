@@ -149,6 +149,7 @@ llvm::json::Object numericsJson(ModuleOp module) {
            llvm::json::Object{
                {"differs_torch", !rule.differsFromTorch.empty()},
                {"differs_atlas_mlir", !rule.differsFromAtlasMlir.empty()},
+               {"differs_atlascc", !rule.differsFromAtlascc.empty()},
                {"approx", rule.authority == "atlas-mlir"},
                {"assumes_domain",
                 rule.assumesDomain || record.contains("domain")}}},

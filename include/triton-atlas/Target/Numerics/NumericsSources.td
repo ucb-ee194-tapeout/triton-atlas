@@ -56,6 +56,10 @@ class Source<string id, Authority authority, string statement, list<Ref> refs = 
 // ---- Repos ----
 def Repo_atlas_torchao : Repo<"https://github.com/ucb-ee290c/atlas-torchao", "eea3faeedf42bf48673a353e86424443fd7990f4", "branch main">;
 def Repo_atlas_mlir : Repo<"https://github.com/ucb-bar/atlas-mlir", "65c8d22c25accea50b544cc5eda6f07b86608149", "branch refactor/incremental-migration">;
+def Repo_atlascc : Repo<"https://github.com/ucb-bar/atlascc", "113e38a6dcb97bb55ade1502786b4f4a9a79ac42", "branch main">;
+// The atlas-mlir and merlin commits that atlascc pins as submodules at the commit above.
+def Repo_atlas_mlir_atlascc_pin : Repo<"https://github.com/ucb-bar/atlas-mlir", "59b2a9331e5488b6c14bc6fdae04b69730756ed3", "atlascc's pin">;
+def Repo_merlin_atlascc_pin : Repo<"https://github.com/ucb-bar/merlin", "8d83ef0097afd2fca412ad3d8384b484fabb55cc", "atlascc's pin">;
 def Repo_triton : Repo<"https://github.com/triton-lang/triton", "b7ddcf86c095de79527ba3098503e73158bb94bd", "">;
 def Repo_penguin_perfmodel : Repo<"https://github.com/ucb-ee194-tapeout/penguin-perfmodel", "bb2d5cdfb085a46ea533e5635ebd7a55ce44b532", "branch main", "model", ["rtl-numerics"]>;
 def Repo_pytorch : Repo<"https://github.com/pytorch/pytorch", "70d99e998b4955e0049d13a98d77ae1b14db1f45", "tag v2.11.0">;
@@ -700,5 +704,34 @@ def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-
     [{A bias is a separate add after the K chain, rounded per add_rounding; seeding the accumulator with the bias is the option fold_bias_into_dot, off by default.}]> {
   let Reason = "Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.";
 }
+
+def S_atlascc_matmul_fp8_device : Source<"atlascc/matmul.fp8.device", Auth_atlascc,
+    [{atlascc deploys through atlas-mlir, where the authored qlinear and qconv2d calls run on the device and every other op on the host. A device tile uses the MXU1 mapping with a BF16 accumulator; its first segment starts unseeded and each later one from the previous BF16 partial.}],
+    [Ref<Repo_atlascc, "src/atlascc/cli.py", "7",
+         [{atlascc's deploy is atlas_mlir's}]>,
+     Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/mixed_authored.py", "18",
+         [{device_operations are the qlinear and qconv2d ops}]>,
+     Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/mixed_linalg.py", "175-176",
+         [{an op outside device_operations is a host command}]>,
+     Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/tile_abi.py", "8",
+         [{the tile mapping is mxu1_matmul}]>,
+     Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/tile_abi.py", "27-39",
+         [{segments: only a segment after the first is seeded with the preceding BF16 partial}]>,
+     Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/tile_abi.py", "55-69",
+         [{one instruction covers the tile's K, and the accumulator format is BF16}]>]>;
+
+def S_atlascc_matmul_fp8_readout : Source<"atlascc/matmul.fp8.readout", Auth_atlascc,
+    [{The host reads the BF16 accumulator, multiplies it by 2^(s_x+s_w) and rounds to BF16 (nearest even); with a bias it adds the bias in f32 and rounds to BF16 (nearest even) again.}],
+    [Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/authored_application.py", "215-220",
+         [{atlas_bf16 rounds an f32 value to BF16, ties to even}]>,
+     Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/authored_application.py", "281-289",
+         [{scaled = atlas_bf16(accumulator * scale), then atlas_bf16(scaled + bias) when there is a bias}]>]>;
+
+def S_atlascc_float_host : Source<"atlascc/float.host", Auth_atlascc,
+    [{A host phase is lowered with arith-emulate-unsupported-floats from BF16 to f32, so a BF16 arith op is computed in f32 and converted back with arith.truncf (nearest even by default); math ops go to LLVM intrinsics or libm.}],
+    [Ref<Repo_atlas_mlir_atlascc_pin, "python/atlas_mlir_native/authored_host.py", "14-18",
+         "static_host_ir appends arith-emulate-unsupported-floats{source-types=bf16 target-type=f32}">,
+     Ref<Repo_merlin_atlascc_pin, "src/merlin/infra/mlir.py", "12",
+         [{the host lowering runs convert-math-to-llvm and convert-math-to-libm}]>]>;
 
 #endif // TRITON_ATLAS_TTATLAS_NUMERICS_SOURCES

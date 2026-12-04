@@ -54,22 +54,25 @@ To dump each stage: `TRITON_KERNEL_DUMP=1 TRITON_DUMP_DIR=$PWD/dump TRITON_ALWAY
 
 An op means what its Atlas instruction sequence computes. `exp` is a hardware lookup table, `max` orders raw bits (so
 -0 < +0), and a BF16 add either truncates its FP32 sum, as the vector unit does, or rounds it to nearest even, as
-PyTorch does. One option picks the add: `add_rounding`. Every difference from PyTorch or atlas-mlir is written down per
-rule and reported in the kernel's manifest; nothing is approximated without saying so.
+PyTorch does. One option picks the add: `add_rounding`. Differences from PyTorch, atlas-mlir and
+atlascc are written down per rule and reported in the kernel's manifest; nothing is approximated without saying so.
+Here atlascc means what [atlascc](https://github.com/ucb-bar/atlascc) deploys for a model, at commit
+[`113e38a6d`](https://github.com/ucb-bar/atlascc/tree/113e38a6dcb97bb55ade1502786b4f4a9a79ac42) with the atlas-mlir and
+merlin commits it pins.
 
 The compiler refuses only what it has no lowering for: either the chip cannot do it (for example a branch on runtime
 data), or it could only do it slowly and we have not built that emulation (for example a precise `tanh`). It never
-refuses an op because PyTorch or atlas-mlir computes it differently. There is no host fallback: a refused op is a
-compile error that names it. The default, `add_rounding="rne"`, is not lowered yet, so a kernel with a BF16 add or
-subtract (a bias after a matmul too) compiles only with `add_rounding="truncate"` today.
+refuses an op because PyTorch, atlas-mlir or atlascc computes it differently. There is no host fallback: a refused
+op is a compile error that names it. The default, `add_rounding="rne"`, is not lowered yet, so a kernel with a BF16 add
+or subtract (a bias after a matmul too) compiles only with `add_rounding="truncate"` today.
 
 The numerics spec, `include/triton-atlas/Target/Numerics/Numerics.td`, states each op's meaning as TableGen rule
 records. A rule id names who decides it, the op site and what it fixes: `hw/math.exp:bf16.result@exp_clamp=false` is the
 hardware's result for a BF16 `math.exp` when `exp_clamp` is off. A rule of role `meaning` is never selected: it states
-what PyTorch, atlas-mlir or the atlas-torchao export computes, so that another rule's difference text can cite it. Each
-rule names its sources, which are records in `include/triton-atlas/Target/Numerics/NumericsSources.td`: code or docs
-pinned to a commit (the taped-out RTL or penguin-perfmodel built with `rtl-numerics` for hardware facts, PyTorch for
-`torch` rules), or the stated reason for one of our own choices.
+what PyTorch, atlas-mlir, the atlas-torchao export or atlascc computes, so that another rule's difference text can
+cite it. Each rule names its sources, which are records in `include/triton-atlas/Target/Numerics/NumericsSources.td`:
+code or docs pinned to a commit (the taped-out RTL or penguin-perfmodel built with `rtl-numerics` for hardware facts,
+PyTorch for `torch` rules), or the stated reason for one of our own choices.
 
 The build runs our TableGen backend (`tools/numerics-tblgen`), which generates the rule selector the passes use and
 the option tables, and fails when the spec is incomplete or unbacked: an op site without exactly one rule for each value
@@ -87,12 +90,14 @@ cover the whole kernel: adds, `exp` and f32 arithmetic, not only the dots.
 
 **Options.** Pass them per launch (`kernel[grid](..., add_rounding="truncate")`) or in `triton.compile`'s `options`.
 Each option, and whether it was set or left at its default, goes into the kernel's manifest (version 4, `numerics`
-block). The manifest also says, for each op's rule, its status, its authority, four flags and the bound on the
-difference from torch. The flags are: differs from torch, differs from atlas-mlir, approximation, and assumes an input
-domain. The last one is also set where a compile-time constant is outside the rule's domain; such a constant is
-reported, not refused, and data is not checked. Each time Triton compiles a kernel (not on a cache hit) it raises one
-`AtlasNumericsWarning` for planned rules and type changes; filter it with `warnings.simplefilter` or turn it into an
-error. The values below come from the spec; the build generates the tables that the compiler checks options against.
+block). The manifest also says, for each op's rule, its status, its authority, five flags and the bound on the
+difference from torch. The flags are: differs from torch, differs from atlas-mlir, differs from atlascc,
+approximation, and assumes an input domain. A clear atlascc flag means no difference is known: NaN, ±0 and
+atlascc's host math functions are not checked. The domain flag is also set where a compile-time constant is outside the
+rule's domain; such a constant is reported, not refused, and data is not checked. Each time Triton compiles a kernel
+(not on a cache hit) it raises one `AtlasNumericsWarning` for planned rules and type changes; filter it with
+`warnings.simplefilter` or turn it into an error. The values below come from the spec; the build generates the tables
+that the compiler checks options against.
 
 | Option | Values (default first) | What it changes |
 |---|---|---|
