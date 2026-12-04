@@ -58,6 +58,27 @@ Rules behind every number:
 ## End to end, and the handoff: where triton-atlas stops and atlas-mlir starts
 *Outcome: triton-atlas hands atlas-mlir one text file of **Atlas virtual IR** (the `atlas.virtual_*` dialect: no registers, no timing). atlascc's own path hands atlas-mlir the same kind of file, from Merlin, and both use atlas-mlir at the same commit (`79fd101`). So the two arms differ only in what is written in that file; everything after it is atlas-mlir's.*
 
+**In time order (what you run, step by step).** The big diagram below shows the parts; this one shows the order. atlascc's deploy runs **twice**: once plain (native arm and the reference), once with the winner swapped in (Triton arm). The layer is "marked" in the second deploy's capture step (right after atlascc's FP8 adapter), after tuning; the application step then emits route B's host code for the marked op. Each deploy is fresh, and the second recomputes the reference, byte-identical to the first. The kernel is written by hand for the layer's math: Triton does not lower anything from atlascc's captured graph.
+
+```mermaid
+flowchart TB
+  S1["1. atlascc export of the layer<br/>FP8 weight codes, scale exponents, test input"]
+  S2["2. atlascc deploy, plain<br/>capture, host/device split, compile 32x32 tiles<br/>gives: native chip.elf (native arm)<br/>and reference output_000.bin + expected hash"]
+  S3["3. hand-write the Triton kernel for the layer's math<br/>FP8 matmul + scale, block sizes left open"]
+  S4["4. autotune on penguin-perfmodel (D3)<br/>each of 48 configs: triton-atlas lowers to virtual IR,<br/>atlas-mlir compiles, our launcher runs it with the export's<br/>weights and the input through atlascc's host quantizer;<br/>byte-check against step 2's reference, errata check,<br/>pick fewest model cycles"]
+  S5["5. save the winner: program.bin + manifest.json + grid"]
+  S6["6. atlascc deploy again, fresh, ATLAS_TRITON_REGION = winner folder<br/>capture: after atlascc's FP8 adapter, route B MARKS the matching qlinear<br/>(first match, or per shape) as one atlas::triton_region op;<br/>application step: loads the winner, emits packer + launch loop;<br/>link, EXACT gate; reference recomputed, byte-identical to step 2<br/>gives: Triton chip.elf (Triton arm)"]
+  S7["7. FireSim TL100: run both chip.elfs<br/>output hash must equal step 2's expected hash<br/>cycles and counters give D1 and D2; the ranking check gives D3"]
+  S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7
+  S1 -. "weights, input" .-> S4
+  S2 -. "reference" .-> S4
+  S2 -. "native chip.elf" .-> S7
+```
+
+Steps 3-5 are the only place triton-atlas runs. With a known winner, step 4 is skipped: `CONFIG=bm64-bn256-bk128-mxu1` builds that one config (section 1.2.1) The tuner reads the plain deploy's `bundle/inputs/input_000.bin` (byte-identical to the kit copy), the export's `model.safetensors`, quantizes with a Python copy of atlascc's `atlas_phase_0` quantizer, and byte-checks against the plain deploy's `kit/reference/output_000.bin`.
+
+**All the parts, coloured by deliverable:**
+
 ```mermaid
 flowchart TB
   %% ---------- atlascc front end (shared by both arms) ----------
