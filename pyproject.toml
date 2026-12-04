@@ -30,6 +30,10 @@ dev = [
     "pre-commit",
     "scikit-build-core>=0.11",
 ]
+# For launching kernels under TRITON_ATLAS_TARGET=npu: torch tensors are the kernel arguments. make setup.perfmodel
+# installs it. The version matches the libtorch penguin-perfmodel's tch crate downloads (2.15.0); the CPU build, since
+# the tensors stay on the host.
+npu = ["torch==2.15.*"]
 
 # How Triton finds us (triton v3.9.0 python/triton/backends/__init__.py:57-62).
 [project.entry-points."triton.backends"]
@@ -57,6 +61,14 @@ ignore = ["E501", "E701", "E731", "E741"]
 # compiler that build/plugin's CMake cache recorded during make setup.
 [tool.uv]
 no-build-isolation-package = ["triton-atlas-backend"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.scikit-build]
 build-dir = "build/plugin"

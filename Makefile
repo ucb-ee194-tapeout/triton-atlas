@@ -63,6 +63,11 @@ setup.atlas.full: setup.llvm ## build all of atlas-mlir: atlas-opt, atlas-emit a
 	+scripts/setup.sh atlas_full
 	+scripts/build.sh tools
 
+.PHONY: setup.perfmodel
+setup.perfmodel: ## build penguin-perfmodel with RTL numerics, for launching kernels under npu (8 min, needs cargo)
+	scripts/setup.sh perfmodel
+	+scripts/build.sh tools
+
 .PHONY: setup.hooks
 setup.hooks: setup.atlas ## turn on the git hooks
 	git config core.hooksPath .githooks
