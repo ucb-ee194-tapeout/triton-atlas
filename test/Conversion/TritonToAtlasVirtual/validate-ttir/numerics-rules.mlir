@@ -385,33 +385,55 @@ module attributes {ttatlas.add_rounding = "truncate"} {
 
 // -----
 
-// The rules that refine a tt.dot: seed on every dot, bias on a dot whose accumulator is a value other than zero,
-// fusion on a dot that adds into another dot's result. The bias rule follows fold_bias_into_dot: here the default
-// (false), with the bias added after the chain, and implemented.
+// The rules that refine a tt.dot: seed on every dot (a bias in the accumulator, as Triton's combine leaves it, is
+// pushed), fusion on a dot that adds into another dot's result, and bias on a chain from zero that ends in a separate
+// bias add. The bias rule follows fold_bias_into_dot: here the default (false), with the add kept, which records its
+// own rule.
 // CHECK-LABEL: module attributes
-// The bias is added after the chain, so the add's rule is recorded with it.
 // CHECK-SAME: id = "hw/arith.addf:bf16.result@add_rounding=truncate"
 // CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false"
 // CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.fusion"
-// CHECK-SAME: count = 2 : i64, id = "triton-atlas/tt.dot:f8.seed"
+// CHECK-SAME: count = 3 : i64, id = "triton-atlas/tt.dot:f8.seed"
 module attributes {ttatlas.add_rounding = "truncate"} {
   tt.func @sum_and_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
     %d0 = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
     %d1 = tt.dot %a, %b, %d0 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d2 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.addf %d2, %bias : tensor<32x32xf32>
     tt.return
   }
 }
 
 // -----
 
-// fold_bias_into_dot = true picks the planned bias rule: the kernel still compiles, and the rule is recorded as planned
-// for the manifest to report. Only a planned rule that defines an op's value, like the rne add, stops a kernel
-// (reject-f32-source.mlir).
+// fold_bias_into_dot = true picks the other bias rule; a bias already in the accumulator records no bias rule.
 // CHECK-LABEL: module attributes
-// CHECK-SAME: id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"
 module attributes {ttatlas.fold_bias_into_dot = true} {
   tt.func @folded_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
     %d = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d2 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.addf %d2, %bias : tensor<32x32xf32>
+    tt.return
+  }
+}
+
+// -----
+
+// The bias rule looks at a chain's last dot: here the add follows the second dot of a two-dot chain. Pass 2 folds the
+// add, so it records no rule of its own (no rne add, no f32 rule).
+// CHECK-LABEL: module attributes
+// CHECK-NOT: arith.addf
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"
+// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.fusion"
+module attributes {ttatlas.fold_bias_into_dot = true} {
+  tt.func @folded_chain_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d0 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %d1 = tt.dot %a, %b, %d0 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.addf %d1, %bias : tensor<32x32xf32>
     tt.return
   }
 }
@@ -419,11 +441,11 @@ module attributes {ttatlas.fold_bias_into_dot = true} {
 // -----
 
 // Fusion is where pass 2 chains the dots (the previous dot's only user, in its block). When the first dot's result
-// has another user, pass 2 emits a separate add, so the second dot records the bias rule instead.
+// has another user, the second dot starts a new chain from it (a push): only the seed is recorded.
 // CHECK-LABEL: module attributes
-// CHECK-SAME: count = 1 : i64, id = "hw/arith.addf:bf16.result@add_rounding=truncate"
-// CHECK-SAME: count = 1 : i64, id = "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false"
+// CHECK-NOT: tt.dot:f8.bias
 // CHECK-NOT: tt.dot:f8.fusion
+// CHECK-SAME: count = 2 : i64, id = "triton-atlas/tt.dot:f8.seed"
 module attributes {ttatlas.add_rounding = "truncate"} {
   tt.func @shared_partial(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
     %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>

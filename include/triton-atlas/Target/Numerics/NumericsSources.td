@@ -705,7 +705,7 @@ def S_triton_atlas_dot_scaled_form : Source<"triton-atlas/dot-scaled-form", Auth
 }
 
 def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-fold-option", Auth_triton_atlas,
-    [{A bias is a separate add after the K chain, rounded per add_rounding; seeding the accumulator with the bias is the option fold_bias_into_dot, off by default.}]> {
+    [{A separate bias add after the K chain is rounded per add_rounding; folding it into the accumulator is the option fold_bias_into_dot, off by default. A bias Triton already folded is lowered as given.}]> {
   let Reason = "Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.";
 }
 

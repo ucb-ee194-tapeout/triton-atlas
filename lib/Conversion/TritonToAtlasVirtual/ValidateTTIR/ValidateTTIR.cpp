@@ -8,6 +8,7 @@
 
 #include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/BiasAdd.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton-atlas/Target/Numerics/Numerics.h"
@@ -130,16 +131,19 @@ LogicalResult recordFloatNan(ModuleOp module, arith::ConstantOp constant,
 
 // The rules that refine a tt.dot, each recorded where it applies (the dot's own
 // rule is pass 7's):
-//   seed      every dot: its K chain starts from +0;
+//   seed      every dot: its K chain starts from +0 or from its accumulator
+//             (Triton's combine fold puts an f32 bias there);
 //   fusion    a dot that pass 2 chains onto the previous one (nextInChain in
 //             Normalize.cpp: the previous dot's only user, in the same block);
-//   bias      any other dot whose accumulator is not zero, or a K loop that
-//             does not start from zero: pass 2 moves it to an add after the
-//             chain, so with fold_bias_into_dot=false that add's rule is
-//             recorded too.
+//   bias      a chain that starts from zero and ends in a bias add that can
+//             fold (BiasAdd.h). fold_bias_into_dot keeps the add, which
+//             records its own rule, or folds it: then the add goes into
+//             `folded` and records none, since pass 2 removes it.
 // Every rule goes through the gate.
 LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
-                             const num::Options &options) {
+                             const num::Options &options,
+                             DominanceInfo &dominance,
+                             llvm::SmallPtrSetImpl<Operation *> &folded) {
   Value acc = dot.getC();
   bool zero;
   if (auto iterArg = asIterArg(acc)) {
@@ -151,7 +155,26 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
   Operation *previous = acc.getDefiningOp<DotOp>();
   bool chained = producedByDot(acc) && acc.hasOneUse() &&
                  (!previous || previous->getBlock() == dot->getBlock());
-  bool bias = !chained && !zero;
+  // The chain's result: its last dot's (each next dot the only user, in the
+  // same block, as nextInChain in Normalize.cpp), or the K loop's that yields
+  // it.
+  Value result = dot.getResult();
+  while (result.hasOneUse()) {
+    auto next = dyn_cast<DotOp>(*result.getUsers().begin());
+    if (!next || next.getC() != result || next->getBlock() != dot->getBlock())
+      break;
+    result = next.getResult();
+  }
+  if (result.hasOneUse())
+    if (auto yield = dyn_cast<scf::YieldOp>(*result.getUsers().begin()))
+      if (auto loop = dyn_cast<scf::ForOp>(yield->getParentOp()))
+        result = loop.getResult(result.getUses().begin()->getOperandNumber());
+  std::optional<BiasAdd> biasAdd;
+  if (!chained && zero)
+    biasAdd = findBiasAdd(result, dot, dominance);
+  bool bias = biasAdd.has_value();
+  if (bias && options.fold_bias_into_dot == num::fold_bias_into_dot_v::v_true)
+    folded.insert(biasAdd->add);
   const std::pair<num::Slot, bool> candidates[] = {
       {num::Slot::seed, true},
       {num::Slot::bias, bias},
@@ -170,14 +193,6 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
       continue;
     if (failed(record(*chosen.rule, site)))
       return failure();
-    if (slot == num::Slot::bias &&
-        options.fold_bias_into_dot == num::fold_bias_into_dot_v::v_false) {
-      std::optional<num::Site> add = num::findSite("arith.addf:bf16");
-      num::Selection addRule = num::selectRule(*add, num::Slot::value, options);
-      if (addRule.kind != num::Selection::Selected ||
-          failed(record(*addRule.rule, *add)))
-        return failure();
-    }
   }
   return success();
 }
@@ -193,6 +208,10 @@ LogicalResult recordDotRules(ModuleOp module, DotOp dot, num::Site site,
 // chains on that unit.
 LogicalResult recordRules(ModuleOp module) {
   num::Options options = tta::moduleOptions(module);
+  DominanceInfo dominance(module);
+  // Bias adds that pass 2 folds into a K chain (recordDotRules); the walk
+  // reaches a chain's first dot before its bias add.
+  llvm::SmallPtrSet<Operation *, 4> folded;
   // The NaN rule covers every site, so any site finds it.
   num::Selection nan = num::selectRule(*num::findSite("arith.constant:f32"),
                                        num::Slot::nan, options);
@@ -211,7 +230,7 @@ LogicalResult recordRules(ModuleOp module) {
         failed(recordFloatNan(module, constant, siteKey(op), *nan.rule)))
       return WalkResult::interrupt();
     // The combiner of a tt.reduce belongs to the tt.reduce site.
-    if (isa_and_nonnull<ReduceOp>(op->getParentOp()))
+    if (isa_and_nonnull<ReduceOp>(op->getParentOp()) || folded.contains(op))
       return WalkResult::advance();
     StringRef name = op->getName().getStringRef();
     // Records the rules of one site key; a libdevice extern has two: its own,
@@ -238,7 +257,8 @@ LogicalResult recordRules(ModuleOp module) {
         // The dot's own rule depends on the unit and is recorded by pass 7; the
         // rules that refine it are recorded here.
         if (auto dot = dyn_cast<DotOp>(op);
-            dot && failed(recordDotRules(module, dot, *site, options)))
+            dot && failed(recordDotRules(module, dot, *site, options, dominance,
+                                         folded)))
           return WalkResult::interrupt();
         return WalkResult::advance();
       }

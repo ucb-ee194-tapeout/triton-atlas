@@ -1237,8 +1237,12 @@ struct Emitter {
       return success();
     }
 
+    // The chain starts from a zero fill (an MXU reset) or from any other BF16
+    // tile, which is pushed into the accumulator first (VMATPUSH.ABF16;
+    // numerics rule triton-atlas/tt.dot:f8.seed).
     SmallVector<linalg::MatmulOp> chain{op};
     Value accumulator = op.getOutputs()[0];
+    std::optional<unsigned> seed;
     while (true) {
       FailureOr<unsigned> id = tile(op, accumulator);
       if (failed(id))
@@ -1246,13 +1250,14 @@ struct Emitter {
       if (cells[*id].kind != Cell::ChainMid) {
         if (cells[*id].kind != Cell::Splat ||
             (cells[*id].bits != kZero && cells[*id].bits != kNegZero))
-          return reject(op, "a matmul's accumulator must be a zero fill or the "
-                            "previous matmul of the same K chain");
+          seed = *id;
         break;
       }
       chain.push_back(cast<linalg::MatmulOp>(cells[*id].matmul));
       accumulator = chain.back().getOutputs()[0];
     }
+    if (seed && cells[*seed].fp8)
+      return reject(op, "a matmul's accumulator must be a BF16 tile");
     std::reverse(chain.begin(), chain.end());
     // The rule first, so a refused unit stops before any MXU op.
     if (failed(recordMatmulRule(op)))
@@ -1290,6 +1295,13 @@ struct Emitter {
       activations.push_back(*activation);
       weights.push_back(tileValue);
     }
+    Value seedValue;
+    if (seed) {
+      FailureOr<Value> value = materialize(op, *seed);
+      if (failed(value))
+        return failure();
+      seedValue = *value;
+    }
 
     int32_t unit = mxuUnit(chain.front());
     Type weightType = atlas::VirtualMXUWeightType::get(context, unit),
@@ -1302,15 +1314,24 @@ struct Emitter {
                             {state, weights[index]}, {named("unit", unit)})
                             .getOperation();
       state = load->getResult(0);
+      if (index == 0 && seedValue) {
+        Operation *push = make<atlas::VirtualMXULoadAccBF16Op>(
+                              loc, {stateType, accType}, {state, seedValue},
+                              {named("unit", unit)})
+                              .getOperation();
+        state = push->getResult(0);
+        acc = push->getResult(1);
+      }
       Operation *mxu =
-          index == 0 ? make<atlas::VirtualMXUResetOp>(
-                           loc, {stateType, accType},
-                           {state, activations[index], load->getResult(1)})
-                           .getOperation()
-                     : make<atlas::VirtualMXUAccumulateOp>(
-                           loc, {stateType, accType},
-                           {state, activations[index], load->getResult(1), acc})
-                           .getOperation();
+          index == 0 && !seedValue
+              ? make<atlas::VirtualMXUResetOp>(
+                    loc, {stateType, accType},
+                    {state, activations[index], load->getResult(1)})
+                    .getOperation()
+              : make<atlas::VirtualMXUAccumulateOp>(
+                    loc, {stateType, accType},
+                    {state, activations[index], load->getResult(1), acc})
+                    .getOperation();
       state = mxu->getResult(0);
       acc = mxu->getResult(1);
     }

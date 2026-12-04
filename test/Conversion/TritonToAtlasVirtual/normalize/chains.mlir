@@ -1,17 +1,16 @@
 // RUN: triton-atlas-opt %s --split-input-file --ttatlas-normalize --ttatlas-verify-contract=stage=2 | FileCheck %s
 
-// How pass 2 finds K chains, tags them and moves a bias: a bias that seeds a K loop, chains with no loop left, several
+// How pass 2 finds K chains and tags them: a bias that seeds a K loop, chains with no loop left, several
 // chains, a partial sum used twice, nested loops and a lone dot. The stage-2 contract check runs after it on each case.
 
-// A bias that seeds a K loop (acc = broadcast(bias) before the loop).
+// A bias that seeds a K loop (acc = broadcast(bias) before the loop) stays the first dot's accumulator.
 // CHECK-LABEL: tt.func @seeded_loop
-// CHECK: %[[Z:.*]] = arith.constant dense<0.000000e+00>
-// CHECK: %[[D0:.*]] = tt.dot %{{.*}}, %{{.*}}, %[[Z]] {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 0, len = 4>}
+// CHECK: %[[D0:.*]] = tt.dot %{{.*}}, %{{.*}}, %arg2 {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 0, len = 4>}
 // CHECK: %[[D1:.*]] = tt.dot %{{.*}}, %{{.*}}, %[[D0]] {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 1, len = 4>}
 // CHECK: %[[D2:.*]] = tt.dot %{{.*}}, %{{.*}}, %[[D1]] {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 2, len = 4>}
 // CHECK: %[[D3:.*]] = tt.dot %{{.*}}, %{{.*}}, %[[D2]] {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 3, len = 4>}
-// CHECK-NEXT: %[[SUM:.*]] = arith.addf %[[D3]], %arg2
-// CHECK: tt.return %[[SUM]]
+// CHECK-NOT: arith.addf
+// CHECK: tt.return %[[D3]]
 tt.func @seeded_loop(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) -> tensor<32x32xf32> {
   %c0 = arith.constant 0 : i32
   %c4 = arith.constant 4 : i32
@@ -79,14 +78,13 @@ tt.func @two_chains(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) -> (
 
 // -----
 
-// A partial sum used twice (d1 is also returned) ends its chain: [d0, d1] and [d2], with d1 added after d2.
+// A partial sum used twice (d1 is also returned) ends its chain: [d0, d1] and [d2], which starts from d1.
 // CHECK-LABEL: tt.func @partial_sum_used_twice
 // CHECK: tt.dot %{{.*}}, %{{.*}}, %{{.*}} {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 0, len = 2>}
 // CHECK: %[[D1:.*]] = tt.dot %{{.*}} {ttatlas.k_chain = #ttatlas.k_chain<id = 0, pos = 1, len = 2>}
-// CHECK: %[[Z:.*]] = arith.constant dense<0.000000e+00>
-// CHECK: %[[D2:.*]] = tt.dot %{{.*}}, %{{.*}}, %[[Z]] :
-// CHECK-NEXT: %[[SUM:.*]] = arith.addf %[[D2]], %[[D1]]
-// CHECK: tt.return %[[D1]], %[[SUM]]
+// CHECK: %[[D2:.*]] = tt.dot %{{.*}}, %{{.*}}, %[[D1]] :
+// CHECK-NOT: arith.addf
+// CHECK: tt.return %[[D1]], %[[D2]]
 tt.func @partial_sum_used_twice(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) -> (tensor<32x32xf32>, tensor<32x32xf32>) {
   %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
   %d0 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
@@ -136,13 +134,12 @@ tt.func @zero_start(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) -> t
 
 // -----
 
-// The last dot of a biased chain has two users, a store and the return: both take the add, so the bias reaches
-// every use.
+// The dot of a biased chain has two users, a store and the return: both read the dot, which starts from the bias.
 // CHECK-LABEL: tt.func @bias_two_users
-// CHECK: %[[D:.*]] = tt.dot %{{.*}}, %{{.*}}, %{{.*}} :
-// CHECK-NEXT: %[[SUM:.*]] = arith.addf %[[D]], %arg2
-// CHECK: tt.store %arg3, %[[SUM]]
-// CHECK: tt.return %[[SUM]]
+// CHECK: %[[D:.*]] = tt.dot %{{.*}}, %{{.*}}, %arg2 :
+// CHECK-NOT: arith.addf
+// CHECK: tt.store %arg3, %[[D]]
+// CHECK: tt.return %[[D]]
 tt.func @bias_two_users(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>, %p: tensor<32x32x!tt.ptr<f32>>) -> tensor<32x32xf32> {
   %d = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
   tt.store %p, %d : tensor<32x32x!tt.ptr<f32>>

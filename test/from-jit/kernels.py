@@ -40,7 +40,7 @@ def mm32(A, Bm, C, K: tl.constexpr):
     tl.store(C + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
-# Ours: a K loop whose accumulator starts from a bias, so pass 2 moves the bias after the whole chain.
+# Ours: a K loop whose accumulator starts from a bias, which pass 7 pushes into the MXU before the chain.
 @triton.jit
 def bias_seeded_k_loop(A, Bm, Bias, C, K: tl.constexpr):
     r = tl.arange(0, 32)

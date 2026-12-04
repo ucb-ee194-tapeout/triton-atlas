@@ -823,7 +823,7 @@ Sources: [`triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1#triton`]
 | [`triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8`](#triton-atlasttdotbf16resultdot_bf16_operandsquantize_fp8) | defines | implemented |  |
 | [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse`](#triton-atlasttdotbf16supportdot_bf16_operandsrefuse) | defines | refused |  |
 | [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false`](#triton-atlasttdotf8biasfold_bias_into_dotfalse) | refines | implemented |  |
-| [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true`](#triton-atlasttdotf8biasfold_bias_into_dottrue) | refines | planned | hw/tt.dot:f8.bias@fold_bias_into_dot=true |
+| [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true`](#triton-atlasttdotf8biasfold_bias_into_dottrue) | refines | implemented | hw/tt.dot:f8.bias@fold_bias_into_dot=true |
 | [`triton-atlas/tt.dot:f8.fusion`](#triton-atlasttdotf8fusion) | refines | implemented | hw/tt.dot:f8.fusion |
 | [`triton-atlas/tt.dot:f8.seed`](#triton-atlasttdotf8seed) | refines | implemented | hw/tt.dot:f8.seed |
 | [`triton-atlas/tt.dot:f32.support`](#triton-atlasttdotf32support) | defines | refused |  |
@@ -951,7 +951,7 @@ Sources: [`triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse#atlas-mlir`
 | Field | Value |
 |---|---|
 | Status | implemented |
-| Meaning | a bias added to a dot result stays a separate add after the K chain, lowered per the add rule of add_rounding. |
+| Meaning | a separate bias add after a K chain stays an add, lowered per the add rule of add_rounding. A bias that Triton's combine fold already put into the accumulator is pushed (triton-atlas/tt.dot:f8.seed). |
 | Lowering | the K chain, then the BF16 add of the active add_rounding. |
 | Domain | as that add entry. |
 
@@ -961,8 +961,8 @@ Sources: [`triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=false#export`](#source
 
 | Field | Value |
 |---|---|
-| Status | planned |
-| Meaning | the bias of a dot followed by a bias add is pushed as the chain's initial BF16 accumulator. |
+| Status | implemented |
+| Meaning | a separate bias add after a K chain that starts from zero, whose other operand is the chain's result directly or through exact casts (`acc.to(bf16) + bias`), is folded: the bias is pushed as the chain's initial BF16 accumulator. Nothing else may sit between the dot and the add: relu(acc) + b stays an add. |
 | Lowering | BF16 accumulator push of the bias, then the K chain. |
 | Domain | as hw/tt.dot:f8.result@matmul_unit=mxu1. |
 | Replaces | hw/tt.dot:f8.bias@fold_bias_into_dot=true |
@@ -984,6 +984,7 @@ Sources: [`triton-atlas/tt.dot:f8.seed#hw`](#source-triton-atlasttdotf8seedhw) (
 | Differs from torch | one chain rounded per K32 instruction, instead of two rounded results joined by an add (export/tt.dot:f8.fusion). |
 | Differs from atlas-mlir | Triton's merged accumulator runs as one K chain; atlas-mlir's export keeps one graph node per contraction and joins them with a separate add (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:73-83,126-129). |
 | Differs from atlascc | one chain holds both products and rounds per K32 instruction, where atlascc rounds each matmul's readout and adds the two on the host (atlascc/matmul.fp8.result, atlascc/float.result). |
+| Note | Triton's combine pass makes this form from `tl.dot(a, b) + tl.dot(c, d)` (it folds an f32 add of a zero-accumulator dot into the other dot's accumulator) before we see the kernel, so the merged chain is lowered as given. |
 
 Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
 
@@ -996,10 +997,10 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`trito
 | Lowering | reset or BF16 accumulator push, then one MXU instruction per K32 tile. |
 | Domain | as hw/tt.dot:f8.result@matmul_unit=mxu1. |
 | Replaces | hw/tt.dot:f8.seed |
-| Differs from torch | only when an author's nonzero accumulator is pushed (fold_bias_into_dot=true, which pass 7 refuses today): it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate). |
+| Differs from torch | only when a nonzero accumulator is pushed: it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate). |
 | Differs from atlas-mlir | only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311). |
-| Differs from atlascc | only when an author's nonzero accumulator is pushed (fold_bias_into_dot=true, which pass 7 refuses today): it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result). |
-| Note | A nonzero accumulator is never pushed today: with fold_bias_into_dot=false pass 2 moves it to an add after the chain, and with true pass 7 refuses it. So every chain that compiles starts from +0. |
+| Differs from atlascc | only when a nonzero accumulator is pushed: it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result). |
+| Note | A nonzero accumulator is lowered as given: Triton's combine fold puts an f32 `acc + bias` there before we see the kernel, and pass 2 cannot tell it from one the author wrote. The push matches reference.py's seeded chain on penguin-perfmodel@bb2d5cd (rtl-numerics, MXU0 and MXU1, K 32 to 128). |
 
 Sources: [`triton-atlas/tt.dot:f8.seed#hw`](#source-triton-atlasttdotf8seedhw) (hw) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
 
@@ -2079,7 +2080,7 @@ Cited by [`triton-atlas/arith.divf:bf16.result`](#triton-atlasarithdivfbf16resul
 
 ### Source `triton-atlas/bias-add-and-fold-option`
 
-Authority: `triton-atlas`. A bias is a separate add after the K chain, rounded per add_rounding; seeding the accumulator with the bias is the option fold_bias_into_dot, off by default.
+Authority: `triton-atlas`. A separate bias add after the K chain is rounded per add_rounding; folding it into the accumulator is the option fold_bias_into_dot, off by default. A bias Triton already folded is lowered as given.
 
 - Reason: Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.
 

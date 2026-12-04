@@ -16,7 +16,6 @@
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
 #include "mlir/IR/BuiltinOps.h"
-#include "mlir/IR/Matchers.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 
 namespace mlir::triton {
@@ -49,10 +48,6 @@ bool isStoreCast(Operation *op) {
     return store && store.getValue() == op->getResult(0);
   });
 }
-
-// A tt.dot accumulator that pass 2 allows to start a contraction: a zero
-// constant.
-bool isZero(Value value) { return matchPattern(value, m_AnyZeroFloat()); }
 
 // linalg ops are matched by name: the plugin links only libtriton, which does
 // not export linalg (the pass that creates linalg ops links it later).
@@ -179,9 +174,9 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
       broken(module, "expected one tt.func, found " + Twine(funcs));
   }
 
-  // Pass 2: a dot starts with a zero accumulator, except a later step of a K
-  // chain, which takes the previous step's result (same id and len, pos - 1);
-  // no constant-trip scf.for.
+  // Pass 2: a later step of a K chain takes the previous step's result (same
+  // id and len, pos - 1); a chain's first dot starts from any accumulator,
+  // which pass 7 pushes when it is not zero; no constant-trip scf.for.
   void checkStage2(ModuleOp module) {
     module.walk([&](Operation *op) {
       if (auto dot = dyn_cast<DotOp>(op)) {
@@ -196,9 +191,6 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
               previous.getPos() != chain.getPos() - 1)
             broken(op, "ttatlas.k_chain step does not take the previous "
                        "step's result");
-        } else if (!isZero(dot.getC())) {
-          broken(op, "tt.dot accumulator is neither zero nor the previous step "
-                     "of its ttatlas.k_chain");
         }
       }
       if (auto loop = dyn_cast<scf::ForOp>(op))

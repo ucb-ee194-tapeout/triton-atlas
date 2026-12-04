@@ -862,9 +862,9 @@ def R_triton_atlas_tt_dot_f8_seed : Rule {  // triton-atlas/tt.dot:f8.seed
   let Lowering = [{reset or BF16 accumulator push, then one MXU instruction per K32 tile.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromAtlasMlir = [{only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311).}];
-  let DiffersFromAtlascc = [{only when an author's nonzero accumulator is pushed (fold_bias_into_dot=true, which pass 7 refuses today): it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result).}];
-  let Note = [{A nonzero accumulator is never pushed today: with fold_bias_into_dot=false pass 2 moves it to an add after the chain, and with true pass 7 refuses it. So every chain that compiles starts from +0.}];
-  let DiffersFromTorch = [{only when an author's nonzero accumulator is pushed (fold_bias_into_dot=true, which pass 7 refuses today): it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate).}];
+  let DiffersFromAtlascc = [{only when a nonzero accumulator is pushed: it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result).}];
+  let Note = [{A nonzero accumulator is lowered as given: Triton's combine fold puts an f32 `acc + bias` there before we see the kernel, and pass 2 cannot tell it from one the author wrote. The push matches reference.py's seeded chain on penguin-perfmodel@bb2d5cd (rtl-numerics, MXU0 and MXU1, K 32 to 128).}];
+  let DiffersFromTorch = [{only when a nonzero accumulator is pushed: it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate).}];
   let See = ["hw/tt.dot:f8.result@matmul_unit=mxu1", "export/tt.dot:f8.accumulate"];
   let Because = [S_hw_tt_dot_f8_seed_by_hw, S_triton_atlas_authorities_strict];
 }
@@ -876,7 +876,8 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_true : Rule {  // triton-at
   let When = [Setting<fold_bias_into_dot, "true">];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.dot:f8.bias@fold_bias_into_dot=true"];
-  let Meaning = [{the bias of a dot followed by a bias add is pushed as the chain's initial BF16 accumulator.}];
+  let Status = "implemented";
+  let Meaning = [{a separate bias add after a K chain that starts from zero, whose other operand is the chain's result directly or through exact casts (`acc.to(bf16) + bias`), is folded: the bias is pushed as the chain's initial BF16 accumulator. Nothing else may sit between the dot and the add: relu(acc) + b stays an add.}];
   let Lowering = [{BF16 accumulator push of the bias, then the K chain.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{the bias is added inside the chain, before the per-instruction roundings, instead of once after the matmul.}];
@@ -893,7 +894,7 @@ def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_false : Rule {  // triton-a
   let When = [Setting<fold_bias_into_dot, "false">];
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
-  let Meaning = [{a bias added to a dot result stays a separate add after the K chain, lowered per the add rule of add_rounding.}];
+  let Meaning = [{a separate bias add after a K chain stays an add, lowered per the add rule of add_rounding. A bias that Triton's combine fold already put into the accumulator is pushed (triton-atlas/tt.dot:f8.seed).}];
   let Lowering = [{the K chain, then the BF16 add of the active add_rounding.}];
   let Domain = [{as that add entry.}];
   let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "hw/arith.subf:bf16.result@add_rounding=truncate", "torch/arith.addf:bf16.result@add_rounding=rne", "triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true"];
@@ -908,6 +909,7 @@ def R_triton_atlas_tt_dot_f8_fusion : Rule {  // triton-atlas/tt.dot:f8.fusion
   let Replaces = ["hw/tt.dot:f8.fusion"];
   let Status = "implemented";
   let Meaning = [{a sum of two dots that Triton's frontend already merged into one accumulator runs as that one K chain.}];
+  let Note = [{Triton's combine pass makes this form from `tl.dot(a, b) + tl.dot(c, d)` (it folds an f32 add of a zero-accumulator dot into the other dot's accumulator) before we see the kernel, so the merged chain is lowered as given.}];
   let Lowering = [{one K chain over both contractions, in the order Triton emits them.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
   let DiffersFromTorch = [{one chain rounded per K32 instruction, instead of two rounded results joined by an add (export/tt.dot:f8.fusion).}];

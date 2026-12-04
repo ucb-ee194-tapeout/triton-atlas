@@ -1,5 +1,5 @@
 // RUN: triton-atlas-opt %s --split-input-file --ttatlas-validate-ttir | FileCheck %s
-// RUN: triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=RNE
+// RUN: triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=SEED
 // RUN: sed 's/^module {/module attributes {ttatlas.add_rounding = "truncate"} {/' %S/../../../inputs/mlp.ttir.mlir \
 // RUN:   | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=FLAGS
 // RUN: triton-atlas-opt %S/../pipeline/stage-a.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=APPROX
@@ -8,17 +8,21 @@
 // and is reported: pass 1 records the rule, with domain = true when a constant is outside the domain, and the manifest
 // lists the rule's flags. Only a refused rule stops a kernel (the reject-*.mlir files).
 
-// The MLP adds its bias with the default add_rounding, rne: the exact add, which matches torch on its domain.
-// RNE: func.func @mlp
-// RNE-SAME: \22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:false},\22id\22:\22torch/arith.addf:bf16.result@add_rounding=rne\22
+// Triton's combine folded the MLP's bias into the dot's accumulator. The chain starts from it: pass 7 pushes the
+// bias into the MXU (VMATPUSH.ABF16) before the K32 instruction, and the seed rule reports the difference from torch,
+// which adds the bias after an f32 matmul.
+// SEED: func.func @mlp
+// SEED-SAME: \22differs_atlas_mlir\22:true,\22differs_atlascc\22:true,\22differs_torch\22:true},\22id\22:\22triton-atlas/tt.dot:f8.seed\22
+// SEED: atlas.virtual_mxu_load_weight
+// SEED-NEXT: atlas.virtual_mxu_load_acc_bf16
+// SEED-NEXT: atlas.virtual_mxu_accumulate
+// SEED-NEXT: atlas.virtual_mxu_readout_bf16
 
-// With add_rounding = truncate the manifest reports the VPU add's difference from torch and from atlascc, the dot's
-// assumed domain, and the option that differs from its default. The max and the MXU1 dot have no difference from
-// atlascc to report.
+// With add_rounding = truncate the manifest reports the dot's assumed domain and the option that differs from its
+// default. The max and the MXU1 dot have no difference from atlascc to report.
 // FLAGS: func.func @mlp
 // FLAGS-SAME: \22options\22:{\22add_rounding\22:{\22explicit\22:false,\22value\22:\22truncate\22}
 // FLAGS-SAME: \22options_changed\22:[{\22default\22:\22rne\22,\22name\22:\22add_rounding\22,\22value\22:\22truncate\22}]
-// FLAGS-SAME: \22differs_atlascc\22:true,\22differs_torch\22:true},\22id\22:\22hw/arith.addf:bf16.result@add_rounding=truncate\22
 // FLAGS-SAME: \22differs_atlascc\22:false,\22differs_torch\22:true},\22id\22:\22hw/arith.maxnumf:bf16.result\22
 // FLAGS-SAME: \22assumes_domain\22:true,\22differs_atlas_mlir\22:{{[a-z]+}},\22differs_atlascc\22:false,\22differs_torch\22:{{[a-z]+}}},\22id\22:\22hw/tt.dot:f8.result@matmul_unit=mxu1\22
 

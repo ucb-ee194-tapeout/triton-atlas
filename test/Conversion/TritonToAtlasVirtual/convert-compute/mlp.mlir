@@ -5,10 +5,10 @@
 // (the bias extf, the transpose, the matmul, the bias broadcast, the bias add, the ReLU and the BF16 truncf), while
 // loads, stores and address math stay TTIR.
 //
-// The DEFAULT checks: the IR below is the MLP input as pass 2 leaves it by default (written by hand, since pass 2 lives on
-// another branch): the dot starts from zero and the bias is a separate add. That is what the pipeline gives pass 3.
-// The FOLDED checks: the raw input, where Triton's combine folded the bias into the dot's accumulator. Pass 2 keeps that form
-// only with its experimental fold-bias-into-dot option; the bias then becomes the matmul's output operand.
+// The DEFAULT checks: the IR below (written by hand) has the dot start from zero and the bias as a separate add, as a
+// kernel that adds the bias after the dot reaches pass 3.
+// The FOLDED checks: the raw input, where Triton's combine folded the bias into the dot's accumulator. Pass 2 keeps that
+// form; the bias then becomes the matmul's output operand.
 
 // DEFAULT-LABEL: tt.func public @mlp_after_pass2
 // DEFAULT: %[[X:.*]] = tt.load
