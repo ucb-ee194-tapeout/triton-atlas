@@ -40,6 +40,8 @@ constexpr uint16_t kMinusTwoHundred = 0xC348, kOne = 0x3F80, kZero = 0x0000,
 constexpr uint16_t kMinusOne = 0xBF80, kHalf = 0x3F00, kTwo = 0x4000,
                    kOneOver128 = 0x3C00, kOneTwentyEight = 0x4300,
                    kTwoToMinus40 = 0x2B80, kSignScale = 0x5880;
+// The largest finite BF16, which bounds a finite magnitude.
+constexpr uint16_t kMaxFinite = 0x7F7F;
 // A lower bound of the words a virtual op lowers to, measured on atlas-mlir's
 // lowering of small kernels: a BF16 input 16, an FP8 input 11 (half the bytes),
 // an output 15, every other op at least one. Checked on four of the lit tests'
@@ -328,13 +330,15 @@ struct Emitter {
   // truncates its FP32 sum (atlas-hw: penguin-perfmodel@bb2d5cd
   // rtl-math/src/lib.rs:31-38); this sequence recovers the bits the
   // truncation dropped and adds one ulp when they pass half an ulp, ties to
-  // even. 55 VPU ops. Exact when each input is +-0 or has magnitude in
-  // [2^-32, 2^32]; the rule flags that domain (assumes_domain).
+  // even. 59 VPU ops. Exact when each input is +-0 or has magnitude in
+  // [2^-32, 2^32]; the rule flags that domain (assumes_domain). An infinite
+  // or NaN input gives the IEEE result, as torch does (see the end).
   //
   // Ported op for op, in the same order, from ucb-bar/atlas-mlir
   // python/atlas_mlir_native/qualified_rne_add.py:171-216 at
   // integration/refactor@65c8d22c, whose header comment proves it; the
-  // comments name its nodes.
+  // comments name its nodes. atlas-mlir admits finite inputs only; the four
+  // ops before the last multiply are ours.
   FailureOr<unsigned> exactAdd(Operation *op, unsigned a, unsigned b) {
     // The operands decide the layout and are the only ops that can fail;
     // every other operand below is one of their results or a splat.
@@ -398,6 +402,20 @@ struct Emitter {
         vpu("max", parity, sign(vpu("sub", halfUlp, smaller)));
     unsigned increment = vpu("add", above, vpu("mul", equal, tieDirection));
     unsigned rounded = vpu("add", magnitude, vpu("mul", increment, ulp));
+    // Infinities and NaN. The truncating add already gives IEEE's sum there
+    // (inf + finite = inf, inf - inf = NaN), but the ops above turn any
+    // non-finite input into +NaN (recovered is inf - inf). So keep |s| when
+    // it is not finite: |s| - min(|s|, max finite) is +0 for a finite sum and
+    // |s| (inf or NaN) otherwise, and min(rounded, that + max finite) returns
+    // rounded, inf or NaN. min orders the bits with +NaN above +inf
+    // (atlas-hw: tapeout-chipyard generators/sp26-atlas-acc@2ae0bef
+    // src/main/scala/atlas/vector/laneBoxes/VectorParam.scala:98-103), and
+    // every NaN the VPU computes is +NaN (penguin-perfmodel@bb2d5cd
+    // rtl-math/src/lib.rs:12-13), so min(+NaN, inf) is inf. The sign of an
+    // infinite sum is +-1, so the last multiply restores -inf.
+    unsigned nonFinite =
+        vpu("sub", magnitude, vpu("min", magnitude, constant(kMaxFinite)));
+    rounded = vpu("min", rounded, vpu("add", nonFinite, constant(kMaxFinite)));
     return binary(op, "mul", rounded, sumSign);
   }
 

@@ -6,9 +6,9 @@
 // RUN:   | triton-atlas-opt --ttatlas-legalize-dtypes --canonicalize --cse --ttatlas-legalize-shapes --ttatlas-assign-slots --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=TRUNCATE
 
 // The exact add: under add_rounding = rne (the default) a BF16 add or sub rounds once to the nearest BF16, ties to
-// even, as torch does. The VPU add truncates, so pass 7 emits a 55-op VPU sequence for each add (a sub is a multiply
-// by -1 first). The sequence is atlas-mlir's (integration/refactor@65c8d22c,
-// python/atlas_mlir_native/qualified_rne_add.py:171-216).
+// even, as torch does. The VPU add truncates, so pass 7 emits a 59-op VPU sequence for each add (a sub is a multiply
+// by -1 first): atlas-mlir's 55 ops (integration/refactor@65c8d22c,
+// python/atlas_mlir_native/qualified_rne_add.py:171-216), then 4 that keep an infinite or NaN sum.
 
 // Pass 1 records the rne rules for the BF16 adds and for the f32 adds that f32_arithmetic = bf16 retypes to BF16.
 // The sequence holds on a domain (each input a signed zero or |x| in [2^-32, 2^32]): the 1e20 constant is outside
@@ -30,18 +30,20 @@ module {
   }
 }
 
-// add_16's f32 add x + x becomes 55 VPU ops between the input and the output; its constants are splats.
+// add_16's f32 add x + x becomes 59 VPU ops between the input and the output; its constants are splats.
 // RNE: atlas.virtual_input_bf16
-// RNE-COUNT-55: "atlas.virtual_vpu_{{binary|unary}}"
+// RNE-COUNT-59: "atlas.virtual_vpu_{{binary|unary}}"
 // RNE-NOT: "atlas.virtual_vpu_{{binary|unary}}"
 // RNE: atlas.virtual_output_bf16
 
-// The sequence's ops by kind, as in qualified_rne_add.py: 28 mul, 8 sub, 7 max, 6 add, 5 tanh, 1 recip.
-// KINDS: {{^ *}}6 kind = "add"
+// The sequence's ops by kind: qualified_rne_add.py's 28 mul, 8 sub, 7 max, 6 add, 5 tanh and 1 recip, then the
+// infinity and NaN ops' 2 min, 1 sub and 1 add.
+// KINDS: {{^ *}}7 kind = "add"
 // KINDS-NEXT: {{^ *}}7 kind = "max"
+// KINDS-NEXT: {{^ *}}2 kind = "min"
 // KINDS-NEXT: {{^ *}}28 kind = "mul"
 // KINDS-NEXT: {{^ *}}1 kind = "recip"
-// KINDS-NEXT: {{^ *}}8 kind = "sub"
+// KINDS-NEXT: {{^ *}}9 kind = "sub"
 // KINDS-NEXT: {{^ *}}5 kind = "tanh"
 // KINDS-NOT: kind
 

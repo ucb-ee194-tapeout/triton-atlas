@@ -24,14 +24,14 @@
 // CHECK: %[[S01:.*]] = "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
 // CHECK-NEXT: "atlas.virtual_vpu_binary"(%[[S01]], %[[SEEDED]]) <{kind = "add"}>
 
-// With add_rounding = rne the add across tiles is the exact add, 55 VPU ops; the add to the +0 seed stays one VPU add
+// With add_rounding = rne the add across tiles is the exact add, 59 VPU ops; the add to the +0 seed stays one VPU add
 // (adding +0 is exact).
 // RNE-LABEL: func.func @row_sum_64()
 // RNE: %[[S00:.*]] = "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
 // RNE-NEXT: %[[ZERO:.*]] = "atlas.virtual_vpu_splat"() <{bits = 0 : i32}>
 // RNE-NEXT: "atlas.virtual_vpu_binary"(%[[S00]], %[[ZERO]]) <{kind = "add"}>
 // RNE: "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
-// RNE-COUNT-55: "atlas.virtual_vpu_{{binary|unary}}"
+// RNE-COUNT-59: "atlas.virtual_vpu_{{binary|unary}}"
 // RNE-NOT: "atlas.virtual_vpu_{{binary|unary}}"
 // RNE: "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
 #map = affine_map<(d0, d1, d2) -> (d0, d2)>

@@ -175,8 +175,8 @@ def softmax_16(X, Y):
     tl.store(Y + r[:, None] * 16 + r[None, :], (e * (1.0 / tl.sum(e, axis=1))[:, None]).to(tl.bfloat16))
 
 
-# A softmax over 20 of 32 columns: the load is masked (other = -inf), filled with 0 by the host because the subtraction
-# reads it too, so the max reads an add mask and the sum's exp reads one on its input (not a multiply after it).
+# A softmax over 20 of 32 columns: the load is masked (other = -inf), and the host writes -inf into the tile's 12 masked
+# columns. The row max skips them, x - max keeps -inf there (under add_rounding="rne" too), and exp turns it into +0.
 @triton.jit
 def softmax_masked_20(X, Y):
     r = tl.arange(0, 32)

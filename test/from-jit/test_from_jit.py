@@ -169,12 +169,27 @@ def _dot(a, b):
     return a.float() @ b.float()
 
 
+def _softmax_20(x):
+    """softmax_masked_20's output: a softmax over each row's first 20 columns; the masked store leaves the rest 0."""
+    import torch
+    out = torch.zeros(32, 32)
+    out[:, :20] = torch.softmax(x.float()[:, :20], 1)
+    return out
+
+
 LAUNCHES = [
     launch("matmul_relu", kernels.matmul_relu, (1, ), lambda: (fp8(32, 32), fp8(32, 32)),
            lambda a, b: _dot(a, b).relu(), lambda torch: torch.zeros(32, 32), tolerance=0.03, matmul_unit="mxu0"),
     # x + x is exact in BF16, so the default exact add (add_rounding="rne") must match torch bit for bit.
     launch("add_64x16", kernels.add_64x16, (1, ), lambda: (bf16(64, 16), ), lambda x: x.float() * 2,
            lambda torch: torch.zeros(64, 16, dtype=torch.bfloat16)),
+    # The masked lanes load as -inf and meet the subtraction x - max: an exact add that dropped the infinity would give
+    # NaN there and zeros everywhere. exp and the reciprocal are tables, hence the tolerance (measured 0.0021 under rne,
+    # 0.0041 under truncate, of a largest value near 0.65).
+    launch("softmax_masked_20", kernels.softmax_masked_20, (1, ), lambda: (bf16(32, 32), ), _softmax_20,
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03),
+    launch("softmax_masked_20 truncate", kernels.softmax_masked_20, (1, ), lambda: (bf16(32, 32), ), _softmax_20,
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03, add_rounding="truncate"),
     launch("matmul_grid 64x64 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 64)), _dot,
            lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, N=64, matmul_unit="mxu0"),
     launch("matmul_grid 64x48 on (2,2)", kernels.matmul_grid, (2, 2), lambda: (fp8(64, 64), fp8(64, 48)), _dot,

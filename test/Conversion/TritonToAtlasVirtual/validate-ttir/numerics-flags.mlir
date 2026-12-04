@@ -290,6 +290,21 @@ module {
 
 // -----
 
+// An infinity added to data: the exact add gives the IEEE result there, so the add's own record is inside its domain;
+// hw/float.nan still reports the constant, whose user is not a max or min.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: domain = true, id = "hw/float.nan"
+// CHECK-SAME: {count = 1 : i64, id = "torch/arith.addf:bf16.result@add_rounding=rne"
+module {
+  tt.func @inf_plus_data(%a: tensor<32x32xbf16>) {
+    %inf = arith.constant dense<0xFF80> : tensor<32x32xbf16>
+    %s = arith.addf %a, %inf : tensor<32x32xbf16>
+    tt.return
+  }
+}
+
+// -----
+
 // The same through a masked load: the pad reaches exp (a masked softmax).
 // CHECK-LABEL: module attributes
 // CHECK-SAME: domain = true, id = "hw/float.nan"

@@ -90,11 +90,12 @@ refuses an op because PyTorch, atlas-mlir or atlascc computes it differently. Th
 op is a compile error that names it.
 
 The default, `add_rounding="rne"`, rounds each BF16 add or subtract once to the nearest BF16, ties to even, as PyTorch
-does. The vector unit's add truncates, so each such add becomes a 55-instruction exact add (from atlas-mlir's
-`qualified_rne_add.py`), about 1.7 times the cycles of a one-add kernel on the performance model. It is exact when each
-input is a signed zero or has magnitude in [2^-32, 2^32]; the manifest marks a constant outside that range.
+does. The vector unit's add truncates, so each such add becomes a 59-instruction exact add (atlas-mlir's
+`qualified_rne_add.py`, plus four instructions for infinity and NaN), about 1.7 times the cycles of a one-add kernel on
+the performance model. It is exact when each input is a signed zero or has magnitude in [2^-32, 2^32], and gives the
+IEEE result for an infinity or NaN; the manifest marks a finite constant outside that range.
 `add_rounding="truncate"` keeps the one vector add. At the pinned atlas-mlir, a few kernels under `rne` (such as
-a 16x16 softmax) stop in its register allocation with "needs MREG bank N twice in one cycle": its coloring can give
+a row sum plus a bias) stop in its register allocation with "needs MREG bank N twice in one cycle": its coloring can give
 two operands of one instruction the same register bank.
 
 The numerics spec, `include/triton-atlas/Target/Numerics/Numerics.td`, states each op's meaning as TableGen rule

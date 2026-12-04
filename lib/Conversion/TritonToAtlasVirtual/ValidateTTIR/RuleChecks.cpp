@@ -157,6 +157,12 @@ FailureOr<bool> outsideRuleDomain(Operation *op, StringRef rule,
   std::optional<ttatlas::numerics::Rule> id = ttatlas::numerics::findRule(rule);
   if (!id)
     return false;
+  // The exact add gives IEEE's result for an infinite or NaN operand, as
+  // torch does; its Inputs bound the finite values only. hw/float.nan still
+  // reports such a constant.
+  bool nonFiniteOk =
+      rule == TTATLAS_RULE(torch_arith_addf_bf16_result_add_rounding_rne) ||
+      rule == TTATLAS_RULE(torch_arith_subf_bf16_result_add_rounding_rne);
   for (const ttatlas::numerics::InputRange &range :
        ttatlas::numerics::kInputRanges) {
     if (range.rule != *id)
@@ -171,7 +177,7 @@ FailureOr<bool> outsideRuleDomain(Operation *op, StringRef rule,
     }
     arith::ConstantOp constant = constantBehind(op->getOperand(range.operand));
     if (constant && anyFloat(constant.getValue(), [&](const APFloat &x) {
-          return !inRange(range, x);
+          return !(nonFiniteOk && !x.isFinite()) && !inRange(range, x);
         }))
       return true;
   }
