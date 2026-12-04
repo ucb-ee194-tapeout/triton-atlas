@@ -39,6 +39,11 @@ npu = ["torch==2.15.*"]
 [project.entry-points."triton.backends"]
 atlas = "triton_atlas_backend"
 
+# How torch.compile(backend="atlas") finds us (torch 2.15.0 torch/_dynamo/backends/registry.py:179-188). Only that module
+# imports torch, so the plugin still loads without it.
+[project.entry-points.torch_dynamo_backends]
+atlas = "triton_atlas_backend.inductor:atlas_backend"
+
 # Style settings from triton v3.9.0 pyproject.toml.
 [tool.yapf]
 based_on_style = "pep8"
