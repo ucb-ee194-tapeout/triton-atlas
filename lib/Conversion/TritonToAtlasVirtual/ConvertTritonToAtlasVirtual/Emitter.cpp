@@ -8,12 +8,16 @@
 // A value's tiles are cells. A pack gives one pending input cell per slot; the
 // virtual_input is emitted when a consumer first needs the tile and reused
 // after. Slices and reshapes only move cells around. A K chain's matmuls are
-// emitted together at its last matmul, so the MXU ops stay contiguous.
+// emitted together at its last matmul, so the MXU ops stay contiguous. With
+// keep_k_loop, K chains of input tiles become run-time loops instead (KLoops.h
+// plans them; emitLoop builds them).
 #include "Emitter.h"
+#include "KLoops.h"
 
 #include "Atlas/AtlasOps.h"
 #include "Atlas/AtlasTypes.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
@@ -48,9 +52,10 @@ constexpr unsigned kBF16InputWords = 16, kFP8InputWords = 11, kOutputWords = 15;
 
 // One tile (or one 32-vector). Pending: a slot not yet read. Splat: every
 // element is `bits`. Ready: an Atlas value. ChainMid: a K chain's matmul that
-// is not the last one yet.
+// is not the last one yet. Looped: the matmul of a keep_k_loop chain, until its
+// loop is emitted (the last step's cell then becomes Ready).
 struct Cell {
-  enum Kind { Pending, Splat, Ready, ChainMid } kind = Ready;
+  enum Kind { Pending, Splat, Ready, ChainMid, Looped } kind = Ready;
   SlotAttr slot;
   uint16_t bits = 0;
   Value value;
@@ -136,9 +141,15 @@ struct Emitter {
   DenseMap<uint16_t, Value> splatValues;
   Type stateType, bf16Type, fp8Type;
 
-  Emitter(FuncOp source, SlotTables &tables)
+  // keep_k_loop: the loops planned for the body, and the cell of each looped
+  // matmul's result.
+  bool keepKLoop;
+  KLoopPlan plan;
+  DenseMap<Operation *, unsigned> loopedCell;
+
+  Emitter(FuncOp source, SlotTables &tables, bool keepKLoop)
       : source(source), tables(tables), builder(source),
-        context(source.getContext()) {
+        context(source.getContext()), keepKLoop(keepKLoop) {
     stateType = atlas::VirtualStateType::get(context);
     bf16Type = atlas::VirtualBF16Type::get(context);
     fp8Type = atlas::VirtualFP8Type::get(context);
@@ -212,6 +223,17 @@ struct Emitter {
                         "tile per compute value)");
   }
 
+  // Records the slot of a pending cell as an input; two different slots may not
+  // share an index.
+  LogicalResult registerInput(Operation *user, const Cell &cell) {
+    int32_t index = cell.slot.getIndex();
+    auto [entry, inserted] = tables.inputs.emplace(index, cell.slot);
+    if (!inserted && entry->second != cell.slot)
+      return reject(user,
+                    "two different slots share input index " + Twine(index));
+    return success();
+  }
+
   // The Atlas value of a cell, emitting its input or splat the first time.
   FailureOr<Value> materialize(Operation *user, unsigned id) {
     Cell cell = cells[id];
@@ -222,6 +244,9 @@ struct Emitter {
       return reject(
           user,
           "a K-chain value is used before the chain ends (mid-chain consumer)");
+    case Cell::Looped:
+      return reject(user, "keep_k_loop: this K-chain value is used before its "
+                          "loop is emitted (a partial sum used mid-chain)");
     case Cell::Splat: {
       Value &known = splatValues[cell.bits];
       if (!known)
@@ -232,10 +257,8 @@ struct Emitter {
     }
     case Cell::Pending: {
       int32_t index = cell.slot.getIndex();
-      auto [entry, inserted] = tables.inputs.emplace(index, cell.slot);
-      if (!inserted && entry->second != cell.slot)
-        return reject(user,
-                      "two different slots share input index " + Twine(index));
+      if (failed(registerInput(user, cell)))
+        return failure();
       Value &known = inputValues[index];
       if (!known) {
         Operation *input = cell.fp8 ? make<atlas::VirtualInputFP8Op>(
@@ -1212,9 +1235,33 @@ struct Emitter {
     return success();
   }
 
+  // Whether a matmul's weight is B[n,k] (true) or B[k,n] (false); any other
+  // indexing map is a rejection.
+  FailureOr<bool> weightIsNK(linalg::MatmulOp step) {
+    SmallVector<AffineMap> maps = step.getIndexingMapsArray();
+    bool weightNK = isMap(maps[1], {1, 2});
+    if (!isMap(maps[0], {0, 2}) || !(weightNK || isMap(maps[1], {2, 1})) ||
+        !isMap(maps[2], {0, 1}))
+      return reject(
+          step,
+          "a matmul whose indexing maps are not A[m,k] x B[k,n] or B[n,k]");
+    return weightNK;
+  }
+
   // A K chain is its matmuls linked through their accumulator. Its matmuls are
   // emitted together at the last one.
   LogicalResult matmul(linalg::MatmulOp op) {
+    if (auto planned = plan.steps.find(op); planned != plan.steps.end()) {
+      Cell looped;
+      looped.kind = Cell::Looped;
+      setSingle(op.getResult(0), looped);
+      loopedCell[op] = tiles[op.getResult(0)].cells.front();
+      if (auto at = plan.emitAt.find(op); at != plan.emitAt.end())
+        for (unsigned loop : at->second)
+          if (failed(emitLoop(plan.loops[loop])))
+            return failure();
+      return success();
+    }
     Value result = op.getResult(0);
     SmallVector<Operation *> successors;
     bool otherUse = false;
@@ -1267,13 +1314,9 @@ struct Emitter {
     // stay contiguous.
     SmallVector<Value> activations, weights;
     for (linalg::MatmulOp step : chain) {
-      SmallVector<AffineMap> maps = step.getIndexingMapsArray();
-      bool weightNK = isMap(maps[1], {1, 2});
-      if (!isMap(maps[0], {0, 2}) || !(weightNK || isMap(maps[1], {2, 1})) ||
-          !isMap(maps[2], {0, 1}))
-        return reject(
-            step,
-            "a matmul whose indexing maps are not A[m,k] x B[k,n] or B[n,k]");
+      FailureOr<bool> weightNK = weightIsNK(step);
+      if (failed(weightNK))
+        return failure();
       FailureOr<unsigned> a = tile(step, step.getInputs()[0]),
                           b = tile(step, step.getInputs()[1]);
       if (failed(a) || failed(b))
@@ -1288,7 +1331,7 @@ struct Emitter {
         return failure();
       // The MXU takes B as [n,k]; a [k,n] tile goes through the XLU first.
       Value tileValue = *weight;
-      if (!weightNK)
+      if (!*weightNK)
         tileValue = make<atlas::VirtualXLUTransposeOp>(step->getLoc(),
                                                        {fp8Type}, {tileValue})
                         .getResult();
@@ -1340,6 +1383,260 @@ struct Emitter {
                              .getOperation();
     state = readout->getResult(0);
     setSingle(result, ready(readout->getResult(1)));
+    return success();
+  }
+
+  // An operand's slot indices over the steps: first index and the step.
+  struct Stream {
+    int64_t first = 0, stride = 0;
+    unsigned firstCell = 0;
+  };
+  struct ChainInfo {
+    bool weightNK = true;
+    Stream a, w;
+    Value seed;
+  };
+
+  // The analysis half of a loop: records each chain's rule and checks every
+  // step (one weight layout, input-tile operands, a fixed slot step per K
+  // step). Emits no IR op; emitLoop fills in the seeds.
+  FailureOr<SmallVector<ChainInfo>> analyzeLoop(const KLoop &loop) {
+    SmallVector<ChainInfo> info;
+    for (ArrayRef<linalg::MatmulOp> chain : loop.chains) {
+      // The rule first, so a refused unit stops before any op.
+      if (failed(recordMatmulRule(chain.front())))
+        return failure();
+      ChainInfo &entry = info.emplace_back();
+      for (auto [index, stepOp] : llvm::enumerate(chain)) {
+        linalg::MatmulOp step = stepOp;
+        FailureOr<bool> weightNK = weightIsNK(step);
+        if (failed(weightNK))
+          return failure();
+        if (index == 0)
+          entry.weightNK = *weightNK;
+        else if (*weightNK != entry.weightNK)
+          return reject(step, "keep_k_loop: a K chain whose steps lay out the "
+                              "weight differently");
+        for (auto [operand, stream] :
+             {std::pair<Value, Stream *>{step.getInputs()[0], &entry.a},
+              {step.getInputs()[1], &entry.w}}) {
+          FailureOr<unsigned> id = tile(step, operand);
+          if (failed(id))
+            return failure();
+          const Cell &cell = cells[*id];
+          if (cell.kind != Cell::Pending || !cell.fp8)
+            return reject(step, "keep_k_loop: a K-chain operand is computed on "
+                                "the device, not an input tile, so the loop "
+                                "can't load it by address");
+          if (failed(registerInput(step, cell)))
+            return failure();
+          int64_t slot = cell.slot.getIndex();
+          if (index == 0) {
+            stream->first = slot;
+            stream->firstCell = *id;
+          } else if (index == 1) {
+            stream->stride = slot - stream->first;
+          } else if (slot != stream->first + index * stream->stride) {
+            return reject(step, "keep_k_loop: a K-chain operand's slot index "
+                                "does not move by a fixed step per K step");
+          }
+        }
+      }
+    }
+    return info;
+  }
+
+  // One keep_k_loop group as a loop over K: the T chains of `loop` (K steps
+  // each) run one K step per iteration, as in unrolling: weight load, push of
+  // the carried BF16 partial, accumulate, readout. The loop carries the
+  // counter, one byte offset per distinct slot stride and the T partials; no
+  // MXU handle crosses a block edge. Each operand tile is DMA-loaded from its
+  // slot (slot i of the inputs is at input base + i * kSlotBytes), so an
+  // operand must be an input tile whose slot index moves by a fixed step per K
+  // step.
+  //
+  // Address form. atlas-hw: atlas-mlir@79fd101, measured with hand-written
+  // virtual-IR loops (not in this repo). Carrying one i32 pointer per operand
+  // stream failed at 12 streams ("insufficient non-spillable working
+  // registers"; 10 streams plus the W stream compiled). One carried byte offset
+  // per distinct slot stride, with each address rebuilt in the body as
+  // constant + offset, compiled 16 streams x 16 carried tiles. 28 carried BF16
+  // tiles per loop compiled (kMaxLoopTiles) and matched the unrolled form on
+  // penguin-perfmodel@bb2d5cd --features rtl-numerics.
+  LogicalResult emitLoop(const KLoop &loop) {
+    const auto &chains = loop.chains;
+    Operation *at = chains.front().back();
+    Location loc = at->getLoc();
+    int64_t steps = chains.front().size();
+    std::optional<int64_t> base =
+        inputDramBase(source->getParentOfType<ModuleOp>());
+    if (!base)
+      return reject(at, "ttatlas.dram_base must be i64");
+    FailureOr<SmallVector<ChainInfo>> analyzed = analyzeLoop(loop);
+    if (failed(analyzed))
+      return failure();
+    SmallVector<ChainInfo> info = std::move(*analyzed);
+
+    // Everything stateful or shared that the loop reads is emitted before it:
+    // loop-invariant operands (stride 0) and the seeds.
+    DenseMap<int64_t, Value> invariant;
+    for (auto [chain, entry] : llvm::zip(chains, info)) {
+      for (Stream *stream : {&entry.a, &entry.w}) {
+        if (stream->stride != 0 || invariant.count(stream->first))
+          continue;
+        FailureOr<Value> value = materialize(chain.front(), stream->firstCell);
+        if (failed(value))
+          return failure();
+        invariant[stream->first] = *value;
+      }
+      linalg::MatmulOp first = chain.front();
+      FailureOr<unsigned> seed = tile(first, first.getOutputs()[0]);
+      if (failed(seed))
+        return failure();
+      Cell seedCell = cells[*seed];
+      if (seedCell.fp8)
+        return reject(first, "a matmul's accumulator must be a BF16 tile");
+      // A +0 or -0 splat is a reset today; here it seeds a +0 tile. The
+      // unrolled path lowers a zero-splat seed to virtual_mxu_reset, which
+      // starts from +0 whatever the splat's sign, so the loop pushes +0 to get
+      // the same bits.
+      if (seedCell.kind == Cell::Splat &&
+          (seedCell.bits == kZero || seedCell.bits == kNegZero))
+        seed = addCell(splat(kZero));
+      FailureOr<Value> value = materialize(first, *seed);
+      if (failed(value))
+        return failure();
+      entry.seed = *value;
+    }
+    SmallVector<int64_t> strides;
+    for (ChainInfo &entry : info)
+      for (int64_t stride : {entry.a.stride, entry.w.stride})
+        if (stride != 0 && !llvm::is_contained(strides, stride))
+          strides.push_back(stride);
+
+    // Blocks: entry -> header -> (body -> header | exit).
+    Type i32 = builder.getI32Type();
+    SmallVector<Type> carried{stateType, i32};
+    carried.append(strides.size(), i32);
+    carried.append(chains.size(), bf16Type);
+    SmallVector<Type> exitTypes{stateType};
+    exitTypes.append(chains.size(), bf16Type);
+    Block *entry = builder.getInsertionBlock();
+    Region *region = entry->getParent();
+    Block *header =
+        builder.createBlock(region, region->end(), carried,
+                            SmallVector<Location>(carried.size(), loc));
+    Block *body =
+        builder.createBlock(region, region->end(), {stateType}, {loc});
+    Block *exit =
+        builder.createBlock(region, region->end(), exitTypes,
+                            SmallVector<Location>(exitTypes.size(), loc));
+
+    auto constant = [&](int64_t value) {
+      ++words;
+      return arith::ConstantOp::create(
+                 builder, loc,
+                 builder.getI32IntegerAttr(static_cast<int32_t>(value)))
+          .getResult();
+    };
+    auto branch = [&](Block *to, ValueRange args) {
+      ++words;
+      cf::BranchOp::create(builder, loc, to, args);
+    };
+    auto add = [&](Value lhs, Value rhs) {
+      ++words;
+      return arith::AddIOp::create(builder, loc, lhs, rhs).getResult();
+    };
+
+    builder.setInsertionPointToEnd(entry);
+    SmallVector<Value> initial{state, constant(0)};
+    for (size_t i = 0; i < strides.size(); ++i)
+      initial.push_back(constant(0));
+    for (ChainInfo &entryInfo : info)
+      initial.push_back(entryInfo.seed);
+    branch(header, initial);
+
+    builder.setInsertionPointToStart(header);
+    Value headerState = header->getArgument(0),
+          counter = header->getArgument(1);
+    Value more = arith::CmpIOp::create(builder, loc, arith::CmpIPredicate::ult,
+                                       counter, constant(steps));
+    ++words;
+    SmallVector<Value> done{headerState};
+    for (size_t i = 0; i < chains.size(); ++i)
+      done.push_back(header->getArgument(2 + strides.size() + i));
+    ++words;
+    cf::CondBranchOp::create(builder, loc, more, body, ValueRange{headerState},
+                             exit, done);
+
+    // The body: one K step of every chain. A stream is loaded before its first
+    // use and shared by the chains that read it.
+    builder.setInsertionPointToStart(body);
+    state = body->getArgument(0);
+    Value bytes = constant(mlir::atlas::kAtlasRegisterBytes);
+    std::map<std::pair<int64_t, int64_t>, Value> loaded;
+    auto stream = [&](const Stream &s) -> Value {
+      if (s.stride == 0)
+        return invariant[s.first];
+      Value &known = loaded[{s.first, s.stride}];
+      if (!known) {
+        unsigned slot = llvm::find(strides, s.stride) - strides.begin();
+        int64_t address = *base + s.first * ttatlas::target::kSlotBytes;
+        Value where = add(constant(address), header->getArgument(2 + slot));
+        Operation *load = make<atlas::VirtualDMALoadFP8Op>(
+                              loc, {stateType, fp8Type}, {state, where, bytes})
+                              .getOperation();
+        words += kFP8InputWords - 1;
+        state = load->getResult(0);
+        known = load->getResult(1);
+      }
+      return known;
+    };
+    int32_t unit = mxuUnit(at);
+    Type weightType = atlas::VirtualMXUWeightType::get(context, unit),
+         accType = atlas::VirtualMXUAccType::get(context, unit);
+    SmallVector<Value> partials;
+    for (auto [index, entryInfo] : llvm::enumerate(info)) {
+      Value activation = stream(entryInfo.a), weight = stream(entryInfo.w);
+      if (!entryInfo.weightNK)
+        weight = make<atlas::VirtualXLUTransposeOp>(loc, {fp8Type}, {weight})
+                     .getResult();
+      Operation *loadWeight = make<atlas::VirtualMXULoadWeightOp>(
+                                  loc, {stateType, weightType}, {state, weight},
+                                  {named("unit", unit)})
+                                  .getOperation();
+      Operation *push = make<atlas::VirtualMXULoadAccBF16Op>(
+                            loc, {stateType, accType},
+                            {loadWeight->getResult(0),
+                             header->getArgument(2 + strides.size() + index)},
+                            {named("unit", unit)})
+                            .getOperation();
+      Operation *mxu = make<atlas::VirtualMXUAccumulateOp>(
+                           loc, {stateType, accType},
+                           {push->getResult(0), activation,
+                            loadWeight->getResult(1), push->getResult(1)})
+                           .getOperation();
+      Operation *readout = make<atlas::VirtualMXUReadoutBF16Op>(
+                               loc, {stateType, bf16Type},
+                               {mxu->getResult(0), mxu->getResult(1)})
+                               .getOperation();
+      state = readout->getResult(0);
+      partials.push_back(readout->getResult(1));
+    }
+    SmallVector<Value> next{state, add(counter, constant(1))};
+    for (auto [slot, stride] : llvm::enumerate(strides))
+      next.push_back(add(header->getArgument(2 + slot),
+                         constant(stride * ttatlas::target::kSlotBytes)));
+    next.append(partials);
+    branch(header, next);
+
+    // After the loop: the state and each chain's result come from the exit
+    // block. Cells are shared by id through slices, so the last step's cell is
+    // updated in place.
+    builder.setInsertionPointToStart(exit);
+    state = exit->getArgument(0);
+    for (auto [index, chain] : llvm::enumerate(chains))
+      cells[loopedCell[chain.back()]] = ready(exit->getArgument(1 + index));
     return success();
   }
 
@@ -1435,6 +1732,8 @@ struct Emitter {
                    "pass 7 needs one defined, single-block, void tt.func");
       return failure();
     }
+    if (keepKLoop)
+      plan = planKLoops(source.getBody().front());
     auto function =
         func::FuncOp::create(builder, source.getLoc(), source.getName(),
                              FunctionType::get(context, {}, {stateType}));
@@ -1464,8 +1763,9 @@ struct Emitter {
 
 } // namespace
 
-FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables) {
-  return Emitter(source, tables).run();
+FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables,
+                                          bool keepKLoop) {
+  return Emitter(source, tables, keepKLoop).run();
 }
 
 } // namespace mlir::triton

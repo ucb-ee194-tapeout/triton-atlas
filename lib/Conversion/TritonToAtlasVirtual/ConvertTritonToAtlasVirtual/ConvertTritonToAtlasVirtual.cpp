@@ -54,6 +54,9 @@ LogicalResult applyBackendOptions(ModuleOp module) {
 
 struct ConvertTritonToAtlasVirtual
     : impl::ConvertTritonToAtlasVirtualBase<ConvertTritonToAtlasVirtual> {
+  // Takes ConvertTritonToAtlasVirtualOptions (keep-k-loop).
+  using ConvertTritonToAtlasVirtualBase::ConvertTritonToAtlasVirtualBase;
+
   void runOnOperation() override {
     ModuleOp module = getOperation();
     if (failed(applyBackendOptions(module)))
@@ -72,7 +75,9 @@ struct ConvertTritonToAtlasVirtual
             rewriter, generic); // a generic with no named form stays as it is
       }
       SlotTables tables;
-      FailureOr<func::FuncOp> converted = emitAtlasFunction(function, tables);
+      auto tag = module->getAttrOfType<BoolAttr>(ttatlas::kKeepKLoop);
+      FailureOr<func::FuncOp> converted = emitAtlasFunction(
+          function, tables, keepKLoop || (tag && tag.getValue()));
       if (failed(converted) || failed(attachKernelMetadata(*converted, tables)))
         return signalPassFailure();
       function.erase();

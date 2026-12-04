@@ -182,6 +182,16 @@ llvm::json::Object numericsJson(ModuleOp module) {
 
 } // namespace
 
+std::optional<int64_t> inputDramBase(ModuleOp module) {
+  Attribute attr = module->getAttr(ttatlas::kDramBase);
+  if (!attr)
+    return ttatlas::target::kDefaultDramBase;
+  auto integer = dyn_cast<IntegerAttr>(attr);
+  if (!integer || !integer.getType().isSignlessInteger(64))
+    return std::nullopt;
+  return integer.getInt();
+}
+
 LogicalResult attachKernelMetadata(func::FuncOp function,
                                    const SlotTables &tables) {
   auto fail = [&](const Twine &reason) {
@@ -198,13 +208,10 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return fail("placement needs at least one input and one output slot");
 
   ModuleOp module = function->getParentOfType<ModuleOp>();
-  int64_t base = ttatlas::target::kDefaultDramBase;
-  if (Attribute attr = module->getAttr(ttatlas::kDramBase)) {
-    auto integer = dyn_cast<IntegerAttr>(attr);
-    if (!integer || !integer.getType().isSignlessInteger(64))
-      return fail("ttatlas.dram_base must be i64");
-    base = integer.getInt();
-  }
+  std::optional<int64_t> inputBase = inputDramBase(module);
+  if (!inputBase)
+    return fail("ttatlas.dram_base must be i64");
+  int64_t base = *inputBase;
   if (base < 0 || base > 0xffffffffLL ||
       tables.inputs.size() >
           (0x100000000ULL - base) / ttatlas::target::kSlotBytes)

@@ -727,7 +727,7 @@ Sources: [`hw/math.tanh:bf16.result#hw`](#source-hwmathtanhbf16resulthw) (hw) ·
 |---|---|
 | Status | implemented |
 | Meaning | iterations run in program order; loop-carried float values are never reassociated across iterations |
-| Lowering | the loop body unrolled or iterated in program order. |
+| Lowering | the loop body unrolled or iterated in program order; with `keep_k_loop` a `tl.dot` K chain is iterated at run time, reading out and pushing its BF16 partial each K32 step (the bits unrolling gives). |
 | Domain | loops with compile-time trip counts; runtime control flow is refused by pass 1. |
 
 Sources: [`triton-atlas/scf.for.result#triton`](#source-triton-atlasscfforresulttriton) (triton) · [`triton-atlas/no-unreported-numerics`](#source-triton-atlasno-unreported-numerics) (triton-atlas)

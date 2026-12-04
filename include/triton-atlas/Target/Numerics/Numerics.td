@@ -1365,7 +1365,7 @@ def R_triton_atlas_scf_for_result : Rule {  // triton-atlas/scf.for.result
   let Authority = Auth_triton_atlas;
   let Status = "implemented";
   let Meaning = [{iterations run in program order; loop-carried float values are never reassociated across iterations}];
-  let Lowering = [{the loop body unrolled or iterated in program order.}];
+  let Lowering = [{the loop body unrolled or iterated in program order; with `keep_k_loop` a `tl.dot` K chain is iterated at run time, reading out and pushing its BF16 partial each K32 step (the bits unrolling gives).}];
   let Domain = [{loops with compile-time trip counts; runtime control flow is refused by pass 1.}];
   let Because = [S_triton_atlas_scf_for_result_by_triton, S_triton_atlas_no_unreported_numerics];
 }

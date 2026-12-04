@@ -10,6 +10,7 @@
 #include "triton/Dialect/Triton/IR/Dialect.h"
 
 #include <map>
+#include <optional>
 
 namespace mlir::triton {
 
@@ -22,7 +23,14 @@ struct SlotTables {
 // Builds the Atlas function for `source` before `source` in its module, and
 // fills `tables`. On a rejection it has emitted the named error and returns
 // failure; `source` is specialized first, so it may change either way.
-FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables);
+// With `keepKLoop`, K chains of input tiles become run-time loops.
+FailureOr<func::FuncOp> emitAtlasFunction(FuncOp source, SlotTables &tables,
+                                          bool keepKLoop);
+
+// The DRAM address of input slot 0: the module's ttatlas.dram_base, or the
+// default. Empty when the tag is not an i64. Slot i is at base + i *
+// kSlotBytes.
+std::optional<int64_t> inputDramBase(ModuleOp module);
 
 // Adds the DRAM bases and ttatlas.kernel (JSON, schema v5) to `function`.
 LogicalResult attachKernelMetadata(func::FuncOp function,
