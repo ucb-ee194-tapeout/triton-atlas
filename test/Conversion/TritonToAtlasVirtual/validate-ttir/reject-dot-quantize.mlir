@@ -94,3 +94,34 @@ module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_s
     tt.return
   }
 }
+
+// -----
+
+// A dot whose operands are E4M3 values cast to BF16 is an FP8 dot (normalize/fp8-load-fold.mlir), so an entry naming
+// it names no BF16 dot.
+// CHECK: error: atlas: unsupported builtin.module: dot_fp8_scales names loc k.py:5:5, which is no BF16 tt.dot
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:5:5\22, \22s_x\22: 0, \22s_w\22: 0}]"} {
+  tt.func @entry_for_fp8_up(%x: tensor<32x32xf8E4M3FN>, %w: tensor<32x32xf8E4M3FN>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %x32 = tt.fp_to_fp %x : tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %xb = arith.truncf %x32 : tensor<32x32xf32> to tensor<32x32xbf16>
+    %w32 = tt.fp_to_fp %w : tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %wb = arith.truncf %w32 : tensor<32x32xf32> to tensor<32x32xbf16>
+    %d = tt.dot %xb, %wb, %zero : tensor<32x32xbf16> * tensor<32x32xbf16> -> tensor<32x32xf32> loc("k.py":5:5)
+    tt.return
+  }
+}
+
+// -----
+
+// An E4M3 operand cast up (an FP8 operand) beside a computed BF16 operand: one dot can't mix them.
+// CHECK: k.py:6:6: error: atlas: unsupported tt.dot: multiplies FP8 and BF16 operands; dot_bf16_operands = quantize_fp8 needs both BF16
+module attributes {ttatlas.dot_bf16_operands = "quantize_fp8", ttatlas.dot_fp8_scales = "[{\22loc\22: \22k.py:6:6\22, \22s_x\22: 0, \22s_w\22: 0}]"} {
+  tt.func @fp8_up_beside_bf16(%x: tensor<32x32xf8E4M3FN>, %w: tensor<32x32xbf16>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %x32 = tt.fp_to_fp %x : tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %xb = arith.truncf %x32 : tensor<32x32xf32> to tensor<32x32xbf16>
+    %d = tt.dot %xb, %w, %zero : tensor<32x32xbf16> * tensor<32x32xbf16> -> tensor<32x32xf32> loc("k.py":6:6)
+    tt.return
+  }
+}

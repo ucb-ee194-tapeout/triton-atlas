@@ -144,6 +144,16 @@ def matmul_64(A, Bm, C):
     tl.store(C + off, tl.dot(tl.load(A + off), tl.load(Bm + off)).to(tl.bfloat16))
 
 
+# Inductor's linear on FP8 graph inputs: both operands cast to f32 and then BF16, the weight ([N][K]) transposed.
+# Pass 2 removes the casts, so the dot reads the FP8 values and the XLU transposes the weight as FP8.
+@triton.jit
+def fp8_cast_up_linear(X, W, Y):
+    r = tl.arange(0, 32)
+    x = tl.load(X + r[:, None] * 32 + r[None, :]).to(tl.float32).to(tl.bfloat16)
+    w = tl.load(W + r[:, None] * 32 + r[None, :]).to(tl.float32).to(tl.bfloat16)
+    tl.store(Y + r[:, None] * 32 + r[None, :], tl.dot(x, tl.trans(w)).to(tl.bfloat16))
+
+
 # A 64x32 @ 32x32 dot + ReLU: 2 row tiles, no K split.
 @triton.jit
 def matmul_relu_64x32(A, Bm, C):

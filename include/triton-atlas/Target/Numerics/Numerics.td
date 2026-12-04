@@ -236,6 +236,7 @@ def Site_arith_truncf_f32_bf16 : Site<"arith.truncf:f32->bf16", "arith.truncf", 
 def Site_tt_fp_to_fp_bf16_f32 : Site<"tt.fp_to_fp:bf16->f32", "tt.fp_to_fp", 1>;
 def Site_tt_fp_to_fp_f32_bf16 : Site<"tt.fp_to_fp:f32->bf16", "tt.fp_to_fp", 1>;
 def Site_tt_fp_to_fp_bf16_f8 : Site<"tt.fp_to_fp:bf16->f8", "tt.fp_to_fp", 1>;
+def Site_tt_fp_to_fp_f8_f32 : Site<"tt.fp_to_fp:f8->f32", "tt.fp_to_fp", 1>;
 def Site_tt_reduce_addf_bf16 : Site<"tt.reduce:addf:bf16", "tt.reduce", 1>;
 def Site_tt_reduce_addf_f32 : Site<"tt.reduce:addf:f32", "tt.reduce", 1>;
 def Site_tt_reduce_maximumf_bf16 : Site<"tt.reduce:maximumf:bf16", "tt.reduce", 1>;
@@ -1428,6 +1429,20 @@ def R_triton_atlas_tt_fp_to_fp_bf16_f8_result : Rule {  // triton-atlas/tt.fp_to
   let Note = [{How atlascc quantizes activations (host or device PACK) is not checked, so no atlascc difference is stated.}];
   let See = ["hw/vpack.bf16.fp8.result"];
   let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir, S_triton_atlas_fp8_activation_cast_form];
+}
+
+def R_triton_atlas_tt_fp_to_fp_f8_f32_result : Rule {  // triton-atlas/tt.fp_to_fp:f8->f32.result
+  let Subject = Site_tt_fp_to_fp_f8_f32;
+  let Authority = Auth_triton_atlas;
+  let Status = "implemented";
+  let Meaning = [{widening is exact, and the BF16 cast that follows is exact too (every E4M3 value is a BF16 value), so the tt.dot reads the E4M3 code itself: an FP8 dot, with no PACK. The MXU reads a code with exponent field 0 as zero and 0x7F/0xFF as +-480 (hw/mxu.e4m3.decode). On codes other than 0x7F and 0xFF this equals a BF16 operand quantized by PACK with scale code 127 (hw/vpack.bf16.fp8.result), which also flushes subnormals to +0.}];
+  let Lowering = [{pass 2 removes the cast and the BF16 cast after it; the dot, or a transpose of its second operand, reads the E4M3 value.}];
+  let Domain = [{an E4M3 value widened to f32, narrowed to BF16 by arith.truncf or tt.fp_to_fp (rtne), every use of the BF16 value a tt.dot operand, through size-1 reshapes and then at most one tt.trans into the second operand. Codes other than 0x7F and 0xFF: codes that arrive as data are not checked. Other uses, E5M2 and an f32 dot are refused.}];
+  let AssumesDomain = 1;
+  let DiffersFromTorch = [{torch decodes the 14 nonzero codes with exponent field 0 as subnormals (down to 2^-9) and 0x7F/0xFF as NaN; the MXU reads the first as zero and the second as +-480.}];
+  let Note = [{No difference from atlascc on the domain: atlascc also hands E4M3 codes to the MXU (atlascc/matmul.fp8.result), and its encoder never emits 0x7F, 0xFF or subnormal codes (export/tt.dot:f8.encoding). None from atlas-mlir either: its FP8 dot reads the same codes. Reading subnormals as zero matches the BF16 path under dot_bf16_operands = quantize_fp8, whose PACK flushes values below 2^-6 to +0, so the fold changes nothing there.}];
+  let See = ["hw/vpack.bf16.fp8.result", "export/tt.dot:f8.encoding", "atlascc/matmul.fp8.result"];
+  let Because = [S_hw_mxu_e4m3_decode, S_triton_atlas_fp8_load_fold];
 }
 
 def R_triton_atlas_arith_truncf_f32_bf16_result : Rule {  // triton-atlas/arith.truncf:f32->bf16.result

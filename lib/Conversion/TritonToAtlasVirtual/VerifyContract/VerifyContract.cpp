@@ -178,7 +178,8 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
   // id and len, pos - 1); a chain's first dot starts from any accumulator,
   // which pass 7 pushes when it is not zero; no constant-trip scf.for; no
   // tt.reshape (pass 1 lets a unit-dimension reshape through, and pass 2
-  // removes it).
+  // removes it); no tt.fp_to_fp from E4M3 (pass 1 accepts one, to f32, only on
+  // the way to tt.dot operands, and pass 2 removes it).
   void checkStage2(ModuleOp module) {
     module.walk([&](Operation *op) {
       if (auto dot = dyn_cast<DotOp>(op)) {
@@ -197,6 +198,10 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
       }
       if (isa<ReshapeOp>(op))
         broken(op, "tt.reshape is left");
+      if (auto cast = dyn_cast<FpToFpOp>(op))
+        if (isa<Float8E4M3FNType>(
+                getElementTypeOrSelf(cast.getSrc().getType())))
+          broken(op, "tt.fp_to_fp from f8E4M3FN is left");
       if (auto loop = dyn_cast<scf::ForOp>(op))
         if (getConstantIntValue(loop.getLowerBound()) &&
             getConstantIntValue(loop.getUpperBound()) &&
