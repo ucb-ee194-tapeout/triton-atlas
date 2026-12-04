@@ -116,7 +116,7 @@ def : SpecVersion<"0.4.0">;
 
 // ---- Options ----
 def add_rounding : Option<"add_rounding", ["truncate", "rne"], "rne",
-    [{How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot and f32 adds retyped to BF16 included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does (not lowered yet, so such an add or sub is refused). It does not cover a tl.sum row reduction: its adds across tiles always truncate, even under rne, and rule triton-atlas/tt.reduce:addf:bf16.result reports that in differs_torch.}]>;
+    [{How a BF16 arith.addf or subf rounds its f32 sum, the bias add after a dot, f32 adds retyped to BF16 and the adds across tiles of a tl.sum row reduction included: truncate is the VPU add, which keeps the upper 16 bits; rne rounds to nearest even, as torch does, with a 55-op VPU sequence per add.}]>;
 def matmul_unit : Option<"matmul_unit", ["mxu1", "mxu0"], "mxu1",
     "which MXU runs each K chain">;
 def exp_clamp : BoolOption<"exp_clamp", "true",
@@ -462,11 +462,13 @@ def R_torch_arith_addf_bf16_result_add_rounding_rne : Rule {  // torch/arith.add
   let When = [Setting<add_rounding, "rne">];
   let Authority = Auth_torch;
   let Replaces = ["torch/arith.addf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a + b is rounded once to the nearest BF16, ties to even, as torch's BF16 add does. Every bias add, residual add and other source add follows this.}];
-  let Lowering = [{not lowered yet: the VPU add truncates; the exact add is a later change.}];
-  let Domain = [{as proven per use for a single VPU op, or signed zero or |x| in [2^-32, 2^32] (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80) for the round-to-nearest correction.}];
+  let Lowering = [{55 VPU ops (qualified_rne_add.py's sequence): the truncating VPU add, the bits it dropped recovered exactly, then one ulp added when they pass half an ulp, ties to even.}];
+  let Domain = [{the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros); NaN, infinity and subnormals are outside. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let AssumesDomain = 1;
-  let Note = [{Until the exact add lands, a kernel with a BF16 add is refused under add_rounding=rne (the default), naming this rule: the VPU add truncates (hw/arith.addf:bf16.result@add_rounding=truncate), so one VPU add would give other bits. An f32 add retyped to BF16 is refused the same way.}];
+  let Note = [{The f32 adds that f32_arithmetic=bf16 retypes to BF16 use this lowering too.}];
+  let Inputs = [Input<0, "mag_pow2", -32, 32>, Input<1, "mag_pow2", -32, 32>];
   let Because = [S_hw_vadd_bf16_result, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
@@ -475,11 +477,13 @@ def R_torch_arith_subf_bf16_result_add_rounding_rne : Rule {  // torch/arith.sub
   let When = [Setting<add_rounding, "rne">];
   let Authority = Auth_torch;
   let Replaces = ["torch/arith.subf:bf16.result"];
+  let Status = "implemented";
   let Meaning = [{a - b is rounded once to the nearest BF16, ties to even, as torch's BF16 sub does.}];
-  let Lowering = [{not lowered yet: the VPU sub truncates; the exact sub is a later change.}];
-  let Domain = [{as proven per use for a single VPU op, or signed zero or |x| in [2^-32, 2^32] (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80) for the round-to-nearest correction.}];
+  let Lowering = [{a multiply by -1, then the 55 VPU ops of torch/arith.addf:bf16.result@add_rounding=rne.}];
+  let Domain = [{the Inputs ranges (BF16 codes 0x2F80..0x4F80 and 0xAF80..0xCF80, and the signed zeros); NaN, infinity and subnormals are outside. A compile-time constant outside them is reported as assumes_domain; data is not checked.}];
   let AssumesDomain = 1;
-  let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. Until the exact add lands, a kernel with a BF16 sub is refused under add_rounding=rne (the default), naming this rule: the VPU sub truncates (hw/arith.subf:bf16.result@add_rounding=truncate), so one VPU sub would give other bits. An f32 sub retyped to BF16 is refused the same way.}];
+  let Note = [{qualified_rne_add.py states the correction for the add; the subtraction a - b is the add a + (-b), whose negation is exact. The f32 subs that f32_arithmetic=bf16 retypes to BF16 use this lowering too.}];
+  let Inputs = [Input<0, "mag_pow2", -32, 32>, Input<1, "mag_pow2", -32, 32>];
   let Because = [S_hw_vadd_bf16_result, S_torch_arith_subf_bf16_result_by_atlas_mlir, S_torch_sub_bf16, S_torch_add_bf16, S_torch_bf16_binary_float_then_round, S_torch_bf16_f32_to_bf16_rne];
 }
 
@@ -982,8 +986,9 @@ def R_triton_atlas_f32_arith_rounded_once : Rule {  // triton-atlas/f32.arith.ro
   let Because = [S_triton_atlas_f32_rounded_once];
 }
 
-def R_triton_atlas_tt_reduce_addf_bf16_result : Rule {  // triton-atlas/tt.reduce:addf:bf16.result
+def R_triton_atlas_tt_reduce_addf_bf16_result_add_rounding_truncate : Rule {  // triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate
   let Subject = Site_tt_reduce_addf_bf16;
+  let When = [Setting<add_rounding, "truncate">];
   let Authority = Auth_triton_atlas;
   let Replaces = ["hw/tt.reduce:addf:bf16.result"];
   let Status = "implemented";
@@ -994,8 +999,25 @@ def R_triton_atlas_tt_reduce_addf_bf16_result : Rule {  // triton-atlas/tt.reduc
   let Note = [{The seed changes one result: a row of all -0 sums to +0, where a sum started from the first tile would give -0. The same lowering serves every row sum, including a softmax denominator, where exp outputs are never -0, so the seed changes no value there.}];
   let Domain = [{every BF16 code.}];
   let DiffersFromTorch = [{a pairwise FP32 tree rounded to BF16 per tile and a truncating add across tiles, instead of torch's f32 reduction order rounded once.}];
-  let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "hw/arith.subf:bf16.result@add_rounding=truncate"];
+  let See = ["hw/arith.addf:bf16.result@add_rounding=truncate", "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=rne"];
   let Because = [S_hw_vredsum_row_bf16_result, S_triton_atlas_authorities_strict, S_triton_atlas_tt_reduce_addf_bf16_result_seed];
+}
+
+def R_triton_atlas_tt_reduce_addf_bf16_result_add_rounding_rne : Rule {  // triton-atlas/tt.reduce:addf:bf16.result@add_rounding=rne
+  let Subject = Site_tt_reduce_addf_bf16;
+  let When = [Setting<add_rounding, "rne">];
+  let Authority = Auth_triton_atlas;
+  let Status = "implemented";
+  let Meaning = [{a row sum is one VPU row sum per 32-lane tile, then the tile sums combined left to right with the exact BF16 add (rounded once to nearest even), starting from a +0 seed tile.}];
+  let Lowering = [{as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate, with each add across tiles lowered as torch/arith.addf:bf16.result@add_rounding=rne (55 VPU ops). The add to the +0 seed stays one VPU add: adding +0 to a BF16 value is exact, so it already rounds to nearest even.}];
+  let Domain = [{every BF16 code within a tile; the tile sums added across tiles must lie in the exact add's domain (each a signed zero or |x| in [2^-32, 2^32]). Data is not checked.}];
+  let AssumesDomain = 1;
+  let DiffersFromAtlasMlir = [{as triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate (atlas-mlir/tt.reduce:addf:bf16.result).}];
+  let DiffersFromAtlascc = [{an f32 tree per tile rounded to BF16, then nearest-even adds across tiles, where atlascc sums on the host and rounds once; its summation order and accumulator are not checked (atlascc/float.result).}];
+  let DiffersFromTorch = [{a pairwise FP32 tree rounded to BF16 per tile and a rounded add across tiles, instead of torch's f32 reduction order rounded once.}];
+  let Note = [{An author who picks add_rounding=rne gets no truncating add inside a row sum. A row of one tile has no add across tiles, so it costs nothing extra.}];
+  let See = ["torch/arith.addf:bf16.result@add_rounding=rne", "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate"];
+  let Because = [S_hw_vredsum_row_bf16_result, S_torch_arith_addf_bf16_result_by_atlas_mlir, S_triton_atlas_authorities_strict, S_triton_atlas_tt_reduce_addf_bf16_result_seed];
 }
 
 def R_triton_atlas_tt_reduce_maximumf_bf16_result : Rule {  // triton-atlas/tt.reduce:maximumf:bf16.result

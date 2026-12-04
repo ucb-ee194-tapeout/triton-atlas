@@ -30,8 +30,7 @@ module attributes {ttatlas.exp_clamp = false} {
 
 // -----
 
-// arith.mulf is the VPU mul. add_rounding = truncate picks the VPU add; the default, rne, is not lowered yet
-// (reject-f32-source.mlir).
+// arith.mulf is the VPU mul. add_rounding = truncate picks the VPU add.
 // CHECK-LABEL: module attributes
 // CHECK-SAME: id = "hw/arith.addf:bf16.result@add_rounding=truncate"
 // CHECK-SAME: id = "hw/arith.mulf:bf16.result"
@@ -87,7 +86,7 @@ module {
 
 // A row sum records the tt.reduce site only, not the arith.addf inside its combiner.
 // CHECK-LABEL: module attributes
-// CHECK-SAME: ttatlas.numerics_rules = [{count = 1 : i64, id = "triton-atlas/tt.reduce:addf:bf16.result", loc = "{{.*}}", site = "tt.reduce:addf:bf16"}]
+// CHECK-SAME: ttatlas.numerics_rules = [{count = 1 : i64, id = "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=rne", loc = "{{.*}}", site = "tt.reduce:addf:bf16"}]
 module {
   tt.func @row_sum(%a: tensor<32x32xbf16>) {
     %r = "tt.reduce"(%a) <{axis = 1 : i32}> ({
@@ -264,7 +263,7 @@ module {
 
 // The five row reductions, one rule per combiner.
 // CHECK-LABEL: module attributes
-// CHECK-SAME: id = "triton-atlas/tt.reduce:addf:bf16.result"
+// CHECK-SAME: id = "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=rne"
 // CHECK-SAME: id = "triton-atlas/tt.reduce:maximumf:bf16.result"
 // CHECK-SAME: id = "triton-atlas/tt.reduce:maxnumf:bf16.result"
 // CHECK-SAME: id = "triton-atlas/tt.reduce:minimumf:bf16.result"

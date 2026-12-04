@@ -2,9 +2,11 @@
 from fractions import Fraction
 import unittest
 
+import random
+
 from reference import (acc_to_fp8, add, bf16, column_sum, deterministic_inputs, fp8, from_fp8, golden_path,
-                       inner_product_dot, matmul_relu, maximum, minimum, mul, mxu0_chain, mxu1_chain, mxu_matmul,
-                       round_bf16, row_sum, sub, systolic_dot, to_fp8, unary)
+                       in_rne_add_domain, inner_product_dot, matmul_relu, maximum, minimum, mul, mxu0_chain, mxu1_chain,
+                       mxu_matmul, qualified_rne_add, rne_add, round_bf16, row_sum, sub, systolic_dot, to_fp8, unary)
 
 
 class ReferenceTest(unittest.TestCase):
@@ -63,6 +65,23 @@ class ReferenceTest(unittest.TestCase):
         # K = 40: the second instruction holds 8 values, then zero codes
         padded = inner_product_dot(a[32:40] + [0] * 24, w[32:40] + [0] * 24, first)
         self.assertEqual(mxu1_chain(a[:40], w[:40]), padded)
+        # a seeded chain continues from the pushed accumulator instead of +0
+        self.assertEqual(mxu1_chain(a, w, 0x3F80),
+                         inner_product_dot(a[32:], w[32:], inner_product_dot(a[:32], w[:32], 0x3F80)))
+
+    def test_rne_add_rounds_once_to_nearest_even(self):
+        # 1 + 2**-8 is a tie: 1.0 is even, so it stays; (1 + 2**-7) + 2**-8 is a tie that rounds up to the even
+        # 1 + 2**-6; 1 + 3 * 2**-9 rounds up, and the VPU add truncates it to 1.0
+        self.assertEqual(rne_add(0x3F80, 0x3B80), 0x3F80)
+        self.assertEqual(rne_add(0x3F81, 0x3B80), 0x3F82)
+        self.assertEqual(rne_add(0x3F80, 0x3BC0), 0x3F81)
+        self.assertEqual(add(0x3F80, 0x3BC0), 0x3F80)
+        # signed zeros: x + -x is +0, -0 + -0 is -0
+        self.assertEqual(rne_add(0x3F80, 0xBF80), 0)
+        self.assertEqual(rne_add(0x8000, 0x8000), 0x8000)
+        self.assertEqual(rne_add(0x0000, 0x8000), 0)
+        self.assertTrue(in_rne_add_domain(0x2F80) and in_rne_add_domain(0xCF80) and in_rne_add_domain(0x8000))
+        self.assertFalse(in_rne_add_domain(0x2F7F) or in_rne_add_domain(0x4F81) or in_rne_add_domain(0x7F80))
 
 
 def _hex(field):
@@ -106,6 +125,17 @@ class RtlMathGoldenTest(unittest.TestCase):
             if got != _hex(fields[-1]):
                 wrong.append(f"line {number}: {line}: got {got:x}")
         self.assertEqual(wrong, [], f"{len(wrong)} of {len(lines)} golden cases wrong")
+
+    def test_qualified_rne_add_is_rne_on_its_domain(self):
+        # Route 2 against the exact RNE sum: random domain pairs, near-ties around 1.0 of both signs, x + -x and
+        # the signed zeros. The full domain (16,388**2 pairs) is checked outside the tests.
+        codes = [0, 0x8000, *range(0x2F80, 0x4F81), *range(0xAF80, 0xCF81)]
+        generator = random.Random(1)
+        pairs = [(generator.choice(codes), generator.choice(codes)) for _ in range(20000)]
+        pairs += [(a, b) for a in range(0x3F80, 0x3F90) for b in (*range(0x3B00, 0x3C10), *range(0xBB00, 0xBC10))]
+        pairs += [(x, x ^ 0x8000) for x in codes[:500]] + [(0x8000, 0x8000), (0, 0x8000), (0x8000, 0)]
+        wrong = [(hex(a), hex(b)) for a, b in pairs if qualified_rne_add(a, b) != rne_add(a, b)]
+        self.assertEqual(wrong, [], f"{len(wrong)} of {len(pairs)} pairs wrong")
 
     def test_inner_product_normalizes_short_sums(self):
         # Sums that cancel to fewer than eight bits, which INToRecFN normalizes: two 32-term passes of a

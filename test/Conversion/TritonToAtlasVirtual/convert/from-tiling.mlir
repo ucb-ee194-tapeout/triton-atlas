@@ -18,10 +18,10 @@
 
 // A softmax of a 16x16 block. The max reduction reads x through the clamp min(x, hi) (one constant tile, input 1); the
 // sum reads exp(x - max) through min then max (two constant tiles, inputs 2 and 3). The exp input is clamped to -200.
+// The f32 subtract x - max is the exact add (add_rounding = rne, the default), whose own constants come first.
 // SOFTMAX: kind = "min"
 // SOFTMAX: kind = "row_max"
-// SOFTMAX: atlas.virtual_vpu_splat
-// SOFTMAX-SAME: bits = 49992
+// SOFTMAX: "atlas.virtual_vpu_splat"() <{bits = 49992 : i32}>
 // SOFTMAX: kind = "exp"
 // SOFTMAX: atlas.virtual_input_bf16
 // SOFTMAX-SAME: index = 2

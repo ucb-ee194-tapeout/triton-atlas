@@ -439,19 +439,92 @@ def mxu0_chain(a, w):
     return systolic_dot(a, w, 0)
 
 
-def mxu1_chain(a, w):
+def mxu1_chain(a, w, seed=0):
     """One MXU1 output: a row of A and a column of B (E4M3 codes, equal length, any K > 0). Each
     instruction consumes 32 values of K, so the chain pads with zero codes to a multiple of 32 (a
-    short last instruction is zero-padded) and continues from the previous BF16 partial."""
+    short last instruction is zero-padded) and continues from the previous BF16 partial. seed is the
+    BF16 partial the first instruction continues from: +0, or an accumulator pushed before the chain."""
     pad = [0] * (-len(a) % 32)
     a, w = [*a, *pad], [*w, *pad]
-    partial = 0
+    partial = seed
     for k in range(0, len(a), 32):
         partial = inner_product_dot(a[k:k + 32], w[k:k + 32], partial)
     return partial
 
 
-def mxu_matmul(a, b, m, k, n, chain):
+def mxu_matmul(a, b, m, k, n, chain, seed=None):
     """A[m,k] @ B[k,n] as m*n BF16 codes in row-major order. a and b are flat row-major E4M3 codes
-    and chain is mxu0_chain or mxu1_chain."""
-    return [chain(a[i * k:(i + 1) * k], b[j::n]) for i in range(m) for j in range(n)]
+    and chain is mxu0_chain or mxu1_chain. seed, if given, is m*n row-major BF16 codes each output's
+    chain starts from (mxu1_chain only)."""
+    if seed is None:
+        return [chain(a[i * k:(i + 1) * k], b[j::n]) for i in range(m) for j in range(n)]
+    return [chain(a[i * k:(i + 1) * k], b[j::n], seed[i * n + j]) for i in range(m) for j in range(n)]
+
+
+# ---- The exact BF16 add (route 2) --------------------------------------------------------
+# The VPU add truncates its FP32 sum to BF16; PyTorch rounds a BF16 add to nearest even. Route 2
+# gets the RNE sum from VPU ops only: it recovers the bits the truncation dropped and adds one ulp
+# when they reach past half an ulp (ties to even). It is exact only on its domain: each input
+# +-0 or a finite normal with magnitude in [2**-32, 2**32].
+#
+# Ported op for op from ucb-bar/atlas-mlir `python/atlas_mlir_native/qualified_rne_add.py:171-216`
+# at integration/refactor@65c8d22c (`RneAddTiling.body_request`), whose header comment proves the
+# sequence; names follow its node names. The pass 7 lowering emits the same sequence.
+
+# The domain's codes: +-0 and the magnitudes 2**-32 (0x2F80) to 2**32 (0x4F80)
+# (qualified_rne_add.py:53-58 at the same commit).
+RNE_ADD_DOMAIN = ((0x0000, 0x0000), (0x2F80, 0x4F80), (0x8000, 0x8000), (0xAF80, 0xCF80))
+
+
+def in_rne_add_domain(x):
+    return any(lo <= x <= hi for lo, hi in RNE_ADD_DOMAIN)
+
+
+def rne_add(a, b):
+    """The exact sum of two BF16 codes rounded once to nearest even, as IEEE 754 (and PyTorch) add.
+    Zero or finite normal inputs only; an exact zero sum is -0 only when both inputs are -0."""
+    total = bf16(a) + bf16(b)
+    if total == 0:
+        return 0x8000 if a == b == 0x8000 else 0
+    return round_bf16(total)
+
+
+def qualified_rne_add(a, b):
+    """Route 2 on the rtl-math port: the RNE sum of a and b, exact on the domain (RNE_ADD_DOMAIN).
+    Needs the tanh and reciprocal tables (PENGUIN_PERFMODEL)."""
+    negative_one, half, one, one_over_128, integer_bias, two, small_positive, sign_scale = (0xBF80, 0x3F00, 0x3F80,
+                                                                                            0x3C00, 0x4300, 0x4000,
+                                                                                            0x2B80, 0x5880)
+
+    def sign(v):  # tanh(v * 2**50): +-1, or a signed zero for a zero v
+        return unary("tanh", mul(v, sign_scale))
+
+    def absolute(v):
+        return maximum(v, mul(v, negative_one))
+
+    a, b = mul(a, one), mul(b, one)
+    s = add(a, b)
+    sum_sign = sign(s)
+    abs_a, abs_b = absolute(a), absolute(b)
+    larger = maximum(abs_a, abs_b)
+    smaller = mul(maximum(mul(abs_a, negative_one), mul(abs_b, negative_one)), negative_one)
+    larger_operand = mul(larger, sum_sign)
+    smaller_sign = mul(sum_sign, mul(sign(a), sign(b)))
+    smaller_operand = mul(smaller, smaller_sign)
+    recovered_smaller = sub(s, larger_operand)
+    remainder = mul(sub(smaller_operand, recovered_smaller), sum_sign)
+
+    magnitude = absolute(s)
+    proxy = maximum(magnitude, small_positive)
+    ulp = sub(add(proxy, mul(proxy, one_over_128)), proxy)
+    significand = mul(proxy, unary("rcp", ulp))
+    half_floor = sub(add(integer_bias, mul(significand, half)), integer_bias)
+    parity = sub(significand, mul(half_floor, two))
+    half_ulp = mul(ulp, half)
+    comparison = sign(sub(remainder, half_ulp))
+    nonzero = mul(comparison, comparison)
+    positive = mul(add(comparison, nonzero), half)
+    equal = sub(one, nonzero)
+    tie_direction = maximum(parity, sign(sub(half_ulp, smaller)))
+    increment = add(positive, mul(equal, tie_direction))
+    return mul(add(magnitude, mul(increment, ulp)), sum_sign)

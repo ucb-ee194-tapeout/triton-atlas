@@ -1,15 +1,16 @@
 // RUN: triton-atlas-opt %s --split-input-file --ttatlas-validate-ttir | FileCheck %s
-// RUN: not triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --ttatlas-validate-ttir 2>&1 | FileCheck %s --check-prefix=RNE
+// RUN: triton-atlas-opt %S/../../../inputs/mlp.ttir.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=RNE
 // RUN: sed 's/^module {/module attributes {ttatlas.add_rounding = "truncate"} {/' %S/../../../inputs/mlp.ttir.mlir \
 // RUN:   | triton-atlas-opt --ttatlas-pipeline | FileCheck %s --check-prefix=FLAGS
 // RUN: triton-atlas-opt %S/../pipeline/stage-a.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=APPROX
 
 // An op whose rule differs from another definition, or whose site holds a constant outside the rule's domain, compiles
 // and is reported: pass 1 records the rule, with domain = true when a constant is outside the domain, and the manifest
-// lists the rule's flags. Only a refused rule, and the rne add (not lowered yet), stop a kernel (the reject-*.mlir files).
+// lists the rule's flags. Only a refused rule stops a kernel (the reject-*.mlir files).
 
-// The MLP adds its bias, which the default add_rounding, rne, can't lower yet.
-// RNE: error: atlas: unsupported tt.dot: numerics rule torch/arith.addf:bf16.result@add_rounding=rne is not lowered yet
+// The MLP adds its bias with the default add_rounding, rne: the exact add, which matches torch on its domain.
+// RNE: func.func @mlp
+// RNE-SAME: \22assumes_domain\22:true,\22differs_atlas_mlir\22:false,\22differs_torch\22:false},\22id\22:\22torch/arith.addf:bf16.result@add_rounding=rne\22
 
 // With add_rounding = truncate the manifest reports the VPU add's difference from torch and from atlascc, the dot's
 // assumed domain, and the option that differs from its default. The max and the MXU1 dot have no difference from
@@ -31,7 +32,7 @@
 // APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22triton-atlas/math.exp:bf16.result@exp_clamp=true\22
 // APPROX-SAME: \22approx\22:true,{{[^}]*}}},\22id\22:\22triton-atlas/math.rsqrt:bf16.result\22
 // APPROX-SAME: \22approx\22:false,{{[^}]*}}},\22id\22:\22triton-atlas/tt.clampf:bf16.result\22
-// APPROX-SAME: \22approx\22:false,{{[^}]*}}},\22id\22:\22triton-atlas/tt.reduce:addf:bf16.result\22
+// APPROX-SAME: \22approx\22:false,{{[^}]*}}},\22id\22:\22triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate\22
 
 // An f32 constant BF16 can't hold exactly (0.1) compiles: pass 5 rounds it, and the rule reports the difference.
 // CHECK-LABEL: module attributes

@@ -1,12 +1,13 @@
 // RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
-// RUN: sed 's/^module {/module attributes {ttatlas.exp_clamp = false} {/' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=RAW
+// RUN: sed 's/^module attributes {/module attributes {ttatlas.exp_clamp = false, /' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=RAW
 
 // Softmax over rows with 20 valid columns, in the form pass 4 leaves it. The masked lanes are -inf in the slot (the host
 // writes them), so the max and the sum need no mask. 1 / sum is the reciprocal times a splat of 1 (atlas-mlir's divide always multiplies), and the broadcast of a row
 // reduction is no instruction: the reduction already puts each row's result across the row. The sum starts from a +0
 // seed tile, as every row sum does (an add of the reduction and a zero splat). Each exp is clamped at
 // -200 first (exp_clamp, on by default: the device's exp table is wrong far below zero); with
-// ttatlas.exp_clamp = false it is one table lookup (RAW).
+// ttatlas.exp_clamp = false it is one table lookup (RAW). The subtracts truncate (add_rounding = truncate); the
+// exact add has its own test, exact-add.mlir.
 
 // CHECK-LABEL: func.func @softmax()
 // CHECK: %[[S1:.*]], %[[X:.*]] = "atlas.virtual_input_bf16"(%{{.*}}) <{index = 0 : i32}>
@@ -42,7 +43,7 @@
 #rowmap = affine_map<(d0, d1) -> (d0)>
 #x = #ttatlas.slot<index = 0, kind = memory, arg = 0, role = constant_bf16, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 20], other = -inf : bf16, vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>
 #y = #ttatlas.slot<index = 0, kind = memory, arg = 1, role = output_bf16, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 20], vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>
-module {
+module attributes {ttatlas.add_rounding = "truncate"} {
   tt.func @softmax(%a: !tt.ptr<bf16>, %b: !tt.ptr<bf16>) {
     %empty_tile = tensor.empty() : tensor<32x32xbf16>
     %empty_vec = tensor.empty() : tensor<32xbf16>

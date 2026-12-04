@@ -1,4 +1,5 @@
 // RUN: triton-atlas-opt %s --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --implicit-check-not='tt.' --implicit-check-not=ttatlas.slot
+// RUN: sed 's/add_rounding = "truncate"/add_rounding = "rne"/' %s | triton-atlas-opt --convert-triton-to-atlas-virtual --verify-atlas-virtual-stream | FileCheck %s --check-prefix=RNE
 
 // A row max over a 32x64 row of two tiles, twice (64x64): each tile's reduction passes the earlier partial result through
 // its init, which pass 7 turns into a reduction of the tile and a max with the partial. The first tile's init is an
@@ -15,13 +16,24 @@
 // CHECK-NEXT: "atlas.virtual_output_bf16"({{.*}}, %[[R1]]) <{index = 1 : i32}>
 
 // A row sum over the same rows (@row_sum_64, after the max) starts from a +0 seed tile, so the first tile's sum is added to a zero splat
-// before the second tile's sum joins it, left to right.
+// before the second tile's sum joins it, left to right. With add_rounding = truncate that is one VPU add.
 // CHECK-LABEL: func.func @row_sum_64()
 // CHECK: %[[S00:.*]] = "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
 // CHECK-NEXT: %[[ZERO:.*]] = "atlas.virtual_vpu_splat"() <{bits = 0 : i32}>
 // CHECK-NEXT: %[[SEEDED:.*]] = "atlas.virtual_vpu_binary"(%[[S00]], %[[ZERO]]) <{kind = "add"}>
 // CHECK: %[[S01:.*]] = "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
 // CHECK-NEXT: "atlas.virtual_vpu_binary"(%[[S01]], %[[SEEDED]]) <{kind = "add"}>
+
+// With add_rounding = rne the add across tiles is the exact add, 55 VPU ops; the add to the +0 seed stays one VPU add
+// (adding +0 is exact).
+// RNE-LABEL: func.func @row_sum_64()
+// RNE: %[[S00:.*]] = "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
+// RNE-NEXT: %[[ZERO:.*]] = "atlas.virtual_vpu_splat"() <{bits = 0 : i32}>
+// RNE-NEXT: "atlas.virtual_vpu_binary"(%[[S00]], %[[ZERO]]) <{kind = "add"}>
+// RNE: "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
+// RNE-COUNT-55: "atlas.virtual_vpu_{{binary|unary}}"
+// RNE-NOT: "atlas.virtual_vpu_{{binary|unary}}"
+// RNE: "atlas.virtual_vpu_reduce"({{.*}}) <{kind = "row_sum"}>
 #map = affine_map<(d0, d1, d2) -> (d0, d2)>
 #map1 = affine_map<(d0, d1, d2) -> (d1, d2)>
 #map1kn = affine_map<(d0, d1, d2) -> (d2, d1)>
@@ -35,7 +47,7 @@
 #x3 = #ttatlas.slot<index = 3, kind = memory, arg = 0, role = constant_bf16, offset = 2080, row_stride = 64, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>
 #y0 = #ttatlas.slot<index = 0, kind = memory, arg = 1, role = output_bf16, offset = 0, row_stride = 1, col_stride = 1, block = [0, 0, 32, 1], valid = [0, 0, 32, 1], vector_layout = rows, transposed = false, host_dtype = bf16, tile_dtype = bf16>
 #y1 = #ttatlas.slot<index = 1, kind = memory, arg = 1, role = output_bf16, offset = 32, row_stride = 1, col_stride = 1, block = [0, 0, 32, 1], valid = [0, 0, 32, 1], vector_layout = rows, transposed = false, host_dtype = bf16, tile_dtype = bf16>
-module {
+module attributes {ttatlas.add_rounding = "truncate"} {
   tt.func @row_max_64(%a: !tt.ptr<bf16>, %b: !tt.ptr<bf16>) {
     %empty_tile = tensor.empty() : tensor<32x32xbf16>
     %empty_vec = tensor.empty() : tensor<32xbf16>

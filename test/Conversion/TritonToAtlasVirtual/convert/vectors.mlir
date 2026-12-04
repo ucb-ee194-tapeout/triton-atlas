@@ -4,7 +4,8 @@
 // or broadcast must have the same layout. A bias that the host repeats across the row (rows) adds to the reduction
 // directly, and a broadcast then spreads it over the columns without any instruction. A column bias (cols) is added
 // to a tile after its broadcast along the rows. A row sum starts from a +0 seed tile, so its reduction is added to a
-// zero splat (numerics rule triton-atlas/tt.reduce:addf:bf16.result).
+// zero splat (numerics rule triton-atlas/tt.reduce:addf:bf16.result). The bias adds truncate (add_rounding =
+// truncate); the exact add has its own test, exact-add.mlir.
 
 // CHECK-LABEL: func.func @rowsum_plus_bias()
 // CHECK: %[[S1:.*]], %[[X:.*]] = "atlas.virtual_input_bf16"(%{{.*}}) <{index = 0 : i32}>
@@ -31,7 +32,7 @@
 #bias = #ttatlas.slot<index = 1, kind = memory, arg = 1, role = bias_bf16, offset = 0, row_stride = 1, col_stride = 1, block = [0, 0, 32, 1], valid = [0, 0, 32, 1], vector_layout = rows, transposed = false, host_dtype = bf16, tile_dtype = bf16>
 #biasc = #ttatlas.slot<index = 1, kind = memory, arg = 1, role = bias_bf16, offset = 0, row_stride = 1, col_stride = 1, block = [0, 0, 32, 1], valid = [0, 0, 32, 1], vector_layout = cols, transposed = false, host_dtype = bf16, tile_dtype = bf16>
 #y = #ttatlas.slot<index = 0, kind = memory, arg = 2, role = output_bf16, offset = 0, row_stride = 32, col_stride = 1, block = [0, 0, 32, 32], valid = [0, 0, 32, 32], vector_layout = none, transposed = false, host_dtype = bf16, tile_dtype = bf16>
-module {
+module attributes {ttatlas.add_rounding = "truncate"} {
   tt.func @rowsum_plus_bias(%a: !tt.ptr<bf16>, %b: !tt.ptr<bf16>, %c: !tt.ptr<bf16>) {
     %empty_tile = tensor.empty() : tensor<32x32xbf16>
     %empty_vec = tensor.empty() : tensor<32xbf16>

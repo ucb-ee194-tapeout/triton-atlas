@@ -30,7 +30,7 @@
 
 // A softmax (a row max, a subtract, an exp, a row sum, a divide), a negate then clamp (pass 2 shows the rewrite
 // in normalize/clamp-neg.mlir), the table functions and three composites, as TTIR, through every pass
-// with add_rounding = truncate (the default, rne, is not lowered yet). The composites (sigmoid, the tanh form of GELU,
+// with add_rounding = truncate (one VPU add per add; the exact add has its own test, convert/exact-add.mlir). The composites (sigmoid, the tanh form of GELU,
 // RMSNorm) have no rule of their own: the manifest lists each of their ops' rules.
 // ELEMENTWISE: module attributes
 // ELEMENTWISE-SAME: id = "hw/arith.addf:bf16.result@add_rounding=truncate"
@@ -44,7 +44,7 @@
 // ELEMENTWISE-SAME: id = "triton-atlas/math.exp:bf16.result@exp_clamp=true"
 // ELEMENTWISE-SAME: id = "triton-atlas/math.rsqrt:bf16.result"
 // ELEMENTWISE-SAME: id = "triton-atlas/tt.clampf:bf16.result"
-// ELEMENTWISE-SAME: id = "triton-atlas/tt.reduce:addf:bf16.result"
+// ELEMENTWISE-SAME: id = "triton-atlas/tt.reduce:addf:bf16.result@add_rounding=truncate"
 // ELEMENTWISE-SAME: id = "triton-atlas/tt.reduce:maxnumf:bf16.result"
 // The row sum starts from a +0 seed tile, so the denominator is the reduction added to a zero splat.
 // ELEMENTWISE-LABEL: func.func @softmax_kernel

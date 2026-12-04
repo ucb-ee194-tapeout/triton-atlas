@@ -25,35 +25,6 @@ tt.func @bf16_acc(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>) {
 
 // -----
 
-// A bias as the accumulator: pass 2 adds it after the chain, with the VPU add. The default add_rounding, rne, is not
-// lowered yet, so pass 1 refuses it at the tt.dot.
-module {
-  tt.func @bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
-    // expected-error @below {{atlas: unsupported tt.dot: numerics rule torch/arith.addf:bf16.result@add_rounding=rne is not lowered yet}}
-    %d = tt.dot %a, %b, %bias : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
-    tt.return
-  }
-}
-
-// -----
-
-// A K loop that starts from a bias is the same case.
-module {
-  tt.func @loop_with_bias(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %bias: tensor<32x32xf32>) {
-    %c0 = arith.constant 0 : i32
-    %c4 = arith.constant 4 : i32
-    %c1 = arith.constant 1 : i32
-    %acc = scf.for %k = %c0 to %c4 step %c1 iter_args(%s = %bias) -> (tensor<32x32xf32>) : i32 {
-      // expected-error @below {{atlas: unsupported tt.dot: numerics rule torch/arith.addf:bf16.result@add_rounding=rne is not lowered yet}}
-      %d = tt.dot %a, %b, %s : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
-      scf.yield %d : tensor<32x32xf32>
-    }
-    tt.return
-  }
-}
-
-// -----
-
 // With add_rounding = truncate a merged sum and a bias are accepted: one chain, per triton-atlas/tt.dot:f8.fusion
 // (normalize/chains.mlir @dot_plus_dot shows pass 2 turning it into one chain).
 module attributes {ttatlas.add_rounding = "truncate"} {

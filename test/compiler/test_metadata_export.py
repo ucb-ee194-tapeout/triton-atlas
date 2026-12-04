@@ -180,15 +180,17 @@ class MetadataExportTest(unittest.TestCase):
         self.assertIsNone(caught.exception.rule)
         copied = pickle.loads(pickle.dumps(caught.exception))
         self.assertEqual((copied.op, copied.refusals), (caught.exception.op, caught.exception.refusals))
-        # A numerics rule that stops the kernel is named: the default add_rounding, rne, is not lowered yet.
+        # A numerics rule that stops the kernel is named: f32_arithmetic = refuse refuses an f32 add.
         context, module = self.parse(
-            COPY_BF16_TILE.replace("tt.store %q, %x",
-                                   "%y = arith.addf %x, %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
+            COPY_BF16_TILE.replace(
+                "tt.store %q, %x", "%f = arith.extf %x : tensor<32x32xbf16> to tensor<32x32xf32>\n"
+                "    %fs = arith.addf %f, %f : tensor<32x32xf32>\n"
+                "    %y = arith.truncf %fs : tensor<32x32xf32> to tensor<32x32xbf16>\n"
+                "    tt.store %q, %y"))
         module.context = context
         with self.assertRaises(compiler.AtlasUnsupportedError) as caught:
-            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions())
-        self.assertIn("not lowered yet", caught.exception.reason)
-        self.assertEqual(caught.exception.rule, "torch/arith.addf:bf16.result@add_rounding=rne")
+            compiler.AtlasBackend.make_atlas_virtual(module, {}, compiler.AtlasOptions(f32_arithmetic="refuse"))
+        self.assertEqual(caught.exception.rule, "triton-atlas/f32.support@f32_arithmetic=refuse")
 
     def test_reported_domain(self):
         # exp2 compiles; its manifest record says it assumes an input domain.
