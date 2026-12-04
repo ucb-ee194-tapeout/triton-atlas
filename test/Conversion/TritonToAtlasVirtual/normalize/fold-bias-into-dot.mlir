@@ -95,3 +95,34 @@ module {
     tt.return %d : tensor<32x32xf32>
   }
 }
+
+// -----
+
+// bias_on_mxu (default on with matmul_unit = mxu1): the scale multiply and the bias add after a chain from zero carry
+// ttatlas.bias_route = K, the chain's contraction length (two dots of K = 32), for passes 6 and 7. The tag is on the
+// chain's own multiply and add, whose operands here are loaded column vectors. With the fold on, the fold wins: the add
+// goes into the accumulator and nothing is tagged.
+// CHECK-LABEL: tt.func @route
+// FLAG-OFF: arith.mulf {{.*}} {ttatlas.bias_route = 64 : i64}
+// FLAG-OFF: arith.addf {{.*}} {ttatlas.bias_route = 64 : i64}
+// FLAG-ON-NOT: ttatlas.bias_route
+// CHECK: tt.return
+module attributes {ttatlas.matmul_unit = "mxu1"} {
+  tt.func @route(%a: tensor<32x32xf8E4M3FN>, %b: tensor<32x32xf8E4M3FN>, %scale: !tt.ptr<bf16>, %bias: !tt.ptr<bf16>) -> tensor<32x32xbf16> {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %d0 = tt.dot %a, %b, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %d1 = tt.dot %a, %b, %d0 : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.truncf %d1 : tensor<32x32xf32> to tensor<32x32xbf16>
+    %sp = tt.splat %scale : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %sv = tt.load %sp : tensor<32x!tt.ptr<bf16>>
+    %sr = tt.expand_dims %sv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %sb = tt.broadcast %sr : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %scaled = arith.mulf %y, %sb : tensor<32x32xbf16>
+    %bp = tt.splat %bias : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %bv = tt.load %bp : tensor<32x!tt.ptr<bf16>>
+    %br = tt.expand_dims %bv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %bb = tt.broadcast %br : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %sum = arith.addf %scaled, %bb : tensor<32x32xbf16>
+    tt.return %sum : tensor<32x32xbf16>
+  }
+}

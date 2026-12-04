@@ -141,6 +141,9 @@ struct Emitter {
   DenseSet<Value> directTile;
   DenseMap<int32_t, Value> inputValues;
   DenseMap<uint16_t, Value> splatValues;
+  // The bias on MXU1: the scale slot index each tagged multiply read, by the
+  // cell of the multiply's result (slices share cells).
+  DenseMap<unsigned, int32_t> routeScale;
   Type stateType, bf16Type, fp8Type;
 
   // keep_k_loop: the loops planned for the body, and the cell of each looped
@@ -1150,6 +1153,12 @@ struct Emitter {
         operands.push_back(operand);
       }
     }
+    if (compute->hasAttr(ttatlas::kBiasRoute) && numInputs == 2) {
+      if (isa<arith::MulFOp>(compute))
+        return routeScaleMultiply(op, operands, op.getResult(0));
+      if (isa<arith::AddFOp>(compute))
+        return routeAdd(op, compute, operands, op.getResult(0));
+    }
     if (fn == Fn::Cast) {
       if (numInputs != 1)
         return reject(op, "a cast generic with several inputs");
@@ -1655,6 +1664,130 @@ struct Emitter {
     state = exit->getArgument(0);
     for (auto [index, chain] : llvm::enumerate(chains))
       cells[loopedCell[chain.back()]] = ready(exit->getArgument(1 + index));
+    return success();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // bias on MXU1 (rule triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,...; the
+  // slots and the packer: boundary.py)
+
+  // The scale multiply of the route: z = y * (s * 2^t), a plain VPU multiply
+  // whose scale operand is the shifted-scale slot. Remembers that slot for the
+  // add that reads the product.
+  LogicalResult routeScaleMultiply(linalg::GenericOp op, ValueRange operands,
+                                   Value result) {
+    std::optional<int32_t> scale;
+    for (Value operand : operands) {
+      FailureOr<unsigned> id = tile(op, operand);
+      if (failed(id))
+        return failure();
+      const Cell &cell = cells[*id];
+      if (cell.kind == Cell::Pending &&
+          cell.slot.getRole() == ttatlas::SlotRole::scale_shifted_bf16)
+        scale = cell.slot.getIndex();
+    }
+    if (!scale)
+      return reject(op, "the scale of a bias on MXU1 is not a shifted-scale "
+                        "slot");
+    if (failed(elementwise(op, Fn::Mul, operands, result)))
+      return failure();
+    routeScale[tiles.find(result)->second.cells.front()] = *scale;
+    return success();
+  }
+
+  // The add of the route, on the MXU: out = (push(z) + pieces . selector) *
+  // 2^-t, one accumulate whose single rounding is the exact add's.
+  // `slots` are [selector, unshift] or [selector, unshift, shift]; without a
+  // scale, z = y * 2^t first.
+  LogicalResult routeAdd(linalg::GenericOp op, Operation *compute,
+                         ValueRange operands, Value result) {
+    namespace tta = ttatlas;
+    SmallVector<SlotAttr> slots = slotsOf(op);
+    FailureOr<unsigned> first = tile(op, operands[0]),
+                        second = tile(op, operands[1]);
+    if (failed(first) || failed(second))
+      return failure();
+    auto isPieces = [&](unsigned id) {
+      return cells[id].kind == Cell::Pending &&
+             cells[id].slot.getRole() == tta::SlotRole::bias_pieces_fp8;
+    };
+    bool piecesSecond = isPieces(*second);
+    unsigned z = piecesSecond ? *first : *second,
+             pieces = piecesSecond ? *second : *first;
+    if (!isPieces(pieces) || slots.size() < 2 || slots.size() > 3 ||
+        slots[0].getRole() != tta::SlotRole::constant_fp8 ||
+        slots[1].getRole() != tta::SlotRole::bias_unshift_bf16)
+      return reject(op, "a bias on MXU1 needs its bias-pieces operand and the "
+                        "slots [selector, unshift(, shift)] from pass 6");
+    auto scaleOf = routeScale.find(z);
+    bool scaled = scaleOf != routeScale.end();
+    if (scaled == (slots.size() == 3))
+      return reject(op, "a bias on MXU1 has a shift slot exactly when it has "
+                        "no scale");
+    int64_t k = cast<IntegerAttr>(compute->getAttr(tta::kBiasRoute)).getInt();
+    int32_t piecesIndex = cells[pieces].slot.getIndex();
+    auto range = [&](int32_t index) {
+      int64_t &known = tables.k[index];
+      known = std::max(known, k);
+    };
+    if (scaled) {
+      // scale_shifted = s * 2^t uses this bias's t, so one scale slot can
+      // serve only one bias (findMxuBias wants each load used once).
+      auto [entry, fresh] =
+          tables.companion.try_emplace(scaleOf->second, piecesIndex);
+      if (!fresh && entry->second != piecesIndex)
+        return reject(op, "a bias on MXU1 shares its scale with another bias");
+      range(scaleOf->second);
+    } else {
+      range(slots[2].getIndex());
+    }
+
+    auto vector = [&](SlotAttr slot) {
+      Cell cell = pending(slot);
+      cell.layout = VectorLayout::none; // a broadcast column vector, as a tile
+      return addCell(cell);
+    };
+    if (!scaled) {
+      FailureOr<unsigned> shifted = binary(op, "mul", z, vector(slots[2]));
+      if (failed(shifted))
+        return failure();
+      z = *shifted;
+    }
+    FailureOr<Value> zBits = bf16Value(op, z);
+    unsigned selector = addCell(pending(slots[0]));
+    FailureOr<Value> weight = materialize(op, pieces),
+                     activation = materialize(op, selector);
+    if (failed(zBits) || failed(weight) || failed(activation))
+      return failure();
+    int32_t unit = mxuUnit(op);
+    Type weightType = atlas::VirtualMXUWeightType::get(context, unit),
+         accType = atlas::VirtualMXUAccType::get(context, unit);
+    Location loc = op->getLoc();
+    Operation *load = make<atlas::VirtualMXULoadWeightOp>(
+                          loc, {stateType, weightType}, {state, *weight},
+                          {named("unit", unit)})
+                          .getOperation();
+    Operation *push = make<atlas::VirtualMXULoadAccBF16Op>(
+                          loc, {stateType, accType},
+                          {load->getResult(0), *zBits}, {named("unit", unit)})
+                          .getOperation();
+    Operation *accumulate = make<atlas::VirtualMXUAccumulateOp>(
+                                loc, {stateType, accType},
+                                {push->getResult(0), *activation,
+                                 load->getResult(1), push->getResult(1)})
+                                .getOperation();
+    Operation *readout =
+        make<atlas::VirtualMXUReadoutBF16Op>(
+            loc, {stateType, bf16Type},
+            {accumulate->getResult(0), accumulate->getResult(1)})
+            .getOperation();
+    state = readout->getResult(0);
+    unsigned sum = addCell(ready(readout->getResult(1)));
+    FailureOr<unsigned> out = binary(op, "mul", sum, vector(slots[1]));
+    if (failed(out))
+      return failure();
+    tiles[result] =
+        single(*out, cast<RankedTensorType>(result.getType()).getRank());
     return success();
   }
 

@@ -6,6 +6,12 @@
 // constant slots; a kernel with no compute gets its slot on the tt.load and
 // tt.store themselves.
 //
+// Bias on MXU1 (bias_on_mxu, tags ttatlas.bias_route from pass 2): the loaded
+// bias and scale vectors that a tagged add and multiply read get the roles the
+// packer derives their tiles for (bias_pieces_fp8, scale_shifted_bf16), and
+// the tagged add carries its extra slots: the selector tile, the unshift
+// vector and, with no scale, the shift vector.
+//
 // Program IDs: a kernel compiles once for every grid cell, and its slots move
 // with the cell. Program IDs may reach only addresses and masks, through ops
 // that keep them affine (checkProgramIdUses), so evaluating a pointer at cell
@@ -185,6 +191,20 @@ struct Assigner {
   DenseMap<Operation *, Access> accesses;
   VectorLayouts layouts;
   SmallVector<linalg::PackOp> extraPacks; // clones made by splitByLayout
+
+  // The bias on MXU1: the role each loaded vector's pack takes, and the tagged
+  // adds with the vector tile they read.
+  struct RouteTile {
+    linalg::PackOp pack;
+    int64_t row;
+  };
+  struct RouteAdd {
+    linalg::GenericOp op;
+    RouteTile bias;
+    bool scaled;
+  };
+  DenseMap<Operation *, SlotRole> routeRoles;
+  SmallVector<RouteAdd> routeAdds;
 
   bool reject(Operation *op, const Twine &reason) {
     ttatlas::emitUnsupported(op, reason);
@@ -676,6 +696,168 @@ struct Assigner {
     return vector ? SlotRole::bias_bf16 : SlotRole::constant_bf16;
   }
 
+  // ---- the bias on MXU1 ----------------------------------------------------
+
+  // The scalar op of a generic that pass 2 tagged with ttatlas.bias_route (the
+  // tag stays on the body op: the unit-extent folding of pass 4 drops a
+  // generic's own attributes).
+  static Operation *routeOp(linalg::GenericOp generic) {
+    for (Operation &op : generic.getBody()->without_terminator())
+      if (op.hasAttr(ttatlas::kBiasRoute))
+        return &op;
+    return nullptr;
+  }
+
+  // What pass 4 left at grid position (i, j) of a tile grid built by
+  // tensor.insert_slice, or null.
+  static Value insertedAt(Value grid, int64_t i, int64_t j) {
+    while (auto insert = grid.getDefiningOp<tensor::InsertSliceOp>()) {
+      ArrayRef<int64_t> at = insert.getStaticOffsets();
+      if (at.size() == 4 && at[0] == i && at[1] == j)
+        return insert.getSource();
+      grid = insert.getDest();
+    }
+    return {};
+  }
+
+  // The tile a value is, through the grid's extract_slice of its insert_slice.
+  static Value gridTile(Value value) {
+    auto slice = value.getDefiningOp<tensor::ExtractSliceOp>();
+    if (!slice)
+      return value;
+    ArrayRef<int64_t> at = slice.getStaticOffsets();
+    if (at.size() != 4 || ShapedType::isDynamic(at[0]) ||
+        ShapedType::isDynamic(at[1]))
+      return {};
+    return insertedAt(slice.getSource(), at[0], at[1]);
+  }
+
+  // The tile of a loaded vector that `value` is a broadcast of.
+  static std::optional<RouteTile> routeTileOf(Value value) {
+    for (int hop = 0; value && hop < 8; ++hop) {
+      Operation *def = value.getDefiningOp();
+      if (auto slice = dyn_cast_or_null<tensor::ExtractSliceOp>(def)) {
+        ArrayRef<int64_t> at = slice.getStaticOffsets();
+        if (auto pack = slice.getSource().getDefiningOp<linalg::PackOp>())
+          return at.size() == 2 && !ShapedType::isDynamic(at[0])
+                     ? std::optional<RouteTile>(RouteTile{pack, at[0]})
+                     : std::nullopt;
+        value = gridTile(value);
+      } else if (auto collapse =
+                     dyn_cast_or_null<tensor::CollapseShapeOp>(def)) {
+        // A one-tile grid: the pack's only row.
+        auto pack = collapse.getSrc().getDefiningOp<linalg::PackOp>();
+        return pack ? std::optional<RouteTile>(RouteTile{pack, 0})
+                    : std::nullopt;
+      } else if (auto generic = dyn_cast_or_null<linalg::GenericOp>(def)) {
+        if (generic.getNumDpsInputs() != 1)
+          return std::nullopt;
+        value = generic.getDpsInputs()[0];
+      } else if (auto broadcast = dyn_cast_or_null<linalg::BroadcastOp>(def)) {
+        value = broadcast.getInput();
+      } else {
+        return std::nullopt;
+      }
+    }
+    return std::nullopt;
+  }
+
+  // Finds the tagged adds and multiplies and the packs of the vectors they
+  // read, and sets those packs' roles.
+  bool collectRoutes() {
+    DenseSet<Operation *> scaleGenerics;
+    SmallVector<linalg::GenericOp> tagged;
+    func.walk([&](linalg::GenericOp generic) {
+      if (routeOp(generic))
+        tagged.push_back(generic);
+    });
+    for (linalg::GenericOp generic : tagged) {
+      bool add = isa<arith::AddFOp>(routeOp(generic));
+      std::optional<RouteTile> tile;
+      for (Value input : generic.getDpsInputs())
+        if (std::optional<RouteTile> found = routeTileOf(input)) {
+          if (tile)
+            return reject(generic, "both operands of a bias on MXU1 are "
+                                   "loaded vectors");
+          tile = found;
+        }
+      if (!tile)
+        return reject(generic, "the bias or scale of a bias on MXU1 is not a "
+                               "loaded vector (pass the option "
+                               "bias_on_mxu=False to keep the exact add)");
+      SlotRole role =
+          add ? SlotRole::bias_pieces_fp8 : SlotRole::scale_shifted_bf16;
+      auto [it, inserted] = routeRoles.try_emplace(tile->pack, role);
+      if (!inserted && it->second != role)
+        return reject(generic, "one loaded vector is both the bias and the "
+                               "scale of a bias on MXU1");
+      if (add)
+        routeAdds.push_back({generic, *tile, false});
+      else
+        scaleGenerics.insert(generic);
+    }
+    for (RouteAdd &route : routeAdds)
+      for (Value input : route.op.getDpsInputs())
+        if (Value tile = gridTile(input))
+          if (auto producer = tile.getDefiningOp<linalg::GenericOp>())
+            route.scaled |= scaleGenerics.contains(producer);
+    return true;
+  }
+
+  // The selector tile of the bias on MXU1, a constant FP8 slot: the MXU
+  // multiplies it with the bias pieces, so every row sums
+  // piece[0] * 2^-6 + piece[1] * 2^8 + piece[2] * 2^-6 + piece[3] * 2^8.
+  // atlas-hw: E4M3 code 8 is 2^-6 and code 120 is 2^8 (sign 0, exponent field
+  // c >> 3, bias 7, no fraction).
+  SlotAttr selectorSlot(Operation *at) {
+    Builder builder(func.getContext());
+    SmallVector<APInt> codes;
+    for (int row = 0; row < kTile; ++row)
+      for (int col = 0; col < kTile; ++col)
+        codes.push_back(APInt(16, col > 3 ? 0 : (col % 2 == 0 ? 8 : 120)));
+    auto pattern = DenseIntElementsAttr::get(
+        RankedTensorType::get({kTile, kTile}, builder.getIntegerType(16)),
+        codes);
+    SmallVector<int64_t> box{0, 0, kTile, kTile};
+    Type fp8 = Float8E4M3FNType::get(func.getContext());
+    auto emitError = [&]() { return at->emitError(); };
+    return SlotAttr::getChecked(
+        llvm::function_ref<InFlightDiagnostic()>(emitError), func.getContext(),
+        int32_t(0), SlotKind::constant, int32_t(0), SlotRole::constant_fp8,
+        int64_t(0), int64_t(0), int64_t(0), ArrayRef<int64_t>(box),
+        ArrayRef<int64_t>(box), ArrayRef<int64_t>(), ArrayRef<int64_t>(),
+        FloatAttr(), pattern, VectorLayout::none, false, fp8, fp8);
+  }
+
+  // The tagged add's slots: [selector, unshift] with a scale, [selector,
+  // unshift, shift] without.
+  bool assignRoutes() {
+    for (RouteAdd &route : routeAdds) {
+      linalg::PackOp pack = route.bias.pack;
+      auto load = dyn_cast_or_null<LoadOp>(sourceBehindCasts(pack.getSource()));
+      if (!load)
+        return reject(pack, "a pack of something other than a tt.load");
+      const Access &access = accesses.at(load);
+      Type bf16 = BFloat16Type::get(func.getContext());
+      SlotAttr selector = selectorSlot(route.op);
+      if (!selector)
+        return false;
+      SmallVector<Attribute> slots{number(selector, /*input=*/true)};
+      SmallVector<SlotRole> roles{SlotRole::bias_unshift_bf16};
+      if (!route.scaled)
+        roles.push_back(SlotRole::bias_shift_bf16);
+      for (SlotRole role : roles) {
+        SlotAttr slot = memorySlot(pack, access, route.bias.row, 0, role,
+                                   VectorLayout::cols, false, bf16);
+        if (!slot)
+          return false;
+        slots.push_back(number(slot, /*input=*/true));
+      }
+      setSlots(route.op, slots);
+    }
+    return true;
+  }
+
   // ---- the passes' walks -----------------------------------------------
 
   // Sets the slots of a boundary op: one slot per tile in row-major grid
@@ -766,6 +948,11 @@ struct Assigner {
                        access.hostDtype);
     if (!role)
       return reject(pack, "cannot infer a role for this load");
+    if (auto route = routeRoles.find(pack); route != routeRoles.end()) {
+      role = route->second;
+      if (*role == SlotRole::bias_pieces_fp8)
+        tileDtype = Float8E4M3FNType::get(func.getContext());
+    }
     ArrayRef<int64_t> grid = pack.getDestType().getShape();
     int64_t rows = grid[0], cols = access.vector() ? 1 : grid[1];
     SmallVector<Attribute> slots;
@@ -966,12 +1153,16 @@ struct Assigner {
                                               : func.getOperation(),
                     "a computed vector needed both as rows and as columns");
 
+    if (!collectRoutes())
+      return false;
     for (linalg::PackOp pack : packs)
       if (!assignInputs(pack))
         return false;
     for (size_t i = 0; i < extraPacks.size(); ++i)
       if (!assignInputs(extraPacks[i]))
         return false;
+    if (!assignRoutes())
+      return false;
     for (Operation *op : memoryOps) {
       auto load = dyn_cast<LoadOp>(op);
       bool packed = load && llvm::any_of(load->getUsers(), [](Operation *user) {

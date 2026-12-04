@@ -1,6 +1,7 @@
 // RUN: triton-atlas-opt %S/../../../inputs/matmul_relu.ttir.mlir --ttatlas-pipeline | FileCheck %s --implicit-check-not='{{[ "]tt\.[a-z_.]+[ "(]}}'
 // RUN: triton-atlas-opt %S/../../../inputs/mm32.ttir.mlir --ttatlas-pipeline | FileCheck %s --check-prefix=KLOOP
-// RUN: triton-atlas-opt %s --ttatlas-pipeline | FileCheck %s --check-prefix=ELEMENTWISE
+// RUN: triton-atlas-opt %s --split-input-file --ttatlas-pipeline | FileCheck %s --check-prefix=ELEMENTWISE
+// RUN: triton-atlas-opt %s --split-input-file --ttatlas-pipeline | FileCheck %s --check-prefix=ROUTE
 
 // The full pipeline (the order in lib/Conversion/TritonToAtlasVirtual/Pipeline.cpp) turns the matmul + ReLU kernel into
 // Atlas virtual IR with no TTIR left (--implicit-check-not). The weight arrives as the device's [n][k] tile (its slot
@@ -252,6 +253,75 @@ module attributes {ttatlas.add_rounding = "truncate"} {
     %11 = tt.broadcast %10 : tensor<32x1x!tt.ptr<bf16>> -> tensor<32x32x!tt.ptr<bf16>>
     %12 = tt.addptr %11, %7 : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
     tt.store %12, %y : tensor<32x32x!tt.ptr<bf16>>
+    tt.return
+  }
+}
+
+// -----
+
+// The bias on MXU1 (bias_on_mxu, on by default with matmul_unit = mxu1 and the exact add): a quantized linear layer,
+// matmul then a per-column scale then a per-column bias, through every pass. The scale is loaded already multiplied by
+// 2^t (scale_shifted_bf16, with the bias_pieces_fp8 slot as its companion and the contraction length k), the bias as FP8
+// pieces, and the add is one MXU1 accumulate against the selector tile (constant_fp8) followed by a multiply by 2^-t
+// (bias_unshift_bf16): no exact add (its sign takes a tanh).
+// ROUTE-LABEL: func.func @qlinear_kernel
+// ROUTE-SAME: \22companion\22:3
+// ROUTE-SAME: \22k\22:32
+// ROUTE-SAME: \22role\22:\22scale_shifted_bf16\22
+// ROUTE-SAME: \22role\22:\22bias_pieces_fp8\22
+// ROUTE-SAME: \22role\22:\22constant_fp8\22
+// ROUTE-SAME: \22role\22:\22bias_unshift_bf16\22
+// ROUTE-SAME: \22id\22:\22triton-atlas/tt.dot:f8.bias@bias_on_mxu=true,fold_bias_into_dot=false\22
+// ROUTE: atlas.virtual_mxu_readout_bf16
+// ROUTE: kind = "mul"
+// ROUTE: atlas.virtual_mxu_load_weight
+// ROUTE: atlas.virtual_mxu_load_acc_bf16
+// ROUTE: atlas.virtual_mxu_accumulate
+// ROUTE: atlas.virtual_mxu_readout_bf16
+// ROUTE: kind = "mul"
+// ROUTE-NOT: kind = "tanh"
+// ROUTE: atlas.virtual_output_bf16
+module attributes {ttatlas.matmul_unit = "mxu1"} {
+  tt.func public @qlinear_kernel(%X: !tt.ptr<f8E4M3FN>, %W: !tt.ptr<f8E4M3FN>, %Scale: !tt.ptr<bf16>, %Bias: !tt.ptr<bf16>, %Out: !tt.ptr<bf16>) {
+    %acc = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %rows = arith.constant dense<32> : tensor<32x1xi32>
+    %cols = arith.constant dense<32> : tensor<1x32xi32>
+    %r = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %r0 = tt.expand_dims %r {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %r1 = tt.expand_dims %r {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %xr = arith.muli %r0, %rows : tensor<32x1xi32>
+    %xp = tt.splat %X : !tt.ptr<f8E4M3FN> -> tensor<32x1x!tt.ptr<f8E4M3FN>>
+    %xq = tt.addptr %xp, %xr : tensor<32x1x!tt.ptr<f8E4M3FN>>, tensor<32x1xi32>
+    %xb = tt.broadcast %xq : tensor<32x1x!tt.ptr<f8E4M3FN>> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %cb = tt.broadcast %r1 : tensor<1x32xi32> -> tensor<32x32xi32>
+    %xa = tt.addptr %xb, %cb : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %x = tt.load %xa : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %wc = arith.muli %r1, %cols : tensor<1x32xi32>
+    %wp = tt.splat %W : !tt.ptr<f8E4M3FN> -> tensor<1x32x!tt.ptr<f8E4M3FN>>
+    %wq = tt.addptr %wp, %wc : tensor<1x32x!tt.ptr<f8E4M3FN>>, tensor<1x32xi32>
+    %wb = tt.broadcast %wq : tensor<1x32x!tt.ptr<f8E4M3FN>> -> tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %rb = tt.broadcast %r0 : tensor<32x1xi32> -> tensor<32x32xi32>
+    %wa = tt.addptr %wb, %rb : tensor<32x32x!tt.ptr<f8E4M3FN>>, tensor<32x32xi32>
+    %w = tt.load %wa : tensor<32x32x!tt.ptr<f8E4M3FN>>
+    %d = tt.dot %x, %w, %acc : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    %y = arith.truncf %d : tensor<32x32xf32> to tensor<32x32xbf16>
+    %sp = tt.splat %Scale : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %sq = tt.addptr %sp, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+    %sv = tt.load %sq : tensor<32x!tt.ptr<bf16>>
+    %sr = tt.expand_dims %sv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %sb = tt.broadcast %sr : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %scaled = arith.mulf %y, %sb : tensor<32x32xbf16>
+    %bp = tt.splat %Bias : !tt.ptr<bf16> -> tensor<32x!tt.ptr<bf16>>
+    %bq = tt.addptr %bp, %r : tensor<32x!tt.ptr<bf16>>, tensor<32xi32>
+    %bv = tt.load %bq : tensor<32x!tt.ptr<bf16>>
+    %br = tt.expand_dims %bv {axis = 0 : i32} : tensor<32xbf16> -> tensor<1x32xbf16>
+    %bb = tt.broadcast %br : tensor<1x32xbf16> -> tensor<32x32xbf16>
+    %sum = arith.addf %scaled, %bb : tensor<32x32xbf16>
+    %op = tt.splat %Out : !tt.ptr<bf16> -> tensor<32x1x!tt.ptr<bf16>>
+    %oq = tt.addptr %op, %xr : tensor<32x1x!tt.ptr<bf16>>, tensor<32x1xi32>
+    %ob = tt.broadcast %oq : tensor<32x1x!tt.ptr<bf16>> -> tensor<32x32x!tt.ptr<bf16>>
+    %oa = tt.addptr %ob, %cb : tensor<32x32x!tt.ptr<bf16>>, tensor<32x32xi32>
+    tt.store %oa, %sum : tensor<32x32x!tt.ptr<bf16>>
     tt.return
   }
 }
