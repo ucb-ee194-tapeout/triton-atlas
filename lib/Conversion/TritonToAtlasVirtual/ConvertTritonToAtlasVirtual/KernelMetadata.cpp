@@ -1,5 +1,5 @@
-// Pass 7: the DRAM bases and ttatlas.kernel (schema v6), from the slots the
-// emission walk read and the numerics tags on the module.
+// Pass 7: the DRAM bases and ttatlas.kernel (schema v6; v7 with a panel), from
+// the slots the emission walk read and the numerics tags on the module.
 #include "Emitter.h"
 #include "triton-atlas/Target/AtlasTarget.h"
 
@@ -28,10 +28,19 @@ llvm::json::Array array(ArrayRef<int64_t> values) {
   return out;
 }
 
-llvm::json::Object slotJson(ttatlas::SlotAttr slot, const SlotTables &tables) {
+llvm::json::Object slotJson(ttatlas::SlotAttr slot, const SlotTables &tables,
+                            bool input) {
   llvm::json::Object out;
   bool constant = slot.getKind() == ttatlas::SlotKind::constant;
-  out["index"] = slot.getIndex();
+  // Slots keep their pass-6 index in the tables; with a panel the manifest
+  // numbers the window densely, and a panel slot has an offset instead.
+  int32_t index = slot.getIndex();
+  const PanelPlan *panel = input && tables.panel ? &*tables.panel : nullptr;
+  auto windowIndex = [&](int32_t i) { return panel ? panel->window.at(i) : i; };
+  if (panel && panel->offset.count(index))
+    out["panel_offset"] = panel->offset.at(index);
+  else
+    out["index"] = windowIndex(index);
   out["kind"] = ttatlas::stringifySlotKind(slot.getKind());
   out["role"] = ttatlas::stringifySlotRole(slot.getRole());
   out["vector_layout"] = ttatlas::stringifyVectorLayout(slot.getVectorLayout());
@@ -62,9 +71,8 @@ llvm::json::Object slotJson(ttatlas::SlotAttr slot, const SlotTables &tables) {
   out["valid_pid"] = std::move(validCoefficients);
   out["row_stride"] = slot.getRowStride();
   out["col_stride"] = slot.getColStride();
-  int32_t index = slot.getIndex();
   if (auto it = tables.companion.find(index); it != tables.companion.end())
-    out["companion"] = it->second;
+    out["companion"] = windowIndex(it->second);
   if (auto it = tables.k.find(index); it != tables.k.end())
     out["k"] = it->second;
   // The raw bits of `other` in the tile dtype (it may be written in the host
@@ -209,6 +217,12 @@ std::optional<int64_t> inputDramBase(ModuleOp module) {
   return integer.getInt();
 }
 
+std::optional<int64_t> panelDramBase(ModuleOp module) {
+  if (auto base = module->getAttrOfType<IntegerAttr>(ttatlas::kPanelDramBase))
+    return base.getInt();
+  return std::nullopt;
+}
+
 LogicalResult attachKernelMetadata(func::FuncOp function,
                                    const SlotTables &tables) {
   auto fail = [&](const Twine &reason) {
@@ -229,12 +243,28 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
   if (!inputBase)
     return fail("ttatlas.dram_base must be i64");
   int64_t base = *inputBase;
+  // The window holds the slots the panel did not take; an empty window still
+  // leaves one slot, so the output base is never the input base.
+  const PanelPlan *panel = tables.panel ? &*tables.panel : nullptr;
+  size_t windowSlots = panel ? panel->window.size() : tables.inputs.size();
+  size_t windowSpan = std::max<size_t>(windowSlots, 1);
   if (base < 0 || base > 0xffffffffLL ||
-      tables.inputs.size() >
-          (0x100000000ULL - base) / ttatlas::target::kSlotBytes)
+      windowSpan > (0x100000000ULL - base) / ttatlas::target::kSlotBytes)
     return fail("input slot window exceeds 32-bit Atlas DRAM");
-  int64_t outputBase = base + static_cast<int64_t>(tables.inputs.size()) *
-                                  ttatlas::target::kSlotBytes;
+  int64_t outputBase =
+      base + static_cast<int64_t>(windowSpan) * ttatlas::target::kSlotBytes;
+  if (panel) {
+    int64_t outputEnd =
+        outputBase + static_cast<int64_t>(tables.outputs.size()) *
+                         ttatlas::target::kSlotBytes;
+    if (panel->base % ttatlas::target::kDramAlignment != 0 ||
+        panel->base + panel->bytes > 0x100000000LL)
+      return fail("keep_k_loop: the panel must be 1024-aligned and end below "
+                  "2^32");
+    if (panel->base < outputEnd && base < panel->base + panel->bytes)
+      return fail("keep_k_loop: the panel overlaps the input or output slot "
+                  "windows");
+  }
   Builder builder(function.getContext());
   function->setAttr("atlas.input_dram_base", builder.getI64IntegerAttr(base));
   function->setAttr("atlas.output_dram_base",
@@ -244,19 +274,24 @@ LogicalResult attachKernelMetadata(func::FuncOp function,
     return failure();
 
   llvm::json::Object manifest;
-  manifest["version"] = 6;
+  manifest["version"] = panel ? 7 : 6;
   manifest["name"] = function.getSymName();
-  manifest["dram_base"] =
-      llvm::json::Object{{"input", base}, {"output", outputBase}};
-  for (auto [name, table] :
-       {std::pair<StringRef, const std::map<int32_t, ttatlas::SlotAttr> *>{
-            "inputs", &tables.inputs},
-        {"outputs", &tables.outputs}}) {
-    llvm::json::Array slots;
-    for (const auto &entry : *table)
-      slots.push_back(slotJson(entry.second, tables));
-    manifest[name] = std::move(slots);
+  llvm::json::Object bases{{"input", base}, {"output", outputBase}};
+  if (panel) {
+    bases["panel"] = panel->base;
+    bases["panel_bytes"] = panel->bytes;
   }
+  manifest["dram_base"] = std::move(bases);
+  llvm::json::Array windowJson, panelJson, outputJson;
+  for (const auto &entry : tables.inputs)
+    (panel && panel->offset.count(entry.first) ? panelJson : windowJson)
+        .push_back(slotJson(entry.second, tables, true));
+  for (const auto &entry : tables.outputs)
+    outputJson.push_back(slotJson(entry.second, tables, false));
+  manifest["inputs"] = std::move(windowJson);
+  manifest["outputs"] = std::move(outputJson);
+  if (panel)
+    manifest["panel"] = std::move(panelJson);
   manifest["numerics"] = numericsJson(module);
   std::string text;
   llvm::raw_string_ostream(text) << llvm::json::Value(std::move(manifest));

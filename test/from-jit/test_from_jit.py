@@ -162,15 +162,17 @@ def bf16(*shape):
     return torch.randn(*shape).to(torch.bfloat16)
 
 
-def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, twin=False, interlocked=False, **constexprs):
+def launch(name, fn, grid, inputs, reference, out, tolerance=0.0, twin=False, loop_kw=None, interlocked=False,
+           **constexprs):
     """A launch: run fn[grid](*inputs, output, **constexprs) and compare the output with reference(*inputs).
     `tolerance` is the largest error allowed, as a fraction of the reference's largest magnitude: the MXU rounds its
     BF16 accumulator after every multiply-add, so a dot differs from torch's f32 one by about 1-2% of that.
-    A `twin` launch runs twice, with keep_k_loop off and on, and the two outputs must be bit-equal.
+    A `twin` launch runs twice, with keep_k_loop off and on, and the two outputs must be bit-equal. `loop_kw` adds
+    compile options to the run with keep_k_loop on (panel_dram_base, which moves the loop's tiles to a DRAM panel).
     An `interlocked` launch runs the model with --interlocked: two of the program's DMA loads meet in one VMEM bank,
     which the model stops on unless it stalls the second load's issue (see npu.py)."""
     return dict(name=name, fn=fn, grid=grid, inputs=inputs, reference=reference, out=out, tolerance=tolerance,
-                twin=twin, interlocked=interlocked, constexprs=constexprs)
+                twin=twin, loop_kw=loop_kw or {}, interlocked=interlocked, constexprs=constexprs)
 
 
 def _dot(a, b):
@@ -229,6 +231,21 @@ LAUNCHES = [
     launch("mm_block 64x64 K=128 twin on mxu1", kernels.mm_block, (1, ), lambda: (fp8(64, 128), fp8(128, 64)), _dot,
            lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, twin=True, BM=64, BN=64, K=128,
            matmul_unit="mxu1"),
+    # The loop's tiles from a DRAM panel (panel_dram_base) instead of one input slot per tile: at K=2048 that is 128
+    # slots unrolled, none in the window with the panel. 0xA0000000 is free DRAM of this launcher (the test image holds
+    # only the slot windows), not an address of any real kit. The unrolled program compiles at both K (128 and 352
+    # slots in the model), so the twin is the unrolled one. The error vs torch grows with K: 0.58 of 1.09 allowed at
+    # K=2048 and 1.66 at K=5632, where 0.04 allows 2.32 (penguin-perfmodel, rtl-numerics).
+    launch("mm32 K=2048 twin on mxu1, panel", kernels.mm32, (1, ), lambda: (fp8(32, 2048), fp8(2048, 32)), _dot,
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03, twin=True,
+           loop_kw=dict(panel_dram_base=0xA0000000), K=2048, matmul_unit="mxu1"),
+    launch("mm32 K=5632 twin on mxu1, panel", kernels.mm32, (1, ), lambda: (fp8(32, 5632), fp8(5632, 32)), _dot,
+           lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.04, twin=True,
+           loop_kw=dict(panel_dram_base=0xA0000000), K=5632, matmul_unit="mxu1"),
+    # Four output tiles share two A and two W streams: each is stored once in the panel.
+    launch("mm_block 64x64 K=128 twin on mxu1, panel", kernels.mm_block, (1, ), lambda: (fp8(64, 128), fp8(128, 64)),
+           _dot, lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, twin=True,
+           loop_kw=dict(panel_dram_base=0xA0000000), BM=64, BN=64, K=128, matmul_unit="mxu1"),
 ]
 
 
@@ -279,7 +296,8 @@ def check_launch_run(r):
         outs = {}
         for keep in (False, True):
             outs[keep] = r["out"](torch)
-            cycles = bench(lambda: r["fn"][r["grid"]](*inputs, outs[keep], keep_k_loop=keep, **r["constexprs"]))
+            options = dict(keep_k_loop=keep, **(r["loop_kw"] if keep else {}))
+            cycles = bench(lambda: r["fn"][r["grid"]](*inputs, outs[keep], **options, **r["constexprs"]))
             print(f"     keep_k_loop={keep}: {cycles} cycles")
         out = outs[True]
         if not torch.equal(outs[False].view(torch.uint16), out.view(torch.uint16)):

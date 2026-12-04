@@ -126,12 +126,13 @@ class MetadataExportTest(unittest.TestCase):
             expected = tuple(option["default"]) if option["type"] == "dot_scales" else option["default"]
             self.assertEqual(getattr(defaults, name), expected, name)
         # The manifest schema writes the option values out; they must equal the spec's.
-        schema = json.loads((Path(compiler.__file__).parent / "schemas/ttatlas.kernel.v6.schema.json").read_text())
-        written = schema["properties"]["numerics"]["properties"]["options"]["properties"]
-        self.assertEqual(set(written), set(spec["options"]))
-        for name, option in spec["options"].items():
-            if option["type"] != "dot_scales":
-                self.assertEqual(written[name]["properties"]["value"]["enum"], option["values"], name)
+        for version in (6, 7):
+            schema = compiler._kernel_schema(version)
+            written = schema["properties"]["numerics"]["properties"]["options"]["properties"]
+            self.assertEqual(set(written), set(spec["options"]))
+            for name, option in spec["options"].items():
+                if option["type"] != "dot_scales":
+                    self.assertEqual(written[name]["properties"]["value"]["enum"], option["values"], name)
         # An option left unset takes its default.
         self.assertEqual(defaults.add_rounding, "rne")
         self.assertIs(defaults.exp_clamp, True)

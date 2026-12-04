@@ -37,11 +37,15 @@ LogicalResult applyBackendOptions(ModuleOp module) {
     return ttatlas::emitUnsupported(module,
                                     "invalid backend placement options");
   Builder builder(module.getContext());
-  for (auto [name, value] :
-       {std::pair<StringRef, Attribute>{ttatlas::kDramBase,
-                                        builder.getI64IntegerAttr(*base)},
-        {ttatlas::kLayout,
-         ttatlas::LayoutAttr::get(module.getContext(), *layout)}}) {
+  SmallVector<std::pair<StringRef, Attribute>> tags{
+      {ttatlas::kDramBase, builder.getI64IntegerAttr(*base)},
+      {ttatlas::kLayout,
+       ttatlas::LayoutAttr::get(module.getContext(), *layout)}};
+  // Set only when the option is, so a module without it is unchanged.
+  if (auto panel = object->getInteger("panel_dram_base"))
+    tags.emplace_back(ttatlas::kPanelDramBase,
+                      builder.getI64IntegerAttr(*panel));
+  for (auto [name, value] : tags) {
     if (Attribute existing = module->getAttr(name);
         existing && existing != value)
       return ttatlas::emitUnsupported(

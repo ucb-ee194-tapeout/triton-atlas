@@ -37,8 +37,9 @@ struct FinalizeMachineHandoff
     auto isObsolete = [](StringRef name) {
       return llvm::is_contained(
                  {StringRef(kLayout), StringRef(kDramBase),
-                  StringRef(kKeepKLoop), StringRef(kPrecisionPolicy),
-                  StringRef(kNumericsExplicit), StringRef(kNumericsRules)},
+                  StringRef(kKeepKLoop), StringRef(kPanelDramBase),
+                  StringRef(kPrecisionPolicy), StringRef(kNumericsExplicit),
+                  StringRef(kNumericsRules)},
                  name) ||
              isNumericsOptionTag(name);
     };

@@ -149,6 +149,17 @@ class PackerTest(unittest.TestCase):
         self.assertEqual(window[:2048], pack_bf16_pair_halves(bf16_buffer(range(1024))))
         self.assertEqual(window[2048:3072], bytes(range(256)) * 4)
 
+    def test_panel_tiles_sit_at_their_offsets(self):
+        fp8 = dict(host_dtype="f8E4M3FN", tile_dtype="f8E4M3FN", offset_pid=[0, 0, 0], valid_pid=[[0, 0, 0]] * 4)
+        manifest = dict(version=7, dram_base=dict(input=0, output=2048, panel=0x1000, panel_bytes=3072), inputs=[],
+                        panel=[slot(arg=1, panel_offset=2048, **fp8),
+                               slot(arg=0, panel_offset=0, **fp8)], outputs=[])
+        self.assertEqual(boundary.pack_inputs(manifest, {}), b"")
+        panel = boundary.pack_panel(manifest, {0: bytes(range(256)) * 4, 1: bytes(reversed(range(256))) * 4})
+        self.assertEqual(panel, bytes(range(256)) * 4 + bytes(1024) + bytes(reversed(range(256))) * 4)
+        self.assertEqual(boundary.for_cell(manifest, (0, 0, 0))["panel"][0]["panel_offset"], 2048)
+        self.assertEqual(boundary.pack_panel(dict(version=6, inputs=[], outputs=[]), {}), b"")
+
     def test_bias_route_slots(self):
         # The bias on MXU1: for a finite bias b, the pieces of its lane times the selector (2^-6, 2^8, 2^-6, 2^8) sum to
         # b * 2^t exactly; unshift is 2^-t, shift is 2^t and the shifted scale is s * 2^t, all as BF16 bits.

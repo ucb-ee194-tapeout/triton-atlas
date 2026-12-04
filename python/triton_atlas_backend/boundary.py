@@ -11,6 +11,11 @@ for_cell() evaluates them for one program and clamps valid to block.
 Bytes: FP8 tiles are row-major (1024 bytes); BF16 tiles use atlas-mlir's split-half order (2048 bytes): element
 (row, col) at byte (col // 16) * 1024 + (row * 16 + col % 16) * 2. Slot i sits at base + i * SLOT_BYTES.
 
+A version-7 manifest adds a panel: the FP8 tiles that only the kernel's K loops read are not window slots but listed in
+`panel`, each with a `panel_offset` and the same fields as a window slot. They are packed like window slots and sit at
+dram_base.panel + panel_offset (pack_panel). atlas-hw: an FP8 tile is one 1 KiB tensor register
+(atlas::kAtlasRegisterBytes, atlas-mlir@79fd101:include/Atlas/AtlasTarget.h:49), the panel's tile size.
+
 Host buffers hold encoded elements, little endian: bf16 and f8E4M3FN raw bits, f32, or e8m0 (one byte, the E8M0
 code of a tl.dot_scaled scale). Only the casts the compiler folds into a slot exist: the same dtype on input (f32
 inputs are rejected by the compiler), e8m0 to bf16 on input, BF16 to f32 on output.
@@ -38,7 +43,7 @@ bias_on_mxu=False.
 """
 import struct
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSIONS = (6, 7)
 SLOT_BYTES = 2048
 _SIZE = {"bf16": 2, "f8E4M3FN": 1, "f32": 4, "e8m0": 1}
 _E8M0_ZERO_BF16, _E8M0_NAN_BF16 = 0x0040, 0x7FC0
@@ -46,8 +51,8 @@ _BIAS_ROUTE_ROLES = ("bias_pieces_fp8", "bias_unshift_bf16", "bias_shift_bf16", 
 
 
 def _check_version(manifest):
-    if manifest.get("version") != SCHEMA_VERSION:
-        raise ValueError(f"packer needs a version-{SCHEMA_VERSION} kernel manifest, got {manifest.get('version')!r}")
+    if manifest.get("version") not in SCHEMA_VERSIONS:
+        raise ValueError(f"packer needs a version-6 or version-7 kernel manifest, got {manifest.get('version')!r}")
 
 
 def _host_size(dtype):
@@ -289,6 +294,19 @@ def pack_inputs(manifest, host):
     return bytes(window)
 
 
+def pack_panel(manifest, host):
+    """The panel's bytes (dram_base.panel_bytes of them, 0 when the kernel has no panel): each panel slot's tile at its
+    panel_offset, packed as a window slot's is."""
+    _check_version(manifest)
+    panel = bytearray(manifest.get("dram_base", {}).get("panel_bytes", 0))
+    for slot in manifest.get("panel", []):
+        if slot["arg"] not in host:
+            raise ValueError(f"no host buffer for kernel argument {slot['arg']}")
+        data = pack_input_tile(slot, host[slot["arg"]], None)
+        panel[slot["panel_offset"]:slot["panel_offset"] + len(data)] = data
+    return bytes(panel)
+
+
 def unpack_outputs(manifest, window, host):
     """Write every output slot's valid rectangle from the output window into the host buffers (bytearrays)."""
     _check_version(manifest)
@@ -307,7 +325,9 @@ def for_cell(manifest, pid):
     clamped to block (an empty range becomes lo = hi)."""
     _check_version(manifest)
     cell = dict(manifest)
-    for side in ("inputs", "outputs"):
+    for side in ("inputs", "panel", "outputs"):
+        if side not in manifest:
+            continue
         slots = []
         for slot in manifest[side]:
             if slot["kind"] == "memory":

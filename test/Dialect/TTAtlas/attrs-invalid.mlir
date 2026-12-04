@@ -57,7 +57,7 @@ module attributes {ttatlas.precision_policy = "fp32"} {}
 
 // -----
 
-// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 6}}
+// expected-error @below {{ttatlas.kernel must be a JSON object with "version": 6 or 7}}
 func.func @k() attributes {ttatlas.kernel = "{\22version\22: 1}"} {
   return
 }
@@ -71,6 +71,16 @@ module attributes {ttatlas.layout = 1 : i32} {}
 
 // expected-error @below {{ttatlas.dram_base must be a non-negative i64 address}}
 module attributes {ttatlas.dram_base = -1 : i64} {}
+
+// -----
+
+// expected-error @below {{ttatlas.panel_dram_base must be an i64 address in 0x80000000 to 0xffffffff, 1024-aligned}}
+module attributes {ttatlas.panel_dram_base = 2684354562 : i64} {}
+
+// -----
+
+// expected-error @below {{ttatlas.panel_dram_base must be an i64 address in 0x80000000 to 0xffffffff, 1024-aligned}}
+module attributes {ttatlas.panel_dram_base = 1024 : i64} {}
 
 // -----
 
