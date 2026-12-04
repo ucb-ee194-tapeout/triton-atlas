@@ -6,6 +6,7 @@
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
+#include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 
 namespace mlir::triton {
@@ -33,10 +34,38 @@ struct FoldUnpackPack : OpRewritePattern<linalg::PackOp> {
   }
 };
 
+// pack(unpack(x)) where the pack turns each tile (inner_dims_pos [1, 0]) is x
+// with each 32x32 tile transposed: a linalg.transpose of the two inner
+// dimensions. A BF16 value that pass 5 packed to FP8 and that feeds a matmul
+// as its weight arrives this way: the MXU wants the weight as [n, k], and the
+// load-free operand has no host layout to absorb the turn. The transpose is
+// the XLU's (pass 7).
+struct FoldUnpackTransposedPack : OpRewritePattern<linalg::PackOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(linalg::PackOp pack,
+                                PatternRewriter &rewriter) const override {
+    auto unpack = pack.getSource().getDefiningOp<linalg::UnPackOp>();
+    if (!unpack || unpack.getSource().getType() != pack.getDestType() ||
+        unpack.getInnerDimsPos() != ArrayRef<int64_t>{0, 1} ||
+        pack.getInnerDimsPos() != ArrayRef<int64_t>{1, 0} ||
+        !unpack.getOuterDimsPerm().empty() ||
+        !pack.getOuterDimsPerm().empty() ||
+        unpack.getMixedTiles() != pack.getMixedTiles())
+      return failure();
+    Value empty = tensor::EmptyOp::create(rewriter, pack.getLoc(),
+                                          pack.getDestType().getShape(),
+                                          pack.getDestType().getElementType());
+    rewriter.replaceOpWithNewOp<linalg::TransposeOp>(
+        pack, unpack.getSource(), empty, ArrayRef<int64_t>{0, 1, 3, 2});
+    return success();
+  }
+};
+
 struct FoldPackPairs : impl::FoldPackPairsBase<FoldPackPairs> {
   void runOnOperation() override {
     RewritePatternSet patterns(&getContext());
-    patterns.add<FoldUnpackPack>(&getContext());
+    patterns.add<FoldUnpackPack, FoldUnpackTransposedPack>(&getContext());
     if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
       signalPassFailure();
   }

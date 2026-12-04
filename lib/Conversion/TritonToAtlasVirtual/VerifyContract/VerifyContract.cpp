@@ -2,6 +2,7 @@
 // `stage`. Not in the pipeline; tests run it after the pass they test, and
 // lanes run it on hand-written fixtures. Pass shape (one file, GEN_PASS_DEF,
 // impl::...Base) follows triton v3.9.0 third_party/amd/lib/TritonAMDGPUToLLVM.
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/HostCasts.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/LaneValues.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/PackTiles.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
@@ -90,7 +91,7 @@ bool isUnpack(Operation *op) {
 }
 // The float casts that stand between a memory op and its pack or unpack.
 bool isFloatCast(Operation *op) {
-  return isa<arith::ExtFOp, arith::TruncFOp>(op);
+  return isa<arith::ExtFOp, arith::TruncFOp, arith::BitcastOp>(op);
 }
 // The memory op behind `value`, looking through float casts.
 Operation *sourceBehindCasts(Value value) {
@@ -236,9 +237,10 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
       // any other tt op that makes a float tensor, except the load itself.
       bool floatCompute =
           (dialect == "arith" || dialect == "math")
-              ? llvm::any_of(llvm::concat<const Type>(op->getOperandTypes(),
-                                                      op->getResultTypes()),
-                             isFloatTensor)
+              ? !isHostCast(op) &&
+                    llvm::any_of(llvm::concat<const Type>(op->getOperandTypes(),
+                                                          op->getResultTypes()),
+                                 isFloatTensor)
               : dialect == "tt" && !isa<LoadOp>(op) &&
                     llvm::any_of(op->getResultTypes(), isFloatTensor);
       if (floatCompute)
@@ -297,7 +299,9 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
         return;
       auto check = [&](Value value) {
         FloatType element = floatElement(value.getType());
-        if (element && !element.isBF16() && !isFp8(element))
+        // The E8M0 result of a scale's bitcast is the host's code, not compute.
+        if (element && !element.isBF16() && !isFp8(element) &&
+            !isa<Float8E8M0FNUType>(element))
           broken(op, "float value is neither BF16 nor FP8");
       };
       for (Value result : op->getResults())
@@ -331,12 +335,11 @@ struct VerifyContract : impl::VerifyContractBase<VerifyContract> {
       } else if (auto unpack = dyn_cast<linalg::UnPackOp>(op)) {
         needSlot(op);
       } else if (auto load = dyn_cast<LoadOp>(op)) {
-        if (llvm::none_of(
-                load->getUsers(),
-                [](Operation *user) {
-                  return isa<linalg::PackOp, arith::ExtFOp, arith::TruncFOp>(
-                      user);
-                }) &&
+        if (llvm::none_of(load->getUsers(),
+                          [](Operation *user) {
+                            return isa<linalg::PackOp, arith::ExtFOp,
+                                       arith::TruncFOp, arith::BitcastOp>(user);
+                          }) &&
             !load->use_empty())
           needSlot(op);
       } else if (auto store = dyn_cast<StoreOp>(op)) {

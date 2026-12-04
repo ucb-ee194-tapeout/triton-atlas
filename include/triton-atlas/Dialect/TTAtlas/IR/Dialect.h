@@ -13,6 +13,7 @@
 #include "mlir/IR/Dialect.h"
 #include "mlir/IR/Operation.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 
 #include <string>
@@ -104,6 +105,10 @@ llvm::StringRef numericsOption(Operation *module, llvm::StringRef name);
 
 // Whether `tag` is ttatlas.<option> for a numerics option.
 bool isNumericsOptionTag(llvm::StringRef tag);
+
+// The dot_fp8_scales entries of `module` by loc: {s_x, s_w}. Empty when the
+// option is absent (the dialect's verifier rejects a malformed value).
+llvm::StringMap<std::pair<int64_t, int64_t>> dotFp8Scales(Operation *module);
 
 // The options in effect for `module`: the option defaults, then the module's
 // ttatlas.<option> tags (the kernel options compiler.py writes).

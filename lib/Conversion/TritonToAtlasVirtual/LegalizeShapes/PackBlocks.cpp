@@ -10,6 +10,7 @@
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Linalg/Transforms/Transforms.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/HostCasts.h"
 #include "triton-atlas/Target/AtlasTarget.h"
 #include "triton/Dialect/Triton/IR/Dialect.h"
 #include "llvm/ADT/STLExtras.h"
@@ -132,7 +133,16 @@ void clampReaderOperand(IRRewriter &rewriter, linalg::LinalgOp reader,
       reader, [&] { reader.getDpsInputOperand(0)->set(clamp.getResult(0)); });
 }
 
-// A transposed load (a pure permutation copy of a tt.load result) read by
+// Whether `value` is a tt.load result, or the host packer's cast of one
+// (HostCasts.h): the packer lays out either one.
+bool isLoaded(Value value) {
+  Operation *def = value.getDefiningOp();
+  while (def && isHostCast(def))
+    def = def->getOperand(0).getDefiningOp();
+  return isa_and_nonnull<LoadOp>(def);
+}
+
+// A transposed load (a pure permutation copy of a loaded value) read by
 // generics: the consumers read the load through the permuted indexing map
 // instead, so the load is packed once, in the layout the reader wants
 // (a transposed weight is then one pack of the load).
@@ -140,7 +150,7 @@ void foldLoadTransposes(IRRewriter &rewriter, ModuleOp module) {
   SmallVector<linalg::GenericOp> copies;
   module.walk([&](linalg::GenericOp op) {
     if (op.getNumDpsInputs() != 1 || op.getNumDpsInits() != 1 ||
-        !op.getInputs()[0].getDefiningOp<LoadOp>() ||
+        !isLoaded(op.getInputs()[0]) ||
         !llvm::all_of(op.getIteratorTypesArray(), linalg::isParallelIterator))
       return;
     auto yield = cast<linalg::YieldOp>(op.getBody()->getTerminator());

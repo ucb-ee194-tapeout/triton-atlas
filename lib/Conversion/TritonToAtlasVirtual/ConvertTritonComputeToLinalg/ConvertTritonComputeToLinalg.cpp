@@ -3,6 +3,7 @@
 // tensors becomes linalg on tensors, so MLIR's tiling can cut it into 32x32
 // tiles in pass 4; loads, stores, pointers and address math stay TTIR. A
 // partial conversion: only the ops the target marks illegal are rewritten.
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/HostCasts.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
@@ -441,7 +442,9 @@ struct ConvertTritonComputeToLinalg
       return !isFloatTensor(op.getType()) || absorbedByBroadcasts(op);
     });
     target.addDynamicallyLegalDialect<arith::ArithDialect, math::MathDialect>(
-        [](Operation *op) { return !isFloatElementwise(op); });
+        [](Operation *op) {
+          return !isFloatElementwise(op) || isHostCast(op);
+        });
     // Everything else stays as it is: loads, stores, pointers, address math
     // (checkCompute has rejected float compute without a pattern).
     target.markUnknownOpDynamicallyLegal([](Operation *) { return true; });

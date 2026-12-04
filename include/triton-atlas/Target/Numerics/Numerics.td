@@ -264,14 +264,18 @@ def Site_math_absf_bf16 : Site<"math.absf:bf16", "math.absf", 0>;
 def Site_arith_select_static : Site<"arith.select:static", "arith.select", 0>;
 def Site_arith_select_dynamic : Site<"arith.select:dynamic", "arith.select", 0>;
 def Site_arith_cmpf_bf16 : Site<"arith.cmpf:bf16", "arith.cmpf", 0>;
-def Site_tt_extern_elementwise_nv_expf_f32 : Site<"tt.extern_elementwise:__nv_expf:f32", "tt.extern_elementwise", 0>;
-def Site_tt_extern_elementwise_nv_rsqrtf_f32 : Site<"tt.extern_elementwise:__nv_rsqrtf:f32", "tt.extern_elementwise", 0>;
+// The two symbols below are also listed in externMathOp (lib/Conversion/TritonToAtlasVirtual/ValidateTTIR/Conditions.cpp),
+// which maps each to the math op it stands for; add a symbol in both places.
+def Site_tt_extern_elementwise_nv_expf_f32 : Site<"tt.extern_elementwise:__nv_expf:f32", "tt.extern_elementwise", 1>;
+def Site_tt_extern_elementwise_nv_rsqrtf_f32 : Site<"tt.extern_elementwise:__nv_rsqrtf:f32", "tt.extern_elementwise", 1>;
 def Site_tt_extern_elementwise_other : Site<"tt.extern_elementwise:other", "tt.extern_elementwise", 0>;
-def Site_tt_dot_bf16 : Site<"tt.dot:bf16", "tt.dot", 0>;
+def Site_tt_dot_bf16 : Site<"tt.dot:bf16", "tt.dot", 1>;
+// One PACK instruction in front of a quantized tt.dot operand; not a TTIR op, recorded with the dot.
+def Site_vpack_bf16_fp8 : Site<"vpack.bf16.fp8", "tt.dot", 1>;
 def Site_tt_dot_f32 : Site<"tt.dot:f32", "tt.dot", 0>;
-def Site_tt_dot_scaled_e4m3_e4m3 : Site<"tt.dot_scaled:e4m3:e4m3", "tt.dot_scaled", 0>;
+def Site_tt_dot_scaled_e4m3_e4m3 : Site<"tt.dot_scaled:e4m3:e4m3", "tt.dot_scaled", 1>;
 def Site_tt_dot_scaled_other : Site<"tt.dot_scaled:other", "tt.dot_scaled", 0>;
-def Site_tt_load_u8 : Site<"tt.load:u8", "tt.load", 0>;
+def Site_tt_load_u8 : Site<"tt.load:u8", "tt.load", 1>;
 def Site_math_log_bf16 : Site<"math.log:bf16", "math.log", 0>;
 def Site_math_log2_bf16 : Site<"math.log2:bf16", "math.log2", 0>;
 def Site_math_sin_bf16 : Site<"math.sin:bf16", "math.sin", 0>;
@@ -297,7 +301,8 @@ def : NeutralOp<"tt.make_range", "integer index">;
 def : NeutralOp<"tt.splat", "data movement, exact">;
 def : NeutralOp<"tt.broadcast", "data movement, exact">;
 def : NeutralOp<"tt.expand_dims", "data movement, exact">;
-def : NeutralOp<"tt.trans", "data movement, exact (FP8 codes too, including a tt.dot second operand or a tt.dot_scaled rhs)">;
+def : NeutralOp<"tt.trans", "data movement, exact (FP8 codes too, including a tt.dot second operand or a tt.dot_scaled rhs); the BF16 transpose in front of a quantized tt.dot is handled by moving the PACK in front of it, so the transpose stays FP8">;
+def : NeutralOp<"tt.bitcast", "data movement, exact: a loaded uint8 tl.dot_scaled operand read as the E4M3 codes it holds (the u8 load is the tt.load:u8 site)">;
 def : NeutralOp<"tt.addptr", "addressing">;
 def : NeutralOp<"tt.reduce.return", "structure (the combiner is the tt.reduce site)">;
 def : NeutralOp<"tt.get_num_programs", "integer index">;
@@ -912,13 +917,27 @@ def R_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8 : Rule {  /
   let Subject = Site_tt_dot_bf16;
   let When = [Setting<dot_bf16_operands, "quantize_fp8">];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{each BF16 `tl.dot` operand is packed to FP8 with the static power-of-two exponent the author declares for that dot, then contracted as a quantized matmul. The exponents come from the `dot_fp8_scales` option: one (loc, s_x, s_w) entry per `tt.dot`, keyed by the dot's source location as the manifest writes it. The manifest records each entry next to its dot.}];
-  let Lowering = [{hw/vpack.bf16.fp8.result with the declared exponent per operand, then the dot rules, then the output rescale.}];
-  let Domain = [{as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc.}];
+  let Lowering = [{hw/vpack.bf16.fp8.result with the declared exponent per operand: PACK with code clamp(s,-5,1)+127, and an exponent outside that range costs one exact power-of-two VPU multiply first (atlas-mlir's machine lowering admits codes 122..128). A BF16 transpose in front of the dot is moved behind the PACK, so the XLU transposes FP8. Then the dot entries, then the output rescale: the result times 2^(s_x+s_w), one VPU multiply, or two when the sum is outside [-126, 127].}];
+  let Domain = [{as hw/vpack.bf16.fp8.result and the dot entries. A dot with no entry, an entry naming no dot, or two entries for one loc is a compile error naming the loc. A BF16 subnormal operand with an exponent below -5 is not flushed to +0 as PACK alone would: the pre-PACK multiply lifts it into range.}];
   let DiffersFromTorch = [{a precision change the author asked for; torch would multiply the BF16 operands.}];
+  let Retype = "bf16->fp8";
   let Note = [{For computed BF16 operands only; an author with FP8 codes and scales writes tl.dot_scaled instead.}];
-  let See = ["triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse"];
+  let See = ["triton-atlas/tt.dot:bf16.support@dot_bf16_operands=refuse", "hw/vpack.bf16.fp8.result"];
   let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir, S_triton_atlas_tt_dot_bf16_result_dot_bf16_operands_quantize_fp8_by_hw, S_triton_atlas_dot_bf16_operands_option];
+}
+
+def R_hw_vpack_bf16_fp8_result : Rule {  // hw/vpack.bf16.fp8.result
+  let Subject = Site_vpack_bf16_fp8;
+  let Authority = Auth_hw;
+  let Status = "implemented";
+  let Meaning = [{one `vpack.bf16.fp8` with E8M0 scale code c: each BF16 element is divided by 2^(c-127) (the exponent clamped to [-128, 127]) and rounded to nearest even to a 4-bit significand, then written as E4M3. A result above 448 (480 included) or an infinity saturates to +-448 (0x7E, 0xFE); a result below 2^-6, a zero, a BF16 subnormal and a NaN become +0.}];
+  let Lowering = [{one atlas.virtual_pack_fp8 with scale code c.}];
+  let Domain = [{every BF16 code and every scale code 0..255 on the hardware. atlas-mlir's machine lowering admits codes 122..128 only, so the quantized dot keeps c in that range.}];
+  let Note = [{A negative result that rounds to zero is +0, not -0.}];
+  let See = ["triton-atlas/tt.dot:bf16.result@dot_bf16_operands=quantize_fp8"];
+  let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir];
 }
 
 def R_triton_atlas_f32_result_f32_arithmetic_bf16 : Rule {  // triton-atlas/f32.result@f32_arithmetic=bf16
@@ -1235,9 +1254,11 @@ def R_triton_atlas_tt_extern_elementwise_nv_expf_f32_result : Rule {  // triton-
   let Subject = Site_tt_extern_elementwise_nv_expf_f32;
   let Role = "refines";
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{Triton's `libdevice.exp` (the extern symbol `__nv_expf`, an f32 function) stands for math.exp. The f32 policy applies first: with f32_arithmetic=bf16 it runs as the BF16 exp of the active exp_clamp value; with f32_arithmetic=refuse it is refused.}];
   let Lowering = [{the f32 policy's retype, then the exp rule of the active options.}];
   let Domain = [{as the exp rule it runs as.}];
+  let DiffersFromTorch = [{the BF16 table exp (and the exp_clamp choice) where torch runs libdevice exp in f32; the difference is the exp rule's.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "hw/math.exp:bf16.result@exp_clamp=false", "triton-atlas/math.exp:bf16.result@exp_clamp=true", "atlas-mlir/math.exp:bf16.result"];
   let Because = [S_triton_atlas_tt_extern_elementwise___nv_expf_f32_result_by_triton, S_triton_atlas_libdevice_extern_map, S_triton_atlas_extern_refines_math_op, S_triton_atlas_f32_arithmetic_policy];
 }
@@ -1246,9 +1267,11 @@ def R_triton_atlas_tt_extern_elementwise_nv_rsqrtf_f32_result : Rule {  // trito
   let Subject = Site_tt_extern_elementwise_nv_rsqrtf_f32;
   let Role = "refines";
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Meaning = [{Triton's `libdevice.rsqrt` (the extern symbol `__nv_rsqrtf`, an f32 function) stands for math.rsqrt: triton-atlas/math.rsqrt:bf16.result. The f32 policy applies first: with f32_arithmetic=bf16 it runs as the BF16 rsqrt; with f32_arithmetic=refuse it is refused.}];
   let Lowering = [{the f32 policy's retype, then the BF16 rsqrt rule.}];
   let Domain = [{as the rsqrt rule it runs as.}];
+  let DiffersFromTorch = [{the BF16 table rsqrt (sqrt, then reciprocal) where torch runs libdevice rsqrt in f32; the difference is the rsqrt rule's.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16", "triton-atlas/f32.support@f32_arithmetic=refuse", "triton-atlas/math.rsqrt:bf16.result", "atlas-mlir/math.rsqrt:bf16.result"];
   let Because = [S_triton_atlas_tt_extern_elementwise___nv_rsqrtf_f32_result_by_triton, S_triton_atlas_libdevice_extern_map, S_triton_atlas_extern_rsqrt_torch_maps_atlas_mlir, S_triton_atlas_extern_refines_math_op, S_triton_atlas_f32_arithmetic_policy];
 }
@@ -1405,12 +1428,14 @@ def R_triton_atlas_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1 : Rule {  // 
   let Subject = Site_tt_dot_scaled_e4m3_e4m3;
   let When = [Setting<matmul_unit, "mxu1">];
   let Authority = Auth_triton_atlas;
+  let Status = "implemented";
   let Replaces = ["hw/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1"];
-  let Meaning = [{tl.dot_scaled on e4m3 codes is the MXU1 chain on the codes, BF16 readout once per K32 instruction, then one rescale by 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact.}];
-  let Lowering = [{scale codes into PACK, the K chain on MXU1, the BF16 readout, then one VPU multiply by 2^(s_x + s_w), broadcast per row and column.}];
-  let Domain = [{both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused.}];
+  let Meaning = [{tl.dot_scaled on e4m3 codes is the MXU1 chain on the codes, BF16 readout once per K32 instruction, then two exact power-of-two multiplies in BF16: by the row scale 2^(s_x[i] - 127), then by the column scale 2^(s_w[j] - 127). The result is BF16, so a following arith.truncf to bf16 is exact.}];
+  let Lowering = [{the host packer converts the u8 E8M0 scale codes to a BF16 row or column vector slot (c << 7 for 1..254, 2^-127 for 0, NaN for 255; the VPU multiply keeps the subnormal 2^-127 scale exactly, atlas-hw: penguin-perfmodel bb2d5cd rtl-math, and a run on it matched `chain x 2^-127` exactly on the code 0 lanes); pass 7 emits the K chain on MXU1 on the FP8 codes, the BF16 readout, then two VPU multiplies, by the row-scale tile and then by the column-scale tile. A constant scale folds to an exact BF16 splat; code 127 (a None scale) needs no multiply.}];
+  let Domain = [{both formats e4m3 with codes the encoder emits; scale codes any E8M0 value, loaded from a kernel argument or a constant splat, constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]; for K = 32 n a splat or a broadcast of an [M,1] or [N,1] load); fast_math false; the acc is Triton's zero splat; every partial and the result inside derived/kchain.bound, and both the row-rescaled intermediate and the rescaled result normal BF16 values (one that overflows or underflows is the assumed domain). Anything else is refused.}];
   let DiffersFromTorch = [{Triton's generic tl.dot_scaled upcasts each operand to BF16, scales it, and accumulates in f32; this result rounds to BF16 once per K32 instruction instead. A power-of-two scale commutes with that rounding, so the two differ only in the accumulation.}];
   let DiffersFromAtlasMlir = [{the rescale is per row and column, from Triton's [M,1] and [N,1] scales; atlas-mlir's graph path uses one constant exponent per node (atlas-mlir integration/refactor@65c8d22c python/atlas_mlir_native/graph_precision.py:265-271,331-339; exponent_restoration.py:1-8,160-170).}];
+  let DiffersFromAtlascc = [{none inside the domain; outside it the two-step rescale can overflow or underflow where atlascc's single f32 rescale does not (atlascc/matmul.fp8.result).}];
   let AssumesDomain = 1;
   let Because = [S_hw_vmatmul_mxu1_result, S_hw_vmatmul_mxu1_result_by_atlas_mlir, S_derived_kchain_bound_by_atlas_mlir, S_export_e8m0_encoding, S_export_e8m0_encoding_by_atlas_mlir, S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_triton, S_hw_tt_dot_scaled_e4m3_e4m3_result_matmul_unit_mxu1_by_hw, S_triton_atlas_authorities_strict];
 }
@@ -1432,7 +1457,7 @@ def R_export_tt_dot_scaled_e4m3_e4m3_result : Rule {  // export/tt.dot_scaled:e4
   let Role = "meaning";
   let Authority = Auth_export;
   let Meaning = [{tl.dot_scaled on e4m3 codes is the export's qlinear contraction: the MXU1 chain on the codes, BF16 readout once per K32 instruction, then the output rescale y * 2^(s_x + s_w) in float32. The result is f32 and BF16-representable, so a following arith.truncf to bf16 is exact. A bias add after it follows the add rules.}];
-  let Domain = [{both formats e4m3 with codes the encoder emits; every scale code in 1..254 and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; no acc; every partial and the result inside derived/kchain.bound. Anything else is refused.}];
+  let Domain = [{both formats e4m3 with codes the encoder emits; scale codes any E8M0 value and constant along K for each row of the lhs and each column of the rhs (for K = 32 the scale shapes [M,1] and [N,1]); fast_math false; the acc is Triton's zero splat; every partial and the result inside derived/kchain.bound, and the rescaled result a normal BF16. Anything else is refused.}];
   let AssumesDomain = 1;
   let Note = [{The activation scale comes as a constant splat and the weight scales as a loaded [N,1] uint8 tensor (tt.load:u8). Scales that vary along K have no export meaning (qlinear takes no per-block exponents).}];
   let See = ["export/tt.dot:f8.result", "triton-atlas/tt.load:u8.result"];
@@ -1453,9 +1478,10 @@ def R_triton_atlas_tt_dot_scaled_other_support : Rule {  // triton-atlas/tt.dot_
 def R_triton_atlas_tt_load_u8_result : Rule {  // triton-atlas/tt.load:u8.result
   let Subject = Site_tt_load_u8;
   let Authority = Auth_triton_atlas;
-  let Meaning = [{a uint8 load is admitted only as a tl.dot_scaled scale operand, and moves the E8M0 codes unchanged.}];
-  let Lowering = [{the codes loaded as integers and passed to PACK.}];
-  let Domain = [{loads whose only users are tl.dot_scaled scale operands; any other uint8 load is refused.}];
+  let Status = "implemented";
+  let Meaning = [{a uint8 load is admitted only as a tl.dot_scaled operand (E4M3 codes, read through tt.bitcast) or scale operand (E8M0 codes), and moves the codes unchanged.}];
+  let Lowering = [{the host packer converts u8 E8M0 codes to a BF16 row/column vector slot; pass 7 emits two VPU multiplies. A uint8 operand is packed as the FP8 codes it holds.}];
+  let Domain = [{unmasked loads straight from a kernel argument whose only users are tl.dot_scaled operands (through tt.bitcast and tt.trans) and scale operands (through tt.broadcast); anything else, a masked load included, is refused.}];
   let See = ["triton-atlas/tt.dot_scaled:e4m3:e4m3.result@matmul_unit=mxu1", "export/tt.dot_scaled:e4m3:e4m3.result"];
   let Because = [S_export_e8m0_encoding, S_export_e8m0_encoding_by_atlas_mlir, S_triton_atlas_tt_load_u8_result_by_triton, S_triton_atlas_dot_scaled_form];
 }

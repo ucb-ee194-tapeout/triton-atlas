@@ -353,6 +353,25 @@ static FailureOr<size_t> parseDotScales(Attribute value, std::string &error) {
   return list->size();
 }
 
+llvm::StringMap<std::pair<int64_t, int64_t>> dotFp8Scales(Operation *module) {
+  llvm::StringMap<std::pair<int64_t, int64_t>> scales;
+  auto text = module->getAttrOfType<StringAttr>(kDotFp8Scales);
+  if (!text)
+    return scales;
+  llvm::Expected<llvm::json::Value> json = llvm::json::parse(text.getValue());
+  if (!json) {
+    llvm::consumeError(json.takeError());
+    return scales;
+  }
+  if (const llvm::json::Array *list = json->getAsArray())
+    for (const llvm::json::Value &entry : *list)
+      if (const llvm::json::Object *object = entry.getAsObject())
+        if (std::optional<StringRef> loc = object->getString("loc"))
+          scales[*loc] = {object->getInteger("s_x").value_or(0),
+                          object->getInteger("s_w").value_or(0)};
+  return scales;
+}
+
 // Whether a dot_scales option is absent or empty on the module. False when
 // its value is malformed: its own check reports that.
 static bool lacksDotScales(Operation *module, StringRef name) {

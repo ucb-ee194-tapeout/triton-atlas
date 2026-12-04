@@ -2,10 +2,13 @@
 // a dot's bias out to a separate add, so every dot starts from zero or from
 // the previous dot of its chain, tags each chain's dots ttatlas.k_chain, and
 // rewrites tt.clampf and arith.negf into ops Atlas has (a max then a min, a
-// multiply by -1).
+// multiply by -1), a libdevice extern into its math op, and a tl.dot_scaled
+// into a tt.dot and two rescaling multiplies.
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 
 #include "triton-atlas/Target/AtlasTarget.h"
+
+#include "../ValidateTTIR/ValidateTTIR.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -192,6 +195,108 @@ void rewriteNeg(arith::NegFOp neg) {
   neg.erase();
 }
 
+// A libdevice extern pass 1 accepted (`__nv_expf`, `__nv_rsqrtf`, on f32)
+// becomes the math.exp or math.rsqrt it stands for, so passes 3 to 7 need no
+// extern path. It happens here because pass 1 only validates
+// (foldingMode = Never). Pass 1 recorded the rules of both ops.
+void rewriteExtern(ExternElementwiseOp ext) {
+  StringRef math = validate::externMathOp(ext);
+  OpBuilder builder(ext);
+  Operation *op = builder.create(ext.getLoc(), builder.getStringAttr(math),
+                                 ext->getOperands(), ext->getResultTypes());
+  ext->replaceAllUsesWith(op);
+  ext->erase();
+}
+
+// tl.dot_scaled (numerics rule triton-atlas/tt.dot_scaled:e4m3:e4m3.result@
+// matmul_unit=mxu1) becomes a tt.dot of the E4M3 codes, so passes 3 to 7 need
+// no dot_scaled path, then one multiply by each scale. A scale is one E8M0
+// code per row of the lhs (or column of the rhs), constant along K (pass 1
+// checked: classifyScale), so each multiply is a bias-shaped broadcast of a
+// vector, which the packer and pass 7 already handle.
+//
+// The E8M0 code becomes a BF16 value by two host casts of the loaded code: an
+// arith.bitcast of the uint8 to f8E8M0FNU, whose value is 2^(c-127) (NaN for
+// c = 255), and an arith.extf of that. MLIR's own type states the format, so no
+// hand-written bit trick can disagree with it, and the casts are the kind pass
+// 6 and 7 fold into a slot (host dtype f8E8M0FNU, tile dtype BF16): the packer
+// does the conversion, exactly for every code. Pass 3 leaves these two casts
+// as they are (isHostCast there).
+//
+// Triton hands a uint8 operand over through tt.bitcast to E4M3 (after a
+// tt.trans of a weight); here it is the same arith.bitcast on the loaded codes,
+// moved in front of the transpose so the XLU still transposes FP8.
+Value operandCodes(OpBuilder &builder, Value operand) {
+  auto bitcast = operand.getDefiningOp<BitcastOp>();
+  if (!bitcast)
+    return operand; // an FP8 pointer: nothing to read differently
+  Type fp8 = getElementTypeOrSelf(bitcast.getType());
+  auto asFp8 = [&](Value codes) {
+    auto type = cast<RankedTensorType>(codes.getType());
+    return arith::BitcastOp::create(builder, bitcast.getLoc(), type.clone(fp8),
+                                    codes);
+  };
+  Value codes = bitcast.getSrc();
+  if (auto trans = codes.getDefiningOp<TransOp>())
+    return TransOp::create(builder, trans.getLoc(), asFp8(trans.getSrc()),
+                           trans.getOrder());
+  return asFp8(codes);
+}
+
+// `d` times the BF16 value of `scale`, broadcast over the rows (the lhs scale)
+// or the columns (the rhs scale) of `d`.
+Value rescale(OpBuilder &builder, Location loc, Value d, Value scale,
+              bool rows) {
+  validate::ScaleOperand operand = validate::classifyScale(scale);
+  auto type = cast<RankedTensorType>(d.getType());
+  if (operand.kind == validate::ScaleOperand::Constant) {
+    if (operand.code == 127)
+      return d; // scale 1
+    // 2^(code - 127), exact in f32 for every code; code 0 is the f32
+    // subnormal 2^-127 and code 255 the E8M0 NaN. Pass 5 rounds the constant
+    // to BF16, which holds each of them exactly.
+    const llvm::fltSemantics &semantics = type.getElementType().isF32()
+                                              ? APFloat::IEEEsingle()
+                                              : APFloat::BFloat();
+    APFloat value = operand.code == 255
+                        ? APFloat::getNaN(semantics)
+                        : scalbn(APFloat(semantics, 1), operand.code - 127,
+                                 APFloat::rmNearestTiesToEven);
+    Value constant = arith::ConstantOp::create(
+        builder, loc, type, DenseElementsAttr::get(type, value));
+    return arith::MulFOp::create(builder, loc, d, constant);
+  }
+  // A loaded scale: the [R, 1] pointers become [R], so the load is the vector
+  // of codes a bias load is (pass 6 reads it as a vector slot).
+  auto pointers = cast<RankedTensorType>(operand.pointers.getType());
+  Value flat =
+      ReshapeOp::create(builder, loc, ArrayRef<int64_t>{pointers.getDimSize(0)},
+                        operand.pointers);
+  Value codes =
+      LoadOp::create(builder, loc, flat, operand.load.getIsVolatile());
+  int64_t size = pointers.getDimSize(0);
+  auto e8m0 =
+      RankedTensorType::get({size}, builder.getType<Float8E8M0FNUType>());
+  Value bits = arith::BitcastOp::create(builder, loc, e8m0, codes);
+  Value value = arith::ExtFOp::create(
+      builder, loc, RankedTensorType::get({size}, type.getElementType()), bits);
+  Value expanded = ExpandDimsOp::create(builder, loc, value, rows ? 1 : 0);
+  Value full = BroadcastOp::create(builder, loc, type, expanded);
+  return arith::MulFOp::create(builder, loc, d, full);
+}
+
+void rewriteDotScaled(DotScaledOp dot) {
+  OpBuilder builder(dot);
+  Location loc = dot.getLoc();
+  Value a = operandCodes(builder, dot.getA());
+  Value b = operandCodes(builder, dot.getB());
+  Value d = DotOp::create(builder, loc, dot.getType(), a, b, dot.getC());
+  d = rescale(builder, loc, d, dot.getAScale(), /*rows=*/true);
+  d = rescale(builder, loc, d, dot.getBScale(), /*rows=*/false);
+  dot.replaceAllUsesWith(d);
+  dot.erase();
+}
+
 // Tags the dots of a chain of two or more with their place in it. Tagged by
 // structure, not by loop index, so chains with no loop left also get tagged
 // and pass the stage-2 check: those Triton already unrolled
@@ -229,6 +334,8 @@ struct Normalize : impl::NormalizeBase<Normalize> {
     warnIfProgramTooLarge(getOperation());
     getOperation().walk([](ClampFOp clamp) { rewriteClamp(clamp); });
     getOperation().walk([](arith::NegFOp neg) { rewriteNeg(neg); });
+    getOperation().walk([](ExternElementwiseOp ext) { rewriteExtern(ext); });
+    getOperation().walk([](DotScaledOp dot) { rewriteDotScaled(dot); });
     bool fold = foldBias(getOperation(), foldBiasIntoDot);
     int32_t id = 0;
     for (SmallVector<DotOp> &chain : findChains(getOperation())) {

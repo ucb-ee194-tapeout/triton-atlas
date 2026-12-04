@@ -97,6 +97,19 @@ class PackerTest(unittest.TestCase):
         self.assertEqual([cols[r * 32 + c] for r in (0, 31) for c in (0, 19)], [100, 119, 100, 119])
         self.assertEqual(cols[20], 0)
 
+    def test_e8m0_scale_codes_become_bf16_values(self):
+        # A tl.dot_scaled scale: one E8M0 code per row, read as 2^(c - 127) in BF16, exact for every code. Expected bits
+        # come from the float32 value 2^(c - 127) (its top half is the BF16 value), except the NaN code.
+        codes = [0, 1, 2, 126, 127, 128, 253, 254, 255] + list(range(23))
+        host = bytes(codes)
+        tile = logical(
+            boundary.pack_input_tile(
+                slot(host_dtype="e8m0", vector_layout="rows", row_stride=1, block=[0, 0, 32, 1], valid=[0, 0, 32, 1]),
+                host))
+        for row, code in enumerate(codes):
+            expected = 0x7FC0 if code == 255 else struct.unpack("<I", struct.pack("<f", 2.0**(code - 127)))[0] >> 16
+            self.assertEqual({tile[row * 32 + col] for col in range(32)}, {expected}, (row, code))
+
     def test_rejections(self):
         with self.assertRaisesRegex(ValueError, "outside its host buffer"):
             boundary.pack_input_tile(slot(), bf16_buffer(range(1000)))

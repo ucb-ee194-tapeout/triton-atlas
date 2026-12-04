@@ -163,6 +163,11 @@ class MetadataExportTest(unittest.TestCase):
         saved = backend.parse_options({**dataclasses.asdict(options), "numerics_explicit": ("matmul_unit", )})
         self.assertEqual(saved.numerics_explicit, ("matmul_unit", ))
 
+    def test_module_map_resolves_libdevice_to_triton_cuda(self):
+        from triton.language.extra.cuda import libdevice
+        backend = compiler.AtlasBackend.__new__(compiler.AtlasBackend)
+        self.assertEqual(backend.get_module_map(), {"triton.language.extra.libdevice": libdevice})
+
     def test_refusal_raises_with_op_and_location(self):
         context, module = self.parse(
             COPY_BF16_TILE.replace("tt.store %q, %x", "%y = math.sin %x : tensor<32x32xbf16>\n    tt.store %q, %y"))
