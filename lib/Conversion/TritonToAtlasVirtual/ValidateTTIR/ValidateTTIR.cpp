@@ -9,6 +9,7 @@
 #include "mlir/IR/Matchers.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/BiasAdd.h"
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/E4M3RoundTrip.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/Passes.h"
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 #include "triton-atlas/Target/Numerics/Numerics.h"
@@ -82,7 +83,12 @@ std::string siteKey(Operation *op) {
     return name + ":other";
   }
   if (auto dot = dyn_cast<DotOp>(op))
-    return name + ":" + typeKey(dot.getA().getType());
+    // An E4M3 operand cast to BF16 on its way here is an FP8 dot (pass 2
+    // removes the casts; E4M3RoundTrip.h).
+    return name + ":" +
+           (e4m3OperandSource(dot.getA(), false)
+                ? "f8"
+                : typeKey(dot.getA().getType()));
   if (auto dot = dyn_cast<DotScaledOp>(op))
     return name + (dot.getAElemType() == ScaleDotElemType::E4M3 &&
                            dot.getBElemType() == ScaleDotElemType::E4M3
@@ -360,12 +366,14 @@ LogicalResult recordRules(ModuleOp module) {
 }
 
 // Every dot_fp8_scales entry must name a BF16 tt.dot of the module (a dot
-// without an entry is refused by checkDot). The error goes on the module, since
-// no op carries the entry's loc.
+// without an entry is refused by checkDot). A dot whose BF16 operands are E4M3
+// values cast up (E4M3RoundTrip.h) is an FP8 dot and takes no entry. The error
+// goes on the module, since no op carries the entry's loc.
 LogicalResult checkDotScaleEntries(ModuleOp module) {
   llvm::StringSet<> dots;
   module.walk([&](DotOp dot) {
-    if (getElementTypeOrSelf(dot.getA().getType()).isBF16())
+    if (getElementTypeOrSelf(dot.getA().getType()).isBF16() &&
+        !e4m3OperandSource(dot.getA(), false))
       dots.insert(tta::locationKey(dot.getLoc()));
   });
   for (const auto &entry : tta::dotFp8Scales(module))

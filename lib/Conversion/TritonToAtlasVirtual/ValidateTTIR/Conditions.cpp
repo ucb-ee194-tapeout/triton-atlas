@@ -4,6 +4,7 @@
 // ConversionTarget's callback) and "why not?" (the error).
 #include "ValidateTTIR.h"
 
+#include "triton-atlas/Conversion/TritonToAtlasVirtual/E4M3RoundTrip.h"
 #include "triton-atlas/Conversion/TritonToAtlasVirtual/UnitDims.h"
 #include "triton-atlas/Dialect/TTAtlas/IR/Dialect.h"
 
@@ -164,11 +165,14 @@ LogicalResult checkStore(StoreOp store, EmitFn emit) {
   return success();
 }
 
-// BF16 to f32 or back, and one FP8 case: a tt.fp_to_fp from BF16 to E4M3 whose
+// BF16 to f32 or back, and two FP8 cases. A tt.fp_to_fp from BF16 to E4M3 whose
 // every use is a tt.dot operand, directly (rule
 // triton-atlas/tt.fp_to_fp:bf16->f8.result: one PACK with scale code 127; a
-// static scale is the kernel's own power-of-two multiply before the cast). Any
-// other FP8 value (a store, arith.truncf, an f32 source, E5M2) has no lowering.
+// static scale is the kernel's own power-of-two multiply before the cast). And
+// an E4M3 value widened to f32 and narrowed to BF16 only to reach tt.dot
+// operands (E4M3RoundTrip.h; rule triton-atlas/tt.fp_to_fp:f8->f32.result):
+// pass 2 removes the pair. Any other FP8 value (a store, arith.truncf, an f32
+// source, E5M2) has no lowering.
 // Narrowing must round to nearest even: that is what arith.truncf (pass 3) and
 // Atlas do, so another tt.fp_to_fp rounding would change results silently.
 LogicalResult checkConversion(Operation *op, EmitFn emit) {
@@ -188,10 +192,21 @@ LogicalResult checkConversion(Operation *op, EmitFn emit) {
                           "an FP8 store or any other use has no lowering");
     return success();
   }
+  if (isa<FpToFpOp>(op) && isa<Float8E4M3FNType>(from) && to.isF32()) {
+    Operation *user = op->hasOneUse() ? *op->user_begin() : nullptr;
+    if (!user || user->getNumResults() != 1 ||
+        !e4m3RoundTripSource(user->getResult(0)))
+      return fail(emit, "widens f8E4M3FN to f32 for something other than a "
+                        "cast to BF16 used only as tt.dot operands (through "
+                        "size-1 reshapes, then at most one transpose into the "
+                        "second operand); an FP8 value has no other lowering");
+    return success();
+  }
   if (!(from.isBF16() && to.isF32()) && !(from.isF32() && to.isBF16()))
     return fail(emit, "converts " + printed(from) + " to " + printed(to) +
-                          "; only BF16 <-> f32 and BF16 -> FP8 E4M3 for a "
-                          "tt.dot operand are accepted");
+                          "; only BF16 <-> f32, BF16 -> FP8 E4M3 for a tt.dot "
+                          "operand and FP8 E4M3 -> f32 -> BF16 for tt.dot "
+                          "operands are accepted");
   bool narrowing = from.isF32() && to.isBF16();
   if (auto fpToFp = dyn_cast<FpToFpOp>(op); fpToFp && narrowing)
     if (std::optional<RoundingMode> rounding = fpToFp.getRounding();
@@ -244,19 +259,23 @@ bool quantizesBf16Dots(Operation *op) {
 }
 
 // atlas-hw: the MXU multiplies FP8 E4M3 tiles. An FP8 operand comes from a
-// load; a BF16 operand is accepted only under dot_bf16_operands =
-// quantize_fp8, where pass 5 packs both operands to FP8 (rule triton-atlas/
-// tt.dot:bf16.result@dot_bf16_operands=quantize_fp8) and the dot needs a
-// dot_fp8_scales entry for its loc. Triton's dot accumulates in f32; pass 5
-// keeps that type as a label for the MXU accumulator (BF16 in hardware,
-// rounded after every step on MXU0) and reads it out as BF16.
+// load, or is an E4M3 value cast to BF16 that pass 2 feeds as FP8
+// (E4M3RoundTrip.h); any other BF16 operand is accepted only under
+// dot_bf16_operands = quantize_fp8, where pass 5 packs both operands to FP8
+// (rule triton-atlas/ tt.dot:bf16.result@dot_bf16_operands=quantize_fp8) and
+// the dot needs a dot_fp8_scales entry for its loc. Triton's dot accumulates in
+// f32; pass 5 keeps that type as a label for the MXU accumulator (BF16 in
+// hardware, rounded after every step on MXU0) and reads it out as BF16.
 LogicalResult checkDot(DotOp dot, EmitFn emit) {
   bool quantize = quantizesBf16Dots(dot);
   SmallVector<bool> bf16;
   for (Value operand : {dot.getA(), dot.getB()}) {
     Type element = getElementTypeOrSelf(operand.getType());
-    bf16.push_back(element.isBF16() && quantize);
-    if (!isa<Float8E4M3FNType>(element) && !bf16.back())
+    // An E4M3 value cast to BF16 on its way here is read as FP8 (pass 2).
+    bool e4m3 = isa<Float8E4M3FNType>(element) ||
+                e4m3OperandSource(operand, operand == dot.getB());
+    bf16.push_back(!e4m3 && element.isBF16() && quantize);
+    if (!e4m3 && !bf16.back())
       return fail(emit, "multiplies " + printed(element) +
                             "; Atlas's MXU takes FP8 E4M3 only");
   }
@@ -301,8 +320,11 @@ LogicalResult checkTrans(TransOp trans, EmitFn emit) {
                           "(the second operand)");
     return success();
   }
+  // An E4M3 value cast to BF16 is transposed as FP8 once pass 2 removes the
+  // casts (E4M3RoundTrip.h).
   if (!isa<Float8E4M3FNType>(element) &&
-      !(element.isBF16() && quantizesBf16Dots(trans)))
+      !(element.isBF16() && quantizesBf16Dots(trans)) &&
+      !(element.isBF16() && e4m3OperandSource(trans.getSrc(), false)))
     return fail(emit, "transposes " + printed(element) +
                           "; Atlas transposes FP8 only");
   for (OpOperand &use : trans->getUses())
