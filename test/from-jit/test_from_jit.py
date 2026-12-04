@@ -13,7 +13,8 @@
 #
 # LAUNCHES then run some of these kernels with kernel[grid](...) under TRITON_ATLAS_TARGET=npu, on penguin-perfmodel,
 # and compare the outputs with torch. INDUCTOR_LAUNCHES do the same for whole models compiled with
-# torch.compile(backend="atlas"). They are skipped, with a note, when torch or the perfmodel binary is missing
+# torch.compile(backend="atlas"). One @triton.autotune run picks a config by cycles. They are skipped, with a note,
+# when torch or the perfmodel binary is missing
 # (make setup.perfmodel provides both).
 #
 # Run it with lit (make test T=test/from-jit) or alone: python test/from-jit/test_from_jit.py, with triton-atlas-opt
@@ -267,6 +268,45 @@ def check_overlap_refused():
     return ["overlap: add_64x16 on grid (2,) was not refused"]
 
 
+def check_autotune():
+    """@triton.autotune over a block size (BM) and matmul_unit, ranked by model cycles. One config sets
+    f32_arithmetic="refuse", which the kernel's f32 scale makes the compiler refuse: it must rank last, not abort the
+    tuning, while a plain call of that config still raises."""
+    import warnings
+    import torch
+    from triton.runtime import driver
+    from triton_atlas_backend.compiler import AtlasUnsupportedError
+    torch.manual_seed(0)
+    a, b = fp8(64, 32), fp8(32, 32)
+    refused = dict(BM=32, f32_arithmetic="refuse")
+    good = [dict(BM=bm, matmul_unit=unit) for bm in (32, 64) for unit in ("mxu0", "mxu1")]
+    tuned = triton.autotune([triton.Config(kw) for kw in [*good, refused]], key=[])(kernels.matmul_scaled)
+    out = torch.zeros(64, 32, dtype=torch.bfloat16)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        tuned[lambda meta: (64 // meta["BM"], )](a, b, out)
+    best = tuned.best_config.kwargs
+    bench = driver.active.get_benchmarker()
+    cycles = [
+        bench(lambda kw=kw: kernels.matmul_scaled[(64 // kw["BM"], )](a, b, torch.zeros_like(out), **kw)) for kw in good
+    ]
+    print(f"     cycles {dict(zip(map(str, good), cycles))}, picked {best}")
+    failures = []
+    if best not in good or cycles[good.index(best)] != min(cycles):
+        failures.append(f"autotune picked {best}, not the config with the fewest cycles ({min(cycles)})")
+    if len(set(cycles)) == 1:
+        failures.append("autotune: every config has the same cycles, so the test shows nothing")
+    if not any("config ranked last" in str(w.message) for w in caught):
+        failures.append("autotune: no warning for the refused config")
+    try:
+        kernels.matmul_scaled[(2, )](a, b, out, **refused)
+    except AtlasUnsupportedError:
+        pass
+    else:
+        failures.append("autotune: a plain call of the refused config did not raise")
+    return failures
+
+
 def make_ttir(r):
     """Triton's front end plus our backend's ttir stage, as text; for a file row, the file's text."""
     if "file" in r:
@@ -381,6 +421,9 @@ def main():
             failures += got
         got = check_overlap_refused()
         print(("FAIL " if got else "ok   ") + "launch refuses overlapping programs")
+        failures += got
+        got = check_autotune()
+        print(("FAIL " if got else "ok   ") + "autotune over block sizes and compile options")
         failures += got
     shutil.rmtree(os.environ["TRITON_CACHE_DIR"], ignore_errors=True)
     if failures:

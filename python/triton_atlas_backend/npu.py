@@ -82,6 +82,11 @@ MAX_CYCLES = 100_000_000
 GUARD_BYTES = 1024
 
 
+class AtlasModelStop(RuntimeError):
+    """penguin-perfmodel stopped on a program (an error, an illegal halt, a stop before halt). It is the program's
+    fault, so Triton's autotuner can rank that config last, unlike a missing binary."""
+
+
 def perfmodel():
     """The penguin-perfmodel binary: PENGUIN_PERFMODEL, else the one make setup.perfmodel builds."""
     try:
@@ -106,20 +111,24 @@ def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES):
         work = Path(scratch)
         (work / "program.bin").write_bytes(words(program))
         (work / "dram.bin").write_bytes(initial)
+        # atlas-hw: the chip stalls a DMA load's VMEM write while the bank is busy (sp26-atlas-acc 2ae0bef
+        # VMEM.scala:49-54, DMA.scala:293). penguin-perfmodel (bb2d5cd) stops on that hazard unless --interlocked,
+        # which stalls the load's issue instead: cycles slightly above the chip's. Opt-in, so default cycles stay put.
+        interlocked = ["--interlocked"] if os.environ.get("TRITON_ATLAS_PERFMODEL_INTERLOCKED") == "1" else []
         result = subprocess.run([
             str(perfmodel()), work / "program.bin", "--dram", f"{work / 'dram.bin'}@{dram_base:#x}", "--dump-dram",
             f"{work / 'memory.bin'}@{dram_base:#x}:{len(initial)}", "--max-cycles",
-            str(max_cycles), "--json", work / "stats.json"
+            str(max_cycles), "--json", work / "stats.json", *interlocked
         ], capture_output=True, text=True, check=False)
         if result.returncode:
-            raise RuntimeError(f"penguin-perfmodel failed:\n{result.stderr.strip()}")
+            raise AtlasModelStop(f"penguin-perfmodel failed:\n{result.stderr.strip()}")
         stats = json.loads((work / "stats.json").read_text())
         if stats["numerics"] != "rtl":
             raise RuntimeError(f"{perfmodel()} computes with {stats['numerics']} numerics; build it with --features "
                                "rtl-numerics")
         if stats["stop"] != "halt" or stats["halt"] == "illegal" or stats["error"]:
-            raise RuntimeError(f"the program did not halt cleanly: stop={stats['stop']}, halt={stats['halt']}, "
-                               f"error={stats['error']}")
+            raise AtlasModelStop(f"the program did not halt cleanly: stop={stats['stop']}, halt={stats['halt']}, "
+                                 f"error={stats['error']}")
         memory = (work / "memory.bin").read_bytes()
     if len(memory) != len(initial):
         raise RuntimeError("penguin-perfmodel returned an incomplete DRAM image")
@@ -218,7 +227,9 @@ def _run_cell(name, cell, program, inputs, host):
     try:
         cycles, memory = run(program, bytes(initial), base)
     except RuntimeError as error:
-        raise RuntimeError(f"kernel {name}: {error}") from None
+        # Keep AtlasModelStop's class so the autotuner can rank the config last (driver.do_bench).
+        wrapped = AtlasModelStop if isinstance(error, AtlasModelStop) else RuntimeError
+        raise wrapped(f"kernel {name}: {error}") from None
     if memory[:lo] != initial[:lo] or memory[hi:] != initial[hi:]:
         raise RuntimeError(f"kernel {name} wrote DRAM outside its output slots")
     boundary.unpack_outputs(cell, memory[lo:hi], host)
