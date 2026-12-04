@@ -17,6 +17,14 @@ namespace mlir::triton {
 // beyond 28.
 constexpr size_t kMaxLoopTiles = 28;
 
+// Distinct DMA addresses (one constant each) one loop body can load when it
+// holds several K32 steps. atlas-hw: atlas-mlir@79fd101, measured with
+// virtual-IR loops from this lowering: 16 compiled (4 streams x 4 K32 steps,
+// 8 x 2), 24 failed with "insufficient non-spillable working registers"
+// (6 x 4, 12 x 2). Inferred: each step's address constant takes a register.
+// A body of one K32 step (p = 1) is bounded by kMaxLoopTiles instead.
+constexpr int64_t kMaxLoopAddresses = 16;
+
 // One loop: chains of the same length, one K step of every chain per iteration.
 struct KLoop {
   SmallVector<SmallVector<linalg::MatmulOp>> chains; // each in step order
