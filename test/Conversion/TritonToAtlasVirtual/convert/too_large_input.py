@@ -1,5 +1,5 @@
-"""Prints a compute-free kernel with 70 tiles in and out: 32 words each (16 in, 1 move, 15 out), over atlas-mlir's 2048-word limit."""
-N = 70
+"""Prints a compute-free kernel with 1100 tiles in and out: 32 words each (16 in, 1 move, 15 out), over atlas-mlir's 32768-word limit."""
+N = 1100
 
 
 def slot(index, arg, role, host):

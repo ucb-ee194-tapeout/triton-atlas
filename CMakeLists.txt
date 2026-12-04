@@ -132,7 +132,14 @@ add_compile_options(
 )
 
 # atlas-mlir (pinned submodule) builds with its own CMake; EXCLUDE_FROM_ALL builds only the library we link.
+# atlas-mlir@79fd101:CMakeLists.txt:10 defaults this ON, and its tests need an npu-model checkout at configure.
+set(ATLAS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+# It also returns before defining anything when SKBUILD_STATE is "editable" (atlas-mlir@79fd101:CMakeLists.txt:5-8), which
+# is how make builds us, so hide that from it.
+set(_ttatlas_skbuild_state "${SKBUILD_STATE}")
+set(SKBUILD_STATE "")
 add_subdirectory(third_party/atlas-mlir ${CMAKE_CURRENT_BINARY_DIR}/atlas-mlir EXCLUDE_FROM_ALL)
+set(SKBUILD_STATE "${_ttatlas_skbuild_state}")
 
 # Our own passes: declarations in include/, TableGen output in the build folder.
 add_subdirectory(include)

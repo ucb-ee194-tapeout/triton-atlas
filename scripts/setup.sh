@@ -163,6 +163,7 @@ atlas_full() {
     dev_tools
     cmake -S third_party/atlas-mlir -B build/atlas -G Ninja \
         -DMLIR_DIR="$LLVM_INSTALL_DIR/lib/cmake/mlir" \
+        -DATLAS_ENABLE_TESTS=OFF \
         -DCMAKE_BUILD_TYPE=Release \
         -DPython3_EXECUTABLE="$VIRTUAL_ENV/bin/python"
     cmake --build build/atlas

@@ -302,5 +302,6 @@ Focused Pass 4 lit coverage is in `test/Conversion/TritonToAtlasVirtual/legalize
 `make test T=test/Conversion/TritonToAtlasVirtual/legalize-shapes`; run the stage-contract fixtures separately with
 `make test T=test/Conversion/TritonToAtlasVirtual/verify-contract`.
 
-Versions: Triton exactly 3.9.0 and its LLVM commit (both checked at build time); atlas-mlir pinned on its default
-branch.
+Versions: Triton exactly 3.9.0 and its LLVM commit (both checked at build time); atlas-mlir pinned at 79fd101, on atlas-mlir's
+refactor/incremental-migration branch, not its default branch; atlascc main pins it. `make bump.atlas-mlir` moves it to the default
+branch's head, which would leave this pin.
