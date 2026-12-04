@@ -179,6 +179,12 @@ def _dot(a, b):
     return a.float() @ b.float()
 
 
+def _pinned(a, b):
+    """mm_pinned's output: the 32x64 block, then the extra 32x32 tile."""
+    import torch
+    return torch.cat((_dot(a, b), _dot(a[:, :32], b[:32, 32:])), 1)
+
+
 def _softmax_20(x):
     """softmax_masked_20's output: a softmax over each row's first 20 columns; the masked store leaves the rest 0."""
     import torch
@@ -246,6 +252,27 @@ LAUNCHES = [
     launch("mm_block 64x64 K=128 twin on mxu1, panel", kernels.mm_block, (1, ), lambda: (fp8(64, 128), fp8(128, 64)),
            _dot, lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, twin=True,
            loop_kw=dict(panel_dram_base=0xA0000000), BM=64, BN=64, K=128, matmul_unit="mxu1"),
+    # A BK > 32 block is BK / 32 K32 tiles: each operand's slot index repeats every BK / 32 K32 steps.
+    launch("mm_block 32x32 K=256 BK=64 twin on mxu1", kernels.mm_block, (1, ), lambda: (fp8(32, 256), fp8(256, 32)),
+           _dot, lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03, twin=True, BM=32, BN=32,
+           K=256, BK=64, matmul_unit="mxu1"),
+    launch("mm_block 32x32 K=256 BK=128 twin on mxu1", kernels.mm_block, (1, ), lambda: (fp8(32, 256), fp8(256, 32)),
+           _dot, lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03, twin=True, BM=32, BN=32,
+           K=256, BK=128, matmul_unit="mxu1"),
+    launch("mm_block 64x64 K=256 BK=64 twin on mxu1", kernels.mm_block, (1, ), lambda: (fp8(64, 256), fp8(256, 64)),
+           _dot, lambda torch: torch.zeros(64, 64, dtype=torch.bfloat16), tolerance=0.03, twin=True, interlocked=True,
+           BM=64, BN=64, K=256, BK=64, matmul_unit="mxu1"),
+    # With a panel the body is one K32 step for any BK.
+    launch("mm_block 32x32 K=256 BK=64 twin on mxu1, panel", kernels.mm_block, (1, ), lambda:
+           (fp8(32, 256), fp8(256, 32)), _dot, lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03,
+           twin=True, loop_kw=dict(panel_dram_base=0xA0000000), BM=32, BN=32, K=256, BK=64, matmul_unit="mxu1"),
+    launch("mm_block 32x32 K=256 BK=128 twin on mxu1, panel", kernels.mm_block, (1, ), lambda:
+           (fp8(32, 256), fp8(256, 32)), _dot, lambda torch: torch.zeros(32, 32, dtype=torch.bfloat16), tolerance=0.03,
+           twin=True, loop_kw=dict(panel_dram_base=0xA0000000), BM=32, BN=32, K=256, BK=128, matmul_unit="mxu1"),
+    # A window stream and a panel stream together at BK = 64 (the window stream's period is 2).
+    launch("mm_pinned 32x64 K=256 BK=64 twin on mxu1, panel", kernels.mm_pinned, (1, ), lambda:
+           (fp8(32, 256), fp8(256, 64)), _pinned, lambda torch: torch.zeros(32, 96, dtype=torch.bfloat16),
+           tolerance=0.03, twin=True, loop_kw=dict(panel_dram_base=0xA0000000), K=256, BK=64, matmul_unit="mxu1"),
 ]
 
 

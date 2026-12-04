@@ -40,20 +40,40 @@ def mm32(A, Bm, C, K: tl.constexpr):
     tl.store(C + r[:, None] * 32 + r[None, :], acc.to(tl.bfloat16))
 
 
-# Ours: a BM x BN block of C = A @ B, a K loop of 32-wide steps with the pointers advanced per step.
+# Ours: a BM x BN block of C = A @ B, a K loop of BK-wide steps with the pointers advanced per step.
 @triton.jit
-def mm_block(A, Bm, C, BM: tl.constexpr, BN: tl.constexpr, K: tl.constexpr):
+def mm_block(A, Bm, C, BM: tl.constexpr, BN: tl.constexpr, K: tl.constexpr, BK: tl.constexpr = 32):
     m = tl.arange(0, BM)
     n = tl.arange(0, BN)
-    k = tl.arange(0, 32)
+    k = tl.arange(0, BK)
     a = A + m[:, None] * K + k[None, :]
     b = Bm + k[:, None] * BN + n[None, :]
     acc = tl.zeros((BM, BN), tl.float32)
-    for _ in range(0, K // 32):
+    for _ in range(0, K // BK):
         acc = tl.dot(tl.load(a), tl.load(b), acc)
-        a += 32
-        b += 32 * BN
+        a += BK
+        b += BK * BN
     tl.store(C + m[:, None] * BN + n[None, :], acc.to(tl.bfloat16))
+
+
+# Ours: a 32x64 block of C = A @ B (K loop, BK-wide steps) plus one more dot that reads A's first tile and B's second tile,
+# so those two streams stay in the window while B's first tile column goes to the DRAM panel. Both results go to one
+# output, 96 wide: the block, then the extra tile.
+@triton.jit
+def mm_pinned(A, Bm, C, K: tl.constexpr, BK: tl.constexpr):
+    r = tl.arange(0, 32)
+    n = tl.arange(0, 64)
+    k = tl.arange(0, BK)
+    a = A + r[:, None] * K + k[None, :]
+    b = Bm + k[:, None] * 64 + n[None, :]
+    acc = tl.zeros((32, 64), tl.float32)
+    for _ in range(0, K // BK):
+        acc = tl.dot(tl.load(a), tl.load(b), acc)
+        a += BK
+        b += BK * 64
+    tl.store(C + r[:, None] * 96 + n[None, :], acc.to(tl.bfloat16))
+    one = tl.dot(tl.load(A + r[:, None] * K + r[None, :]), tl.load(Bm + r[:, None] * 64 + 32 + r[None, :]))
+    tl.store(C + r[:, None] * 96 + 64 + r[None, :], one.to(tl.bfloat16))
 
 
 # Ours: a K loop whose accumulator starts from a bias, which pass 7 pushes into the MXU before the chain.
