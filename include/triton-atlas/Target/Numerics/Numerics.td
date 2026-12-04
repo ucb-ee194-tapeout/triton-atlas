@@ -866,12 +866,12 @@ def R_triton_atlas_tt_dot_f8_seed : Rule {  // triton-atlas/tt.dot:f8.seed
   let Meaning = [{a `tl.dot` accumulator chain over ascending K32 tiles starts from +0, or from the author's accumulator rounded to BF16, and each instruction continues from the previous BF16 partial.}];
   let Lowering = [{reset or BF16 accumulator push, then one MXU instruction per K32 tile.}];
   let Domain = [{as hw/tt.dot:f8.result@matmul_unit=mxu1.}];
-  let DiffersFromAtlasMlir = [{only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311).}];
-  let DiffersFromAtlascc = [{only when a nonzero accumulator is pushed: it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result).}];
+  let DiffersFromAtlasMlir = [{only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311); atlas-mlir's own segment chaining in tile_abi seeds later segments the same way, and is equal (atlas-mlir@59b2a93 python/atlas_mlir_native/tile_abi.py:27-39).}];
+  let DiffersFromAtlascc = [{only when a nonzero accumulator is pushed that is not the previous BF16 partial of a K-segment chain: atlascc's first segment starts from +0, and each later segment is seeded with the preceding BF16 partial, so our push of that partial gives the same bits (atlascc/matmul.fp8.result).}];
   let Note = [{A nonzero accumulator is lowered as given: Triton's combine fold puts an f32 `acc + bias` there before we see the kernel, and pass 2 cannot tell it from one the author wrote. The push matches reference.py's seeded chain on penguin-perfmodel@bb2d5cd (rtl-numerics, MXU0 and MXU1, K 32 to 128).}];
   let DiffersFromTorch = [{only when a nonzero accumulator is pushed: it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate).}];
   let See = ["hw/tt.dot:f8.result@matmul_unit=mxu1", "export/tt.dot:f8.accumulate"];
-  let Because = [S_hw_tt_dot_f8_seed_by_hw, S_triton_atlas_authorities_strict];
+  let Because = [S_hw_tt_dot_f8_seed_by_hw, S_atlascc_matmul_fp8_device, S_triton_atlas_authorities_strict];
 }
 
 def R_triton_atlas_tt_dot_f8_bias_fold_bias_into_dot_true : Rule {  // triton-atlas/tt.dot:f8.bias@fold_bias_into_dot=true

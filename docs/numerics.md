@@ -1016,11 +1016,11 @@ Sources: [`hw/vmatmul.mxu1.result`](#source-hwvmatmulmxu1result) (hw) · [`trito
 | Domain | as hw/tt.dot:f8.result@matmul_unit=mxu1. |
 | Replaces | hw/tt.dot:f8.seed |
 | Differs from torch | only when a nonzero accumulator is pushed: it joins the chain before its roundings, where torch adds it after an f32 matmul (export/tt.dot:f8.accumulate). |
-| Differs from atlas-mlir | only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311). |
-| Differs from atlascc | only when a nonzero accumulator is pushed: it joins the chain, where atlascc's chains start from +0 (atlascc/matmul.fp8.result). |
+| Differs from atlas-mlir | only when an author's nonzero accumulator is pushed as BF16, which atlas-mlir refuses (atlas-mlir integration/refactor@65c8d22c docs/fp8-numerical-contract.md:78,111; python/atlas_mlir_native/graph_precision.py:274-281,311); atlas-mlir's own segment chaining in tile_abi seeds later segments the same way, and is equal (atlas-mlir@59b2a93 python/atlas_mlir_native/tile_abi.py:27-39). |
+| Differs from atlascc | only when a nonzero accumulator is pushed that is not the previous BF16 partial of a K-segment chain: atlascc's first segment starts from +0, and each later segment is seeded with the preceding BF16 partial, so our push of that partial gives the same bits (atlascc/matmul.fp8.result). |
 | Note | A nonzero accumulator is lowered as given: Triton's combine fold puts an f32 `acc + bias` there before we see the kernel, and pass 2 cannot tell it from one the author wrote. The push matches reference.py's seeded chain on penguin-perfmodel@bb2d5cd (rtl-numerics, MXU0 and MXU1, K 32 to 128). |
 
-Sources: [`triton-atlas/tt.dot:f8.seed#hw`](#source-triton-atlasttdotf8seedhw) (hw) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
+Sources: [`triton-atlas/tt.dot:f8.seed#hw`](#source-triton-atlasttdotf8seedhw) (hw) · [`atlascc/matmul.fp8.device`](#source-atlasccmatmulfp8device) (atlascc) · [`triton-atlas/authorities-strict`](#source-triton-atlasauthorities-strict) (triton-atlas)
 
 #### `triton-atlas/tt.dot:f32.support`
 
@@ -1604,7 +1604,7 @@ Authority: `atlascc`. atlascc deploys through atlas-mlir, where the authored qli
 - atlas-mlir@59b2a93 [`python/atlas_mlir_native/tile_abi.py:27-39`](https://github.com/ucb-bar/atlas-mlir/blob/59b2a9331e5488b6c14bc6fdae04b69730756ed3/python/atlas_mlir_native/tile_abi.py#L27-L39): segments: only a segment after the first is seeded with the preceding BF16 partial
 - atlas-mlir@59b2a93 [`python/atlas_mlir_native/tile_abi.py:55-69`](https://github.com/ucb-bar/atlas-mlir/blob/59b2a9331e5488b6c14bc6fdae04b69730756ed3/python/atlas_mlir_native/tile_abi.py#L55-L69): one instruction covers the tile's K, and the accumulator format is BF16
 
-Cited by [`atlascc/matmul.fp8.result`](#atlasccmatmulfp8result).
+Cited by [`atlascc/matmul.fp8.result`](#atlasccmatmulfp8result), [`triton-atlas/tt.dot:f8.seed`](#triton-atlasttdotf8seed).
 
 ### Source `atlascc/matmul.fp8.readout`
 
