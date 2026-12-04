@@ -7,6 +7,10 @@
 #
 # A row that passes every stage also runs a whole triton.compile, which must produce the "atlas_virtual" output.
 #
+# FILE_ROWS are the same table for kernels that arrive as TTIR text, not as a jit function: the Inductor kernels in
+# test/inputs/inductor/, which examples/inductor_models.py writes (make test.inductor regenerates them). They run the
+# same stages and skip triton.compile, which needs a jit function.
+#
 # LAUNCHES then run some of these kernels with kernel[grid](...) under TRITON_ATLAS_TARGET=npu, on penguin-perfmodel,
 # and compare the outputs with torch. They are skipped, with a note, when torch or the perfmodel binary is missing
 # (make setup.perfmodel provides both).
@@ -19,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 # A private Triton cache, so a run never reuses or leaves compiled kernels behind.
 os.environ["TRITON_CACHE_DIR"] = tempfile.mkdtemp(prefix="ttatlas-from-jit-")
@@ -102,6 +107,42 @@ ROWS = [
     row("matmul_grid", kernels.matmul_grid, {"A": FP8, "Bm": FP8, "C": BF16, "N": "constexpr"}, constexprs={"N": 48}),
 ]
 
+INDUCTOR_INPUTS = Path(__file__).resolve().parents[1] / "inputs" / "inductor"
+
+
+def file_row(path, passes_ok=LAST, first_error=None):
+    """A row for the TTIR file test/inputs/inductor/<path>.ttir.mlir; passes_ok and first_error as in row()."""
+    return dict(name=f"inductor/{path}", file=INDUCTOR_INPUTS / f"{path}.ttir.mlir", passes_ok=passes_ok,
+                first_error=first_error)
+
+
+# The rows run with the default options plus add_rounding="truncate". A BF16 dot stops them in pass 1 (its operand
+# transpose, and a dot with no dot_fp8_scales entry), since the files have no source locations to name a dot by.
+TRANS = r"unsupported tt\.trans: transposes bf16"
+F32_LOAD = r"unsupported tt\.load: an f32 source"
+FILE_ROWS = [
+    file_row("mlp1/triton_unk_fused_addmm_relu_t_0", passes_ok=0, first_error=TRANS),
+    file_row("mlp2/triton_unk_fused_addmm_t_0", passes_ok=0, first_error=TRANS),
+    file_row("mlp2/triton_unk_fused_addmm_relu_t_1", passes_ok=0, first_error=TRANS),
+    file_row("mlp3/triton_unk_fused_addmm_t_0", passes_ok=0, first_error=TRANS),
+    file_row("mlp3/triton_unk_fused_addmm_relu_t_1", passes_ok=0, first_error=TRANS),
+    file_row("mlp3/triton_unk_fused_addmm_relu_t_2", passes_ok=0, first_error=TRANS),
+    file_row("softmax/triton_unk_fused__softmax_0"),
+    file_row("layernorm/triton_unk_fused_native_layer_norm_0"),
+    file_row("attention_mlp/triton_unk_fused_addmm_t_0", passes_ok=0, first_error=TRANS),
+    file_row("attention_mlp/triton_unk_fused_addmm_mm_permute_t_1", passes_ok=0, first_error=TRANS),
+    file_row("attention_mlp/triton_unk_fused__softmax__to_copy_abs_all_amax_div_eq_mul_ne_sub_2", passes_ok=0,
+             first_error=r"unsupported arith\.cmpf"),
+    file_row("attention_mlp/triton_unk_fused__softmax_addmm_mm_t_3", passes_ok=0, first_error=F32_LOAD),
+    file_row("attention_mlp/triton_unk_fused_addmm_t_4", passes_ok=0, first_error=TRANS),
+    file_row("attention_mlp/triton_unk_fused_addmm_relu_t_5", passes_ok=0, first_error=TRANS),
+    file_row("smolvla_layer/triton_unk_fused__to_copy_mean_pow_0", passes_ok=5,
+             first_error=r"contract of pass 4 broken: linalg\.unpack read by something other than a tt\.store"),
+    file_row("smolvla_layer/triton_unk_fused__to_copy_add_mean_mm_mul_pow_rsqrt_t_1", passes_ok=0,
+             first_error=F32_LOAD),
+    file_row("smolvla_layer/triton_unk_fused_add_t_2", passes_ok=0, first_error=TRANS),
+]
+
 
 def fp8(*shape):
     import torch
@@ -181,7 +222,10 @@ def check_overlap_refused():
 
 
 def make_ttir(r):
-    """Triton's front end plus our backend's ttir stage, as text."""
+    """Triton's front end plus our backend's ttir stage, as text; for a file row, the file's text."""
+    if "file" in r:
+        text = r["file"].read_text()
+        return text.replace("module {", 'module attributes {ttatlas.add_rounding = "truncate"} {', 1)
     backend = make_backend(TARGET)
     options = backend.parse_options({})
     context = ir.context()
@@ -208,7 +252,7 @@ def check_row(opt, r, tmp):
     """Returns a list of failure messages for the row (empty when it behaves as the table says)."""
     if r["passes_ok"] < LAST and not r["first_error"]:
         return [f"{r['name']}: the table says it stops after stage {r['passes_ok']} but gives no first_error"]
-    path = os.path.join(tmp, r["name"] + ".ttir.mlir")
+    path = os.path.join(tmp, r["name"].replace("/", "_") + ".ttir.mlir")
     with open(path, "w") as f:
         f.write(make_ttir(r))
     failures = []
@@ -225,7 +269,7 @@ def check_row(opt, r, tmp):
             elif not re.search(r["first_error"], err):
                 failures.append(f"{r['name']}: stage {k} fails with an unexpected error: {err}")
             break
-    if r["passes_ok"] == LAST:
+    if r["passes_ok"] == LAST and "fn" in r:
         # MLIR prints its diagnostics to the process's stderr, not into the exception, so capture fd 2 to show it.
         with tempfile.TemporaryFile(mode="w+") as log:
             saved = os.dup(2)
@@ -255,7 +299,13 @@ def main():
         sys.exit("triton-atlas-opt not on PATH (build it, then source env.sh)")
     tmp = tempfile.mkdtemp(prefix="ttatlas-from-jit-ttir-")
     failures = []
-    for r in ROWS:
+    # Every fixture has a row, and every row's file exists.
+    files = {r["file"] for r in FILE_ROWS}
+    for path in sorted(INDUCTOR_INPUTS.rglob("*.ttir.mlir")):
+        if path not in files:
+            failures.append(f"{path.relative_to(INDUCTOR_INPUTS)}: no row in FILE_ROWS")
+    failures += [f"{r['name']}: file missing" for r in FILE_ROWS if not r["file"].is_file()]
+    for r in [*ROWS, *(r for r in FILE_ROWS if r["file"].is_file())]:
         got = check_row(opt, r, tmp)
         print(("FAIL " if got else "ok   ") + r["name"])
         failures += got

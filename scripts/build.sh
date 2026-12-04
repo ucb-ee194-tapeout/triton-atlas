@@ -75,6 +75,18 @@ tests() {
     lit -sv "${@:-test}"
 }
 
+# The Inductor test inputs: examples/inductor_models.py writes its models' kernels again and compares them with
+# test/inputs/inductor, or, with the argument 1 (make UPDATE=1), rewrites them. Atlas's Triton driver is active only with
+# TRITON_ATLAS_TARGET set, so set it here.
+tests_inductor() {
+    python -c "import torch" 2>/dev/null || die "needs PyTorch: run make setup.perfmodel"
+    if [ "${1:-}" = 1 ]; then
+        TRITON_ATLAS_TARGET=virtual python examples/inductor_models.py --dump test/inputs/inductor
+    else
+        TRITON_ATLAS_TARGET=virtual python examples/inductor_models.py --check test/inputs/inductor
+    fi
+}
+
 # The opt-in check on npu_model. Its results go in build/numerical, which the script wants new each run.
 numerical() {
     local problem
