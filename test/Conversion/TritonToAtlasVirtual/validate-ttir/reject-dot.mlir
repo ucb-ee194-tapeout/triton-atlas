@@ -2,7 +2,7 @@
 
 // tt.dot other than FP8 E4M3 x FP8 E4M3 into f32: Atlas's MXU takes FP8 tiles, and pass 5 expects Triton's f32 dot
 // result (its type labels the MXU's BF16 accumulator). BF16 dot inputs, the common Inductor case, need an FP8
-// conversion and a scale-code rule that don't exist yet. They are accepted only with dot_bf16_operands = quantize_fp8
+// conversion that the dot lowering does not take. They are accepted only with dot_bf16_operands = quantize_fp8
 // (convert/dot-quantize-fp8.mlir; the refusals under it are in reject-dot-quantize.mlir).
 
 tt.func @bf16(%a: tensor<32x32xbf16>, %b: tensor<32x32xbf16>) {

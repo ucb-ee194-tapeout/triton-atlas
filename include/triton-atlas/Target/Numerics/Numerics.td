@@ -235,6 +235,7 @@ def Site_arith_extf_bf16_f32 : Site<"arith.extf:bf16->f32", "arith.extf", 1>;
 def Site_arith_truncf_f32_bf16 : Site<"arith.truncf:f32->bf16", "arith.truncf", 1>;
 def Site_tt_fp_to_fp_bf16_f32 : Site<"tt.fp_to_fp:bf16->f32", "tt.fp_to_fp", 1>;
 def Site_tt_fp_to_fp_f32_bf16 : Site<"tt.fp_to_fp:f32->bf16", "tt.fp_to_fp", 1>;
+def Site_tt_fp_to_fp_bf16_f8 : Site<"tt.fp_to_fp:bf16->f8", "tt.fp_to_fp", 1>;
 def Site_tt_reduce_addf_bf16 : Site<"tt.reduce:addf:bf16", "tt.reduce", 1>;
 def Site_tt_reduce_addf_f32 : Site<"tt.reduce:addf:f32", "tt.reduce", 1>;
 def Site_tt_reduce_maximumf_bf16 : Site<"tt.reduce:maximumf:bf16", "tt.reduce", 1>;
@@ -1413,6 +1414,18 @@ def R_triton_atlas_tt_fp_to_fp_bf16_f32_result : Rule {  // triton-atlas/tt.fp_t
   let Domain = [{every BF16 code.}];
   let See = ["triton-atlas/f32.result@f32_arithmetic=bf16"];
   let Because = [S_triton_atlas_math_absf_bf16_support_by_hw, S_triton_atlas_f32_result_f32_arithmetic_bf16_by_triton, S_triton_atlas_f32_arithmetic_policy];
+}
+
+def R_triton_atlas_tt_fp_to_fp_bf16_f8_result : Rule {  // triton-atlas/tt.fp_to_fp:bf16->f8.result
+  let Subject = Site_tt_fp_to_fp_bf16_f8;
+  let Authority = Auth_triton_atlas;
+  let Status = "implemented";
+  let Meaning = [{the cast is one PACK with scale code 127 (as hw/vpack.bf16.fp8.result): round to nearest even to a 4-bit significand; a value below 2^-6, a zero, a subnormal and a NaN become +0; a larger value saturates at +-448. A static activation scale is the kernel's own multiply by a constant power of two in front of the cast, an ordinary VPU multiply.}];
+  let Lowering = [{pass 3 makes it an arith.truncf; pass 7 emits one atlas.virtual_pack_fp8 with scale code 127.}];
+  let Domain = [{a BF16 operand and an E4M3 result with rounding rtne, every use of the result an operand of a tt.dot, directly (a transpose in between is refused). An FP8 store, an f32 source and E5M2 are refused.}];
+  let DiffersFromTorch = [{torch's float8_e4m3fn cast keeps subnormals (down to 2^-9) and does not saturate at 448 (inferred, not stated by a Source); PACK flushes a value below 2^-6 to +0 and saturates.}];
+  let See = ["hw/vpack.bf16.fp8.result"];
+  let Because = [S_hw_vpack_bf16_fp8_result, S_hw_vpack_bf16_fp8_result_by_atlas_mlir, S_triton_atlas_fp8_activation_cast_form];
 }
 
 def R_triton_atlas_arith_truncf_f32_bf16_result : Rule {  // triton-atlas/arith.truncf:f32->bf16.result

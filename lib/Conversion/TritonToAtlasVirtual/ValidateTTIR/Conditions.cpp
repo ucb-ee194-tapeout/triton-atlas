@@ -163,17 +163,34 @@ LogicalResult checkStore(StoreOp store, EmitFn emit) {
   return success();
 }
 
-// BF16 to f32 or back. FP8 is out until a rule picks the scale code (FP8
-// E4M3 saturates above 448). Narrowing must round to nearest even: that is
-// what arith.truncf (pass 3) and Atlas do, so another tt.fp_to_fp rounding
-// would change results silently.
+// BF16 to f32 or back, and one FP8 case: a tt.fp_to_fp from BF16 to E4M3 whose
+// every use is a tt.dot operand, directly (rule
+// triton-atlas/tt.fp_to_fp:bf16->f8.result: one PACK with scale code 127; a
+// static scale is the kernel's own power-of-two multiply before the cast). Any
+// other FP8 value (a store, arith.truncf, an f32 source, E5M2) has no lowering.
+// Narrowing must round to nearest even: that is what arith.truncf (pass 3) and
+// Atlas do, so another tt.fp_to_fp rounding would change results silently.
 LogicalResult checkConversion(Operation *op, EmitFn emit) {
   Type from = getElementTypeOrSelf(op->getOperand(0).getType());
   Type to = getElementTypeOrSelf(op->getResult(0).getType());
+  if (auto fpToFp = dyn_cast<FpToFpOp>(op);
+      fpToFp && from.isBF16() && isa<Float8E4M3FNType>(to)) {
+    // Triton's verifier requires a rounding mode on a downcast.
+    if (RoundingMode rounding = *fpToFp.getRounding();
+        rounding != RoundingMode::RTNE)
+      return fail(emit, "narrows with rounding " +
+                            stringifyRoundingMode(rounding) +
+                            "; Atlas rounds to nearest even (rtne) only");
+    for (OpOperand &use : fpToFp->getUses())
+      if (!isa<DotOp>(use.getOwner()) || use.getOperandNumber() > 1)
+        return fail(emit, "an FP8 value must feed tt.dot operands directly; "
+                          "an FP8 store or any other use has no lowering");
+    return success();
+  }
   if (!(from.isBF16() && to.isF32()) && !(from.isF32() && to.isBF16()))
     return fail(emit, "converts " + printed(from) + " to " + printed(to) +
-                          "; only BF16 <-> f32 is accepted (no FP8 "
-                          "scale-code rule yet)");
+                          "; only BF16 <-> f32 and BF16 -> FP8 E4M3 for a "
+                          "tt.dot operand are accepted");
   bool narrowing = from.isF32() && to.isBF16();
   if (auto fpToFp = dyn_cast<FpToFpOp>(op); fpToFp && narrowing)
     if (std::optional<RoundingMode> rounding = fpToFp.getRounding();

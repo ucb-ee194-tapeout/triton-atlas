@@ -478,3 +478,20 @@ module {
     tt.return
   }
 }
+
+// -----
+
+// An in-kernel activation quantize: a BF16 value times a constant power of two (the static scale, an ordinary VPU
+// multiply), cast to E4M3 with rtne, used only as a tt.dot operand.
+// CHECK-LABEL: module attributes
+// CHECK-SAME: id = "triton-atlas/tt.fp_to_fp:bf16->f8.result", {{.*}}site = "tt.fp_to_fp:bf16->f8"
+module {
+  tt.func @quantize_activation(%a: tensor<32x32xbf16>, %w: tensor<32x32xf8E4M3FN>) {
+    %zero = arith.constant dense<0.000000e+00> : tensor<32x32xf32>
+    %scale = arith.constant dense<1.250000e-01> : tensor<32x32xbf16>
+    %scaled = arith.mulf %a, %scale : tensor<32x32xbf16>
+    %q = tt.fp_to_fp %scaled, rounding = rtne : tensor<32x32xbf16> -> tensor<32x32xf8E4M3FN>
+    %d = tt.dot %q, %w, %zero : tensor<32x32xf8E4M3FN> * tensor<32x32xf8E4M3FN> -> tensor<32x32xf32>
+    tt.return
+  }
+}

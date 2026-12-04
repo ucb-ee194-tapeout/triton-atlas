@@ -132,6 +132,10 @@ rule that gives an op its value is refused as not lowered yet.
   then multiplies the result by `2^(s_x+s_w)`. A bias in the accumulator is refused, and Triton folds an f32 `acc +
   bias` there, so add the bias after a BF16 cast: `acc.to(tl.bfloat16) + bias`. atlas-mlir's machine lowering packs with
   exponents -5 to 1 only, so an exponent outside that range costs one exact power-of-two multiply before the pack.
+- `x.to(tl.float8e4nv)` of a BF16 value (rounding `rtne`) is accepted when every use is a `tl.dot` operand, directly
+  (not through a transpose). It is one PACK with scale code 127: round to nearest even, values below 2^-6 become +0,
+  saturate at +-448. A static activation scale is the kernel's own multiply by a constant power of two before the cast.
+  An FP8 store, an f32 source and e5m2 are refused.
 - `tl.dot_scaled` takes e4m3 operands and uint8 E8M0 scales, one per row of `a` and one per column of `b` (constant along
   K). The scales must be loaded straight from a kernel argument: the host packer turns them into BF16 tiles, and the
   kernel multiplies the result by the row tile, then the column tile. Other formats, `fast_math`, a nonzero `acc`, a
@@ -143,7 +147,8 @@ rule that gives an op its value is refused as not lowered yet.
   `tl.where` with a compile-time mask is fine;
 - `abs` (the vector unit has no bitwise instruction); `-x` compiles as `x * -1`;
 - `log`, `log2`, `sin` and `cos`;
-- casts other than BF16 and f32, and `libdevice` calls other than `exp` and `rsqrt`.
+- casts other than BF16 and f32 (except BF16 to e4m3 for a `tl.dot` operand, above), and `libdevice` calls other than
+  `exp` and `rsqrt`.
 
 A clamp compiles as `max` then `min`, also with runtime bounds. `exp2` compiles as the hardware table, which is exact
 only on integer inputs.

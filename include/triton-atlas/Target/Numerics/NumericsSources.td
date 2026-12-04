@@ -704,6 +704,11 @@ def S_triton_atlas_dot_scaled_form : Source<"triton-atlas/dot-scaled-form", Auth
   let Reason = "One authored form for per-dot scales keeps the scale handling in a single lowering.";
 }
 
+def S_triton_atlas_fp8_activation_cast_form : Source<"triton-atlas/fp8-activation-cast-form", Auth_triton_atlas,
+    [{An in-kernel activation quantize is tt.fp_to_fp from BF16 to E4M3 (rounding rtne) used only as tt.dot operands, directly; it lowers to one PACK with scale code 127, and a static scale is the kernel's own multiply by a power of two before the cast. Any other FP8 value in the kernel is refused.}]> {
+  let Reason = "The scale stays an ordinary VPU multiply the author can see, so the cast needs no scale-code rule of its own.";
+}
+
 def S_triton_atlas_bias_add_and_fold_option : Source<"triton-atlas/bias-add-and-fold-option", Auth_triton_atlas,
     [{A separate bias add after the K chain is rounded per add_rounding; folding it into the accumulator is the option fold_bias_into_dot, off by default. A bias Triton already folded is lowered as given.}]> {
   let Reason = "Folding the bias into the accumulator changes rounding, so it is an option and the default keeps the separate add.";

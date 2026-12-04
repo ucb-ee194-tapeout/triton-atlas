@@ -89,7 +89,7 @@ def row_reduce(X, Y):
 
 
 # From the team's ttir2linalg repo, kernels/atlas_jit_kernels.py lines 32-43 @ 3db3b518: two FP8 layers, packing
-# the hidden layer back to FP8 in the kernel.
+# the hidden layer back to FP8 in the kernel (an in-kernel activation quantize).
 @triton.jit
 def fp8_two_layer(X, W0, W1, Out):
     r = tl.arange(0, 32)[:, None]
