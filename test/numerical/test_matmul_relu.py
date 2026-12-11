@@ -110,7 +110,7 @@ def check_case(output, atlas_bin, model_python, model_root, dram_base, inputs, e
     summary.update(mismatch_count=len(mismatches), first_mismatches=mismatches[:5],
                    guard_mismatch_count=len(guard_mismatches), full_report=str(output / "comparison.json"))
     print(json.dumps(summary, indent=2), flush=True)
-    return not mismatches and not guard_mismatches
+    return summary
 
 
 def main():
@@ -125,13 +125,31 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     inputs = deterministic_inputs()
     expected = matmul_relu(*inputs)
-    passed = True
+    cases = []
     with tempfile.TemporaryDirectory(prefix="ttatlas-numerical-cache-") as cache:
         os.environ["TRITON_CACHE_DIR"] = cache
         for base in args.dram_base or (0x90000000, 0x91000000):
-            passed = check_case(args.out.resolve() / f"{base:08x}", args.atlas_bin.resolve(),
+            result = check_case(args.out.resolve() / f"{base:08x}", args.atlas_bin.resolve(),
                                 args.model_python.absolute(), args.model_root.resolve(), base, inputs, expected,
-                                triton_atlas_opt=args.triton_atlas_opt.absolute()) and passed
+                                triton_atlas_opt=args.triton_atlas_opt.absolute())
+            result["passed"] = result["mismatch_count"] == 0 and result["guard_mismatch_count"] == 0
+            cases.append(result)
+
+    passed = all(case["passed"] for case in cases)
+    verification = {
+        "schema_version": 1,
+        "verification": "npu_model numerical execution against the independent MXU0 reference",
+        "hardware_verified": False,
+        "kernel": "matmul_relu",
+        "arithmetic": "MXU0 K-ordered BF16 RNE per MAC, then ReLU",
+        "output_count_per_case": 1024,
+        "cases": cases,
+        "passed": passed,
+    }
+    summary_path = args.out.resolve() / "verification.json"
+    summary_path.write_text(json.dumps(verification, indent=2) + "\n")
+    print(json.dumps({"passed": passed, "case_count": len(cases), "verification": str(summary_path)}, indent=2),
+          flush=True)
     return int(not passed)
 
 
