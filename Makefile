@@ -148,6 +148,10 @@ build.lsp.tblgen: ## the server for .td files
 build.tools: build.plugin ## build triton-atlas-opt, keep atlas-mlir current if built, and link every tool in build/bin
 	+scripts/build.sh tools
 
+.PHONY: code-map
+code-map: ## generate an interactive architecture map of source and dependency links
+	python3 tools/code_map.py
+
 .PHONY: build.wheel
 build.wheel: build/plugin/build.ninja ## build the wheel to hand out, in build/dist
 	+scripts/build.sh wheel
