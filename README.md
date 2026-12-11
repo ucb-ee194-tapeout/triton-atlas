@@ -260,7 +260,7 @@ uses Target, and Target uses neither.
 | Rebuild only the plugin | `make build.plugin` |
 | Run the tests | `make test` |
 | Run some tests | `make test T=<file or folder>`; `LIT_FILTER=<regex>` picks by name |
-| Check numbers on npu_model | `make test.numerical` (opt-in; needs `make setup.atlas.full` and the npu_model settings in `env.sh`; writes a `verification.json` and per-case artifacts under a new `build/numerical-*` folder) |
+| Check numbers on penguin-perfmodel | `make test.numerical` (opt-in; needs `make setup.atlas.full` and `make setup.perfmodel`; writes `verification.json` and per-case artifacts under a new `build/numerical-*` folder) |
 | Run passes on one file | `triton-atlas-opt kernel.ttir --ttatlas-pipeline` (all of them) or `--<pass-name>` (one) |
 | Run pass 4 tiling, mask checks, and MXU tagging | `triton-atlas-opt input.mlir --ttatlas-legalize-shapes` |
 | Write the kernel manifest as plain JSON | `triton-atlas-opt kernel.ttir --ttatlas-pipeline --ttatlas-export-manifest=out=kernel.json` (`out=-` is stdout) |
@@ -276,12 +276,17 @@ uses Target, and Target uses neither.
 | List every command | `make help` |
 | Check the setup | `make doctor` |
 
-`make test.numerical` executes the emitted program in `npu_model`, then compares all 1,024 BF16 outputs bit for bit
-with the independent MXU0 reference at two DRAM base addresses. It also checks that execution leaves every byte outside
+`make test.numerical` executes the emitted program in the Rust `third_party/penguin-perfmodel` with RTL numerics, then
+compares all 1,024 BF16 outputs bit for bit with the independent MXU0 reference at two DRAM base addresses. It also
+checks that execution leaves every byte outside
 the output tile unchanged. Each run writes `verification.json`, per-case comparisons, inputs, emitted code and model
 statistics to a new folder; earlier runs are kept. This verifies the compiler-to-model path. It does not claim a
-FireSim or silicon run. Bringup-chip checks need the atlascc deployment and output-hash gate described in the
+FireSim or silicon run. The Python `npu_model` package is no longer needed for this check. Bringup-chip checks need the
+atlascc deployment and output-hash gate described in the
 `triton-atlas-autotune` reproduction's `COMMANDS.md`.
+
+The UCB-Bar `atlas-npu` `npu-model` submodule points to the Python `ucb-ee194-tapeout/npu_model`; this repo's Rust
+runner is the separate `ucb-ee194-tapeout/penguin-perfmodel` submodule.
 
 To add a pass: declare it in its own file under `include/triton-atlas/Conversion/TritonToAtlasVirtual/Passes/` (included
 from `Passes.td`), write it in its own folder under `lib/Conversion/TritonToAtlasVirtual/`, add it to `Pipeline.cpp`,

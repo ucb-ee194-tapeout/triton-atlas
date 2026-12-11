@@ -101,11 +101,11 @@ def words(program):
     return b"".join(row["word_u32"].to_bytes(4, "little") for row in program["instructions"])
 
 
-def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES, panel=None):
+def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES, panel=None, stats_out=None):
     """Run `program` (atlas-emit's program JSON, parsed or text) on penguin-perfmodel with the bytes `initial` at DRAM
     address `dram_base`. Returns (cycles, the same DRAM range after the run). Refuses a run that doesn't halt cleanly
     or a binary built without RTL numerics. `panel` is (address, bytes): a second, read-only DRAM range, which the run
-    must leave as it was."""
+    must leave as it was. If `stats_out` is a dict, it is filled with the RTL model's JSON stats and runner path."""
     if isinstance(program, (str, bytes)):
         program = json.loads(program)
     with tempfile.TemporaryDirectory(prefix="ttatlas-run-") as scratch:
@@ -140,6 +140,9 @@ def run(program, initial, dram_base, *, max_cycles=MAX_CYCLES, panel=None):
             raise RuntimeError("the program wrote into its panel")
     if len(memory) != len(initial):
         raise RuntimeError("penguin-perfmodel returned an incomplete DRAM image")
+    if stats_out is not None:
+        stats_out.update(stats)
+        stats_out["runner"] = str(perfmodel())
     return stats["cycles"], memory
 
 

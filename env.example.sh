@@ -25,7 +25,3 @@ export TRITON_ATLAS_TARGET="${TRITON_ATLAS_TARGET:-virtual}"
 # The penguin-perfmodel binary npu runs kernels on, built with --features rtl-numerics. By default, the one make
 # setup.perfmodel builds (build/bin/npu-model-rs).
 # export PENGUIN_PERFMODEL=/path/to/npu-model-rs
-
-# For make test.numerical: an npu_model checkout, and a Python with torch that can import it.
-# export NPU_MODEL_ROOT=/path/to/npu_model
-# export NPU_MODEL_PYTHON=/path/to/venv/bin/python

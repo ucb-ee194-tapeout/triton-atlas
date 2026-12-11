@@ -1,12 +1,10 @@
-"""Numerical check of the from-jit matmul_relu kernel on npu_model (opt-in; make test does not run it).
+"""Numerical check of the from-jit matmul_relu kernel on penguin-perfmodel (opt-in; make test does not run it).
 
-Compiles the kernel, emits Atlas machine code with atlas-mlir, runs it on npu_model with RTL numerics, and compares
+Compiles the kernel, emits Atlas machine code with atlas-mlir, runs it on penguin-perfmodel with RTL numerics, and compares
 all 1024 outputs bit for bit with reference.py (MXU0: BF16 accumulator rounded after every multiply-add, then ReLU).
-Needs the full atlas-mlir build (make setup.atlas.full) and a Python with torch that can import npu_model. make
-test.numerical runs it with the npu_model settings in env.sh; by hand:
+Needs the full atlas-mlir build (make setup.atlas.full) and the Rust model (make setup.perfmodel). By hand:
 
-    python test/numerical/test_matmul_relu.py --out <new folder> --model-python <venv>/bin/python \
-        --model-root <npu_model checkout>
+    PENGUIN_PERFMODEL=<npu-model-rs> python test/numerical/test_matmul_relu.py --out <new folder>
 """
 import argparse
 import json
@@ -14,16 +12,15 @@ import math
 import os
 from pathlib import Path
 import struct
-import subprocess
 import tempfile
 
 from compile_matmul_relu import DEFAULT_TRITON_ATLAS_OPT, ROOT, probe
 from reference import deterministic_inputs, f32_values_from_bf16, matmul_relu
 
 
-def check_case(output, atlas_bin, model_python, model_root, dram_base, inputs, expected,
-               triton_atlas_opt=DEFAULT_TRITON_ATLAS_OPT):
+def check_case(output, atlas_bin, dram_base, inputs, expected, triton_atlas_opt=DEFAULT_TRITON_ATLAS_OPT):
     from triton_atlas_backend.boundary import pack_input_tile, unpack_outputs
+    from triton_atlas_backend.npu import run as run_perfmodel
 
     output.mkdir()
     probe(output, atlas_bin, dram_base, triton_atlas_opt=triton_atlas_opt)
@@ -62,17 +59,16 @@ def check_case(output, atlas_bin, model_python, model_root, dram_base, inputs, e
     initial[offset:offset + 2048] = b"\xcd" * 2048
     request = output / "model-request.json"
     request.write_text(json.dumps(dict(base=base, initial_hex=initial.hex())) + "\n")
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(model_root) + os.pathsep + environment.get("PYTHONPATH", "")
-    subprocess.run([
-        str(model_python),
-        str(ROOT / "test/numerical/run_model.py"), "--program",
-        str(output / "kernel.program.json"), "--request",
-        str(request), "--out",
-        str(output / "memory.bin"), "--stats",
-        str(output / "model-stats.json")
-    ], env=environment, check=True)
-    memory = (output / "memory.bin").read_bytes()
+    request_data = json.loads(request.read_text())
+    model_stats = {}
+    cycles, memory = run_perfmodel(program, bytes.fromhex(request_data["initial_hex"]), request_data["base"],
+                                   stats_out=model_stats)
+    (output / "memory.bin").write_bytes(memory)
+    (output / "model-stats.json").write_text(json.dumps(model_stats, indent=2) + "\n")
+    compile_report_path = output / "compile-report.json"
+    compile_report = json.loads(compile_report_path.read_text())
+    compile_report.update(numerical_execution=True, numerical_backend="penguin-perfmodel", model_cycles=cycles)
+    compile_report_path.write_text(json.dumps(compile_report, indent=2) + "\n")
     if len(memory) != len(initial):
         raise ValueError("model returned an incomplete memory image")
     physical = memory[offset:offset + 2048]
@@ -116,8 +112,6 @@ def check_case(output, atlas_bin, model_python, model_root, dram_base, inputs, e
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="fresh artifact directory")
-    parser.add_argument("--model-python", type=Path, required=True)
-    parser.add_argument("--model-root", type=Path, required=True)
     parser.add_argument("--atlas-bin", type=Path, default=ROOT / "build/atlas/bin")
     parser.add_argument("--triton-atlas-opt", type=Path, default=DEFAULT_TRITON_ATLAS_OPT)
     parser.add_argument("--dram-base", type=lambda value: int(value, 0), action="append")
@@ -129,8 +123,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ttatlas-numerical-cache-") as cache:
         os.environ["TRITON_CACHE_DIR"] = cache
         for base in args.dram_base or (0x90000000, 0x91000000):
-            result = check_case(args.out.resolve() / f"{base:08x}", args.atlas_bin.resolve(),
-                                args.model_python.absolute(), args.model_root.resolve(), base, inputs, expected,
+            result = check_case(args.out.resolve() / f"{base:08x}", args.atlas_bin.resolve(), base, inputs, expected,
                                 triton_atlas_opt=args.triton_atlas_opt.absolute())
             result["passed"] = result["mismatch_count"] == 0 and result["guard_mismatch_count"] == 0
             cases.append(result)
@@ -138,7 +131,7 @@ def main():
     passed = all(case["passed"] for case in cases)
     verification = {
         "schema_version": 1,
-        "verification": "npu_model numerical execution against the independent MXU0 reference",
+        "verification": "penguin-perfmodel RTL numerical execution against the independent MXU0 reference",
         "hardware_verified": False,
         "kernel": "matmul_relu",
         "arithmetic": "MXU0 K-ordered BF16 RNE per MAC, then ReLU",

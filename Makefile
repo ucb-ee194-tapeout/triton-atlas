@@ -169,7 +169,7 @@ test.inductor: build.plugin ## regenerate test/inputs/inductor from examples/ind
 	scripts/build.sh tests_inductor $(UPDATE)
 
 .PHONY: test.numerical
-test.numerical: build.tools ## run matmul_relu on npu_model and compare every output (needs make setup.atlas.full)
+test.numerical: build.tools ## run matmul_relu on penguin-perfmodel and compare every output (needs make setup.atlas.full and setup.perfmodel)
 	scripts/build.sh numerical
 
 # ----------------------------------------------------------------------------------------------------------------------

@@ -147,10 +147,11 @@ doctor() {
         report_file build/bin/npu-model-rs "optional: make setup.perfmodel, to launch kernels under npu"
     fi
     local problem
-    if problem="$(npu_model_check)"; then
-        echo "npu_model $(git -C "$NPU_MODEL_ROOT" rev-parse --short HEAD 2>/dev/null || echo "(not a git checkout)") at $NPU_MODEL_ROOT"
+    local runner="${PENGUIN_PERFMODEL:-$PWD/build/bin/npu-model-rs}"
+    if problem="$(perfmodel_check)"; then
+        echo "penguin-perfmodel at $runner"
     else
-        echo "  missing  npu_model: $problem"
+        echo "  missing  penguin-perfmodel: $problem"
     fi
 }
 
