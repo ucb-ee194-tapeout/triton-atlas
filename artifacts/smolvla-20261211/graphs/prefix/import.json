@@ -1,0 +1,6797 @@
+{
+  "pt2_sha256": "8ec5f365d89ac63e944be9538f2888e9269847f63561c0aacf9ac46f21db43d3",
+  "mlir_sha256": "4abebd1691c3788a19ef0dbc3c2d59eed14db3512cc325c51138117cc6dd7873",
+  "native_operators": {
+    "atlas.quantize_act.default": 290,
+    "atlas.qlinear.default": 182,
+    "atlas.qk_matmul.default": 27,
+    "atlas.pv_matmul.default": 27
+  },
+  "native_calls": [
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act",
+      "source_node": "quantize_act",
+      "operands": [
+        "tensor<1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear",
+      "source_node": "qlinear",
+      "operands": [
+        "tensor<1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_1",
+      "source_node": "quantize_act_1",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_1",
+      "source_node": "qlinear_1",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_2",
+      "source_node": "quantize_act_2",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_2",
+      "source_node": "qlinear_2",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_3",
+      "source_node": "quantize_act_3",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_3",
+      "source_node": "qlinear_3",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_4",
+      "source_node": "quantize_act_4",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_5",
+      "source_node": "quantize_act_5",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul",
+      "source_node": "qk_matmul",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_6",
+      "source_node": "quantize_act_6",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_7",
+      "source_node": "quantize_act_7",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul",
+      "source_node": "pv_matmul",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_8",
+      "source_node": "quantize_act_8",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_4",
+      "source_node": "qlinear_4",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_9",
+      "source_node": "quantize_act_9",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_5",
+      "source_node": "qlinear_5",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_10",
+      "source_node": "quantize_act_10",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_6",
+      "source_node": "qlinear_6",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_11",
+      "source_node": "quantize_act_11",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_7",
+      "source_node": "qlinear_7",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_12",
+      "source_node": "quantize_act_12",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_8",
+      "source_node": "qlinear_8",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_13",
+      "source_node": "quantize_act_13",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_9",
+      "source_node": "qlinear_9",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_14",
+      "source_node": "quantize_act_14",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_15",
+      "source_node": "quantize_act_15",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_1",
+      "source_node": "qk_matmul_1",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_16",
+      "source_node": "quantize_act_16",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_17",
+      "source_node": "quantize_act_17",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_1",
+      "source_node": "pv_matmul_1",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_18",
+      "source_node": "quantize_act_18",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_10",
+      "source_node": "qlinear_10",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_19",
+      "source_node": "quantize_act_19",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_11",
+      "source_node": "qlinear_11",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_20",
+      "source_node": "quantize_act_20",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_12",
+      "source_node": "qlinear_12",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_21",
+      "source_node": "quantize_act_21",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_13",
+      "source_node": "qlinear_13",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_22",
+      "source_node": "quantize_act_22",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_14",
+      "source_node": "qlinear_14",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_23",
+      "source_node": "quantize_act_23",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_15",
+      "source_node": "qlinear_15",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_24",
+      "source_node": "quantize_act_24",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_25",
+      "source_node": "quantize_act_25",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_2",
+      "source_node": "qk_matmul_2",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_26",
+      "source_node": "quantize_act_26",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_27",
+      "source_node": "quantize_act_27",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_2",
+      "source_node": "pv_matmul_2",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_28",
+      "source_node": "quantize_act_28",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_16",
+      "source_node": "qlinear_16",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_29",
+      "source_node": "quantize_act_29",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_17",
+      "source_node": "qlinear_17",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_30",
+      "source_node": "quantize_act_30",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_18",
+      "source_node": "qlinear_18",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_31",
+      "source_node": "quantize_act_31",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_19",
+      "source_node": "qlinear_19",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_32",
+      "source_node": "quantize_act_32",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_20",
+      "source_node": "qlinear_20",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_33",
+      "source_node": "quantize_act_33",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_21",
+      "source_node": "qlinear_21",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_34",
+      "source_node": "quantize_act_34",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_35",
+      "source_node": "quantize_act_35",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_3",
+      "source_node": "qk_matmul_3",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_36",
+      "source_node": "quantize_act_36",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_37",
+      "source_node": "quantize_act_37",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_3",
+      "source_node": "pv_matmul_3",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_38",
+      "source_node": "quantize_act_38",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_22",
+      "source_node": "qlinear_22",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_39",
+      "source_node": "quantize_act_39",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_23",
+      "source_node": "qlinear_23",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_40",
+      "source_node": "quantize_act_40",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_24",
+      "source_node": "qlinear_24",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_41",
+      "source_node": "quantize_act_41",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_25",
+      "source_node": "qlinear_25",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_42",
+      "source_node": "quantize_act_42",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_26",
+      "source_node": "qlinear_26",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_43",
+      "source_node": "quantize_act_43",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_27",
+      "source_node": "qlinear_27",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_44",
+      "source_node": "quantize_act_44",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_45",
+      "source_node": "quantize_act_45",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_4",
+      "source_node": "qk_matmul_4",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_46",
+      "source_node": "quantize_act_46",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_47",
+      "source_node": "quantize_act_47",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_4",
+      "source_node": "pv_matmul_4",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_48",
+      "source_node": "quantize_act_48",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_28",
+      "source_node": "qlinear_28",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_49",
+      "source_node": "quantize_act_49",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_29",
+      "source_node": "qlinear_29",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_50",
+      "source_node": "quantize_act_50",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_30",
+      "source_node": "qlinear_30",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_51",
+      "source_node": "quantize_act_51",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_31",
+      "source_node": "qlinear_31",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_52",
+      "source_node": "quantize_act_52",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_32",
+      "source_node": "qlinear_32",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_53",
+      "source_node": "quantize_act_53",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_33",
+      "source_node": "qlinear_33",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_54",
+      "source_node": "quantize_act_54",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_55",
+      "source_node": "quantize_act_55",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_5",
+      "source_node": "qk_matmul_5",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_56",
+      "source_node": "quantize_act_56",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_57",
+      "source_node": "quantize_act_57",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_5",
+      "source_node": "pv_matmul_5",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_58",
+      "source_node": "quantize_act_58",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_34",
+      "source_node": "qlinear_34",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_59",
+      "source_node": "quantize_act_59",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_35",
+      "source_node": "qlinear_35",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_60",
+      "source_node": "quantize_act_60",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_36",
+      "source_node": "qlinear_36",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_61",
+      "source_node": "quantize_act_61",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_37",
+      "source_node": "qlinear_37",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_62",
+      "source_node": "quantize_act_62",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_38",
+      "source_node": "qlinear_38",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_63",
+      "source_node": "quantize_act_63",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_39",
+      "source_node": "qlinear_39",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_64",
+      "source_node": "quantize_act_64",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_65",
+      "source_node": "quantize_act_65",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_6",
+      "source_node": "qk_matmul_6",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_66",
+      "source_node": "quantize_act_66",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_67",
+      "source_node": "quantize_act_67",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_6",
+      "source_node": "pv_matmul_6",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_68",
+      "source_node": "quantize_act_68",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_40",
+      "source_node": "qlinear_40",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_69",
+      "source_node": "quantize_act_69",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_41",
+      "source_node": "qlinear_41",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_70",
+      "source_node": "quantize_act_70",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_42",
+      "source_node": "qlinear_42",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_71",
+      "source_node": "quantize_act_71",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_43",
+      "source_node": "qlinear_43",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_72",
+      "source_node": "quantize_act_72",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_44",
+      "source_node": "qlinear_44",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_73",
+      "source_node": "quantize_act_73",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_45",
+      "source_node": "qlinear_45",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_74",
+      "source_node": "quantize_act_74",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_75",
+      "source_node": "quantize_act_75",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_7",
+      "source_node": "qk_matmul_7",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_76",
+      "source_node": "quantize_act_76",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_77",
+      "source_node": "quantize_act_77",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_7",
+      "source_node": "pv_matmul_7",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_78",
+      "source_node": "quantize_act_78",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_46",
+      "source_node": "qlinear_46",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_79",
+      "source_node": "quantize_act_79",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_47",
+      "source_node": "qlinear_47",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_80",
+      "source_node": "quantize_act_80",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_48",
+      "source_node": "qlinear_48",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_81",
+      "source_node": "quantize_act_81",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_49",
+      "source_node": "qlinear_49",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_82",
+      "source_node": "quantize_act_82",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_50",
+      "source_node": "qlinear_50",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_83",
+      "source_node": "quantize_act_83",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_51",
+      "source_node": "qlinear_51",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_84",
+      "source_node": "quantize_act_84",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_85",
+      "source_node": "quantize_act_85",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_8",
+      "source_node": "qk_matmul_8",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_86",
+      "source_node": "quantize_act_86",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_87",
+      "source_node": "quantize_act_87",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_8",
+      "source_node": "pv_matmul_8",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_88",
+      "source_node": "quantize_act_88",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_52",
+      "source_node": "qlinear_52",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_89",
+      "source_node": "quantize_act_89",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_53",
+      "source_node": "qlinear_53",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_90",
+      "source_node": "quantize_act_90",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_54",
+      "source_node": "qlinear_54",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_91",
+      "source_node": "quantize_act_91",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_55",
+      "source_node": "qlinear_55",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_92",
+      "source_node": "quantize_act_92",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_56",
+      "source_node": "qlinear_56",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_93",
+      "source_node": "quantize_act_93",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_57",
+      "source_node": "qlinear_57",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_94",
+      "source_node": "quantize_act_94",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_95",
+      "source_node": "quantize_act_95",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_9",
+      "source_node": "qk_matmul_9",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_96",
+      "source_node": "quantize_act_96",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_97",
+      "source_node": "quantize_act_97",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_9",
+      "source_node": "pv_matmul_9",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_98",
+      "source_node": "quantize_act_98",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_58",
+      "source_node": "qlinear_58",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_99",
+      "source_node": "quantize_act_99",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_59",
+      "source_node": "qlinear_59",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_100",
+      "source_node": "quantize_act_100",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_60",
+      "source_node": "qlinear_60",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_101",
+      "source_node": "quantize_act_101",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_61",
+      "source_node": "qlinear_61",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_102",
+      "source_node": "quantize_act_102",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_62",
+      "source_node": "qlinear_62",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_103",
+      "source_node": "quantize_act_103",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_63",
+      "source_node": "qlinear_63",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_104",
+      "source_node": "quantize_act_104",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_105",
+      "source_node": "quantize_act_105",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_10",
+      "source_node": "qk_matmul_10",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_106",
+      "source_node": "quantize_act_106",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_107",
+      "source_node": "quantize_act_107",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_10",
+      "source_node": "pv_matmul_10",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_108",
+      "source_node": "quantize_act_108",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_64",
+      "source_node": "qlinear_64",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_109",
+      "source_node": "quantize_act_109",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_65",
+      "source_node": "qlinear_65",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_110",
+      "source_node": "quantize_act_110",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_66",
+      "source_node": "qlinear_66",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_111",
+      "source_node": "quantize_act_111",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_67",
+      "source_node": "qlinear_67",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_112",
+      "source_node": "quantize_act_112",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_68",
+      "source_node": "qlinear_68",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_113",
+      "source_node": "quantize_act_113",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_69",
+      "source_node": "qlinear_69",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_114",
+      "source_node": "quantize_act_114",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_115",
+      "source_node": "quantize_act_115",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_11",
+      "source_node": "qk_matmul_11",
+      "operands": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_116",
+      "source_node": "quantize_act_116",
+      "operands": [
+        "tensor<1x12x1024x1024xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_117",
+      "source_node": "quantize_act_117",
+      "operands": [
+        "tensor<1x12x1024x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xi8>",
+        "tensor<1x12x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_11",
+      "source_node": "pv_matmul_11",
+      "operands": [
+        "tensor<1x12x1024x1024xi8>",
+        "tensor<1x12x1x1xi32>",
+        "tensor<1x12x64x1024xi8>",
+        "tensor<1x12x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x12x1024x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_118",
+      "source_node": "quantize_act_118",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_70",
+      "source_node": "qlinear_70",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<768x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_119",
+      "source_node": "quantize_act_119",
+      "operands": [
+        "tensor<1x1024x768xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_71",
+      "source_node": "qlinear_71",
+      "operands": [
+        "tensor<1x1024x768xi8>",
+        "tensor<i32>",
+        "tensor<3072x768xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_120",
+      "source_node": "quantize_act_120",
+      "operands": [
+        "tensor<1x1024x3072xbf16>"
+      ],
+      "results": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_72",
+      "source_node": "qlinear_72",
+      "operands": [
+        "tensor<1x1024x3072xi8>",
+        "tensor<i32>",
+        "tensor<768x3072xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x1024x768xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_121",
+      "source_node": "quantize_act_121",
+      "operands": [
+        "tensor<1x64x12288xbf16>"
+      ],
+      "results": [
+        "tensor<1x64x12288xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_73",
+      "source_node": "qlinear_73",
+      "operands": [
+        "tensor<1x64x12288xi8>",
+        "tensor<i32>",
+        "tensor<960x12288xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x64x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_122",
+      "source_node": "quantize_act_122",
+      "operands": [
+        "tensor<1x32xbf16>"
+      ],
+      "results": [
+        "tensor<1x32xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_74",
+      "source_node": "qlinear_74",
+      "operands": [
+        "tensor<1x32xi8>",
+        "tensor<i32>",
+        "tensor<960x32xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_123",
+      "source_node": "quantize_act_123",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_75",
+      "source_node": "qlinear_75",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_124",
+      "source_node": "quantize_act_124",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_76",
+      "source_node": "qlinear_76",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_125",
+      "source_node": "quantize_act_125",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_77",
+      "source_node": "qlinear_77",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_126",
+      "source_node": "quantize_act_126",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_127",
+      "source_node": "quantize_act_127",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_12",
+      "source_node": "qk_matmul_12",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_128",
+      "source_node": "quantize_act_128",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_129",
+      "source_node": "quantize_act_129",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_12",
+      "source_node": "pv_matmul_12",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_130",
+      "source_node": "quantize_act_130",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_78",
+      "source_node": "qlinear_78",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_131",
+      "source_node": "quantize_act_131",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_79",
+      "source_node": "qlinear_79",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_132",
+      "source_node": "quantize_act_132",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_80",
+      "source_node": "qlinear_80",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_133",
+      "source_node": "quantize_act_133",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_81",
+      "source_node": "qlinear_81",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_134",
+      "source_node": "quantize_act_134",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_82",
+      "source_node": "qlinear_82",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_135",
+      "source_node": "quantize_act_135",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_83",
+      "source_node": "qlinear_83",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_136",
+      "source_node": "quantize_act_136",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_84",
+      "source_node": "qlinear_84",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_137",
+      "source_node": "quantize_act_137",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_138",
+      "source_node": "quantize_act_138",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_13",
+      "source_node": "qk_matmul_13",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_139",
+      "source_node": "quantize_act_139",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_140",
+      "source_node": "quantize_act_140",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_13",
+      "source_node": "pv_matmul_13",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_141",
+      "source_node": "quantize_act_141",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_85",
+      "source_node": "qlinear_85",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_142",
+      "source_node": "quantize_act_142",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_86",
+      "source_node": "qlinear_86",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_143",
+      "source_node": "quantize_act_143",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_87",
+      "source_node": "qlinear_87",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_144",
+      "source_node": "quantize_act_144",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_88",
+      "source_node": "qlinear_88",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_145",
+      "source_node": "quantize_act_145",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_89",
+      "source_node": "qlinear_89",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_146",
+      "source_node": "quantize_act_146",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_90",
+      "source_node": "qlinear_90",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_147",
+      "source_node": "quantize_act_147",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_91",
+      "source_node": "qlinear_91",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_148",
+      "source_node": "quantize_act_148",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_149",
+      "source_node": "quantize_act_149",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_14",
+      "source_node": "qk_matmul_14",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_150",
+      "source_node": "quantize_act_150",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_151",
+      "source_node": "quantize_act_151",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_14",
+      "source_node": "pv_matmul_14",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_152",
+      "source_node": "quantize_act_152",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_92",
+      "source_node": "qlinear_92",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_153",
+      "source_node": "quantize_act_153",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_93",
+      "source_node": "qlinear_93",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_154",
+      "source_node": "quantize_act_154",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_94",
+      "source_node": "qlinear_94",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_155",
+      "source_node": "quantize_act_155",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_95",
+      "source_node": "qlinear_95",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_156",
+      "source_node": "quantize_act_156",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_96",
+      "source_node": "qlinear_96",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_157",
+      "source_node": "quantize_act_157",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_97",
+      "source_node": "qlinear_97",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_158",
+      "source_node": "quantize_act_158",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_98",
+      "source_node": "qlinear_98",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_159",
+      "source_node": "quantize_act_159",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_160",
+      "source_node": "quantize_act_160",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_15",
+      "source_node": "qk_matmul_15",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_161",
+      "source_node": "quantize_act_161",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_162",
+      "source_node": "quantize_act_162",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_15",
+      "source_node": "pv_matmul_15",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_163",
+      "source_node": "quantize_act_163",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_99",
+      "source_node": "qlinear_99",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_164",
+      "source_node": "quantize_act_164",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_100",
+      "source_node": "qlinear_100",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_165",
+      "source_node": "quantize_act_165",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_101",
+      "source_node": "qlinear_101",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_166",
+      "source_node": "quantize_act_166",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_102",
+      "source_node": "qlinear_102",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_167",
+      "source_node": "quantize_act_167",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_103",
+      "source_node": "qlinear_103",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_168",
+      "source_node": "quantize_act_168",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_104",
+      "source_node": "qlinear_104",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_169",
+      "source_node": "quantize_act_169",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_105",
+      "source_node": "qlinear_105",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_170",
+      "source_node": "quantize_act_170",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_171",
+      "source_node": "quantize_act_171",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_16",
+      "source_node": "qk_matmul_16",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_172",
+      "source_node": "quantize_act_172",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_173",
+      "source_node": "quantize_act_173",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_16",
+      "source_node": "pv_matmul_16",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_174",
+      "source_node": "quantize_act_174",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_106",
+      "source_node": "qlinear_106",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_175",
+      "source_node": "quantize_act_175",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_107",
+      "source_node": "qlinear_107",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_176",
+      "source_node": "quantize_act_176",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_108",
+      "source_node": "qlinear_108",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_177",
+      "source_node": "quantize_act_177",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_109",
+      "source_node": "qlinear_109",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_178",
+      "source_node": "quantize_act_178",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_110",
+      "source_node": "qlinear_110",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_179",
+      "source_node": "quantize_act_179",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_111",
+      "source_node": "qlinear_111",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_180",
+      "source_node": "quantize_act_180",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_112",
+      "source_node": "qlinear_112",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_181",
+      "source_node": "quantize_act_181",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_182",
+      "source_node": "quantize_act_182",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_17",
+      "source_node": "qk_matmul_17",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_183",
+      "source_node": "quantize_act_183",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_184",
+      "source_node": "quantize_act_184",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_17",
+      "source_node": "pv_matmul_17",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_185",
+      "source_node": "quantize_act_185",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_113",
+      "source_node": "qlinear_113",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_186",
+      "source_node": "quantize_act_186",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_114",
+      "source_node": "qlinear_114",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_187",
+      "source_node": "quantize_act_187",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_115",
+      "source_node": "qlinear_115",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_188",
+      "source_node": "quantize_act_188",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_116",
+      "source_node": "qlinear_116",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_189",
+      "source_node": "quantize_act_189",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_117",
+      "source_node": "qlinear_117",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_190",
+      "source_node": "quantize_act_190",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_118",
+      "source_node": "qlinear_118",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_191",
+      "source_node": "quantize_act_191",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_119",
+      "source_node": "qlinear_119",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_192",
+      "source_node": "quantize_act_192",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_193",
+      "source_node": "quantize_act_193",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_18",
+      "source_node": "qk_matmul_18",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_194",
+      "source_node": "quantize_act_194",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_195",
+      "source_node": "quantize_act_195",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_18",
+      "source_node": "pv_matmul_18",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_196",
+      "source_node": "quantize_act_196",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_120",
+      "source_node": "qlinear_120",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_197",
+      "source_node": "quantize_act_197",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_121",
+      "source_node": "qlinear_121",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_198",
+      "source_node": "quantize_act_198",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_122",
+      "source_node": "qlinear_122",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_199",
+      "source_node": "quantize_act_199",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_123",
+      "source_node": "qlinear_123",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_200",
+      "source_node": "quantize_act_200",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_124",
+      "source_node": "qlinear_124",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_201",
+      "source_node": "quantize_act_201",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_125",
+      "source_node": "qlinear_125",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_202",
+      "source_node": "quantize_act_202",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_126",
+      "source_node": "qlinear_126",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_203",
+      "source_node": "quantize_act_203",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_204",
+      "source_node": "quantize_act_204",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_19",
+      "source_node": "qk_matmul_19",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_205",
+      "source_node": "quantize_act_205",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_206",
+      "source_node": "quantize_act_206",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_19",
+      "source_node": "pv_matmul_19",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_207",
+      "source_node": "quantize_act_207",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_127",
+      "source_node": "qlinear_127",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_208",
+      "source_node": "quantize_act_208",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_128",
+      "source_node": "qlinear_128",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_209",
+      "source_node": "quantize_act_209",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_129",
+      "source_node": "qlinear_129",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_210",
+      "source_node": "quantize_act_210",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_130",
+      "source_node": "qlinear_130",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_211",
+      "source_node": "quantize_act_211",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_131",
+      "source_node": "qlinear_131",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_212",
+      "source_node": "quantize_act_212",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_132",
+      "source_node": "qlinear_132",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_213",
+      "source_node": "quantize_act_213",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_133",
+      "source_node": "qlinear_133",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_214",
+      "source_node": "quantize_act_214",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_215",
+      "source_node": "quantize_act_215",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_20",
+      "source_node": "qk_matmul_20",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_216",
+      "source_node": "quantize_act_216",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_217",
+      "source_node": "quantize_act_217",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_20",
+      "source_node": "pv_matmul_20",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_218",
+      "source_node": "quantize_act_218",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_134",
+      "source_node": "qlinear_134",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_219",
+      "source_node": "quantize_act_219",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_135",
+      "source_node": "qlinear_135",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_220",
+      "source_node": "quantize_act_220",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_136",
+      "source_node": "qlinear_136",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_221",
+      "source_node": "quantize_act_221",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_137",
+      "source_node": "qlinear_137",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_222",
+      "source_node": "quantize_act_222",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_138",
+      "source_node": "qlinear_138",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_223",
+      "source_node": "quantize_act_223",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_139",
+      "source_node": "qlinear_139",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_224",
+      "source_node": "quantize_act_224",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_140",
+      "source_node": "qlinear_140",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_225",
+      "source_node": "quantize_act_225",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_226",
+      "source_node": "quantize_act_226",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_21",
+      "source_node": "qk_matmul_21",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_227",
+      "source_node": "quantize_act_227",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_228",
+      "source_node": "quantize_act_228",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_21",
+      "source_node": "pv_matmul_21",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_229",
+      "source_node": "quantize_act_229",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_141",
+      "source_node": "qlinear_141",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_230",
+      "source_node": "quantize_act_230",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_142",
+      "source_node": "qlinear_142",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_231",
+      "source_node": "quantize_act_231",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_143",
+      "source_node": "qlinear_143",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_232",
+      "source_node": "quantize_act_232",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_144",
+      "source_node": "qlinear_144",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_233",
+      "source_node": "quantize_act_233",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_145",
+      "source_node": "qlinear_145",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_234",
+      "source_node": "quantize_act_234",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_146",
+      "source_node": "qlinear_146",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_235",
+      "source_node": "quantize_act_235",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_147",
+      "source_node": "qlinear_147",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_236",
+      "source_node": "quantize_act_236",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_237",
+      "source_node": "quantize_act_237",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_22",
+      "source_node": "qk_matmul_22",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_238",
+      "source_node": "quantize_act_238",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_239",
+      "source_node": "quantize_act_239",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_22",
+      "source_node": "pv_matmul_22",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_240",
+      "source_node": "quantize_act_240",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_148",
+      "source_node": "qlinear_148",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_241",
+      "source_node": "quantize_act_241",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_149",
+      "source_node": "qlinear_149",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_242",
+      "source_node": "quantize_act_242",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_150",
+      "source_node": "qlinear_150",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_243",
+      "source_node": "quantize_act_243",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_151",
+      "source_node": "qlinear_151",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_244",
+      "source_node": "quantize_act_244",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_152",
+      "source_node": "qlinear_152",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_245",
+      "source_node": "quantize_act_245",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_153",
+      "source_node": "qlinear_153",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_246",
+      "source_node": "quantize_act_246",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_154",
+      "source_node": "qlinear_154",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_247",
+      "source_node": "quantize_act_247",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_248",
+      "source_node": "quantize_act_248",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_23",
+      "source_node": "qk_matmul_23",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_249",
+      "source_node": "quantize_act_249",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_250",
+      "source_node": "quantize_act_250",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_23",
+      "source_node": "pv_matmul_23",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_251",
+      "source_node": "quantize_act_251",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_155",
+      "source_node": "qlinear_155",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_252",
+      "source_node": "quantize_act_252",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_156",
+      "source_node": "qlinear_156",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_253",
+      "source_node": "quantize_act_253",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_157",
+      "source_node": "qlinear_157",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_254",
+      "source_node": "quantize_act_254",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_158",
+      "source_node": "qlinear_158",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_255",
+      "source_node": "quantize_act_255",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_159",
+      "source_node": "qlinear_159",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_256",
+      "source_node": "quantize_act_256",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_160",
+      "source_node": "qlinear_160",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_257",
+      "source_node": "quantize_act_257",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_161",
+      "source_node": "qlinear_161",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_258",
+      "source_node": "quantize_act_258",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_259",
+      "source_node": "quantize_act_259",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_24",
+      "source_node": "qk_matmul_24",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_260",
+      "source_node": "quantize_act_260",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_261",
+      "source_node": "quantize_act_261",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_24",
+      "source_node": "pv_matmul_24",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_262",
+      "source_node": "quantize_act_262",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_162",
+      "source_node": "qlinear_162",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_263",
+      "source_node": "quantize_act_263",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_163",
+      "source_node": "qlinear_163",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_264",
+      "source_node": "quantize_act_264",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_164",
+      "source_node": "qlinear_164",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_265",
+      "source_node": "quantize_act_265",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_165",
+      "source_node": "qlinear_165",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_266",
+      "source_node": "quantize_act_266",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_166",
+      "source_node": "qlinear_166",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_267",
+      "source_node": "quantize_act_267",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_167",
+      "source_node": "qlinear_167",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_268",
+      "source_node": "quantize_act_268",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_168",
+      "source_node": "qlinear_168",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_269",
+      "source_node": "quantize_act_269",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_270",
+      "source_node": "quantize_act_270",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_25",
+      "source_node": "qk_matmul_25",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_271",
+      "source_node": "quantize_act_271",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_272",
+      "source_node": "quantize_act_272",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_25",
+      "source_node": "pv_matmul_25",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_273",
+      "source_node": "quantize_act_273",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_169",
+      "source_node": "qlinear_169",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_274",
+      "source_node": "quantize_act_274",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_170",
+      "source_node": "qlinear_170",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_275",
+      "source_node": "quantize_act_275",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_171",
+      "source_node": "qlinear_171",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_276",
+      "source_node": "quantize_act_276",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_172",
+      "source_node": "qlinear_172",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_277",
+      "source_node": "quantize_act_277",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_173",
+      "source_node": "qlinear_173",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_278",
+      "source_node": "quantize_act_278",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_174",
+      "source_node": "qlinear_174",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_279",
+      "source_node": "quantize_act_279",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_175",
+      "source_node": "qlinear_175",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_280",
+      "source_node": "quantize_act_280",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_281",
+      "source_node": "quantize_act_281",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.qk_matmul.default",
+      "node": "qk_matmul_26",
+      "source_node": "qk_matmul_26",
+      "operands": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_282",
+      "source_node": "quantize_act_282",
+      "operands": [
+        "tensor<1x15x113x113xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_283",
+      "source_node": "quantize_act_283",
+      "operands": [
+        "tensor<1x15x113x64xbf16>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xi8>",
+        "tensor<1x15x1x1xi32>"
+      ]
+    },
+    {
+      "operator": "atlas.pv_matmul.default",
+      "node": "pv_matmul_26",
+      "source_node": "pv_matmul_26",
+      "operands": [
+        "tensor<1x15x113x113xi8>",
+        "tensor<1x15x1x1xi32>",
+        "tensor<1x15x64x113xi8>",
+        "tensor<1x15x1x1xi32>"
+      ],
+      "results": [
+        "tensor<1x15x113x64xf32>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_284",
+      "source_node": "quantize_act_284",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_176",
+      "source_node": "qlinear_176",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<960x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_285",
+      "source_node": "quantize_act_285",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_177",
+      "source_node": "qlinear_177",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_286",
+      "source_node": "quantize_act_286",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_178",
+      "source_node": "qlinear_178",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<2560x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x2560xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_287",
+      "source_node": "quantize_act_287",
+      "operands": [
+        "tensor<1x113x2560xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_179",
+      "source_node": "qlinear_179",
+      "operands": [
+        "tensor<1x113x2560xi8>",
+        "tensor<i32>",
+        "tensor<960x2560xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x960xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_288",
+      "source_node": "quantize_act_288",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_180",
+      "source_node": "qlinear_180",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    },
+    {
+      "operator": "atlas.quantize_act.default",
+      "node": "quantize_act_289",
+      "source_node": "quantize_act_289",
+      "operands": [
+        "tensor<1x113x960xbf16>"
+      ],
+      "results": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>"
+      ]
+    },
+    {
+      "operator": "atlas.qlinear.default",
+      "node": "qlinear_181",
+      "source_node": "qlinear_181",
+      "operands": [
+        "tensor<1x113x960xi8>",
+        "tensor<i32>",
+        "tensor<320x960xi8>",
+        "tensor<i32>"
+      ],
+      "results": [
+        "tensor<1x113x320xbf16>"
+      ]
+    }
+  ],
+  "opaque_host_calls": {}
+}

@@ -1,0 +1,1752 @@
+{
+  "schema": "atlas_torchao.export_manifest.v1",
+  "format_version": 1,
+  "created_utc": "2026-12-12T05:03:03Z",
+  "files": {
+    "model.safetensors": {
+      "sha256": "2a28b9edc753659d3c831d5153b73abb92e1b4ac56b7422b80f5027f07dfa478",
+      "bytes": 498443640
+    },
+    "policy.json": {
+      "sha256": "3976586215b081d82bf12927d1adc275980f37db888e15a16ea5ee2cf3ffcf59",
+      "bytes": 604625
+    }
+  },
+  "policy_sha256": "3976586215b081d82bf12927d1adc275980f37db888e15a16ea5ee2cf3ffcf59",
+  "model": {
+    "kind": "lerobot_policy",
+    "id": "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/hf-home/hub/models--lerobot--smolvla_base/snapshots/c83c3163b8ca9b7e67c509fffd9121e66cb96205",
+    "dtype": "bf16",
+    "checkpoint": {
+      "id": "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/hf-home/hub/models--lerobot--smolvla_base/snapshots/c83c3163b8ca9b7e67c509fffd9121e66cb96205",
+      "files": {
+        "model.safetensors": {
+          "bytes": 906712520,
+          "sha256": "7cd549ac2351fb069c0ddb3c34ad2d09cfc92b56a15dccdfc2e41467aaca01eb"
+        },
+        "policy_postprocessor_step_0_unnormalizer_processor.safetensors": {
+          "bytes": 640,
+          "sha256": "490ab239d96e263687c0b2e386a0afbc235a2eceb9857c36ed32f2f162a3e7c8"
+        },
+        "policy_preprocessor_step_5_normalizer_processor.safetensors": {
+          "bytes": 640,
+          "sha256": "490ab239d96e263687c0b2e386a0afbc235a2eceb9857c36ed32f2f162a3e7c8"
+        }
+      },
+      "config_json_sha256": "650584b56c104720f7a3c91d1ec6bec9e8de8ac11e60c92ba2fa82d93eda147d"
+    }
+  },
+  "exported_mode": "reference_hw",
+  "ladder": {
+    "mode": "reference_hw",
+    "profile": "reference_hw",
+    "step": 6,
+    "adds": "Atlas MXU accumulation (--mxu, cross-checked)",
+    "previous": "ref_conv",
+    "operand_cast": "reference: dynamic po2 floor(log2(amax/256)), vpack; BF16 bias after rescale",
+    "quantized_op_classes": {
+      "linear": 303,
+      "attention": 13,
+      "conv2d": 1
+    },
+    "accumulation": "mxu ipt (torch)",
+    "vector_ops": "framework",
+    "rope_tables": "framework",
+    "on_ladder": true,
+    "off_ladder_reasons": []
+  },
+  "recipe": {
+    "algo": "none",
+    "alias": null,
+    "resolved": null,
+    "expanded": "none",
+    "stack": [
+      {
+        "name": "none",
+        "params": {}
+      }
+    ],
+    "recipe": null,
+    "algorithm_record": {}
+  },
+  "calibration": null,
+  "provenance": {
+    "atlas_torchao_commit": "6400f1258dadc7c14ce623320062adda42cd826f",
+    "atlas_torchao_branch": "HEAD",
+    "atlas_torchao_dirty": false,
+    "versions": {
+      "torch": "2.11.0+cpu",
+      "python": "3.12.16",
+      "torchao": "0.18.0",
+      "transformers": "5.22.2",
+      "safetensors": "0.8.0",
+      "lerobot": "0.7.0",
+      "numpy": "2.2.6"
+    },
+    "host": "bwrcrdsl-3.EECS.Berkeley.EDU",
+    "device": "cpu",
+    "gpu": null,
+    "argv": [
+      "/bwrcq/scratch/reednicolas/atlascc-20261201/install.NImp4Uu3/atlas-source/examples/merlin_models/smolvla/capture.py",
+      "weights",
+      "--checkpoint",
+      "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/hf-home/hub/models--lerobot--smolvla_base/snapshots/c83c3163b8ca9b7e67c509fffd9121e66cb96205",
+      "--exporter",
+      "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/atlas-torchao",
+      "--bundle",
+      "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/smolvla/model2mlir-retry2",
+      "--observation",
+      "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/smolvla/observation.npz",
+      "--out",
+      "/bwrcq/scratch/devanshojha0505/merlin-model-runs-20261211/smolvla/graphs"
+    ]
+  },
+  "sites": [
+    {
+      "site_id": "model.action_in_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.action_out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.action_time_mlp_in",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.action_time_mlp_out",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.state_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.0.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.1.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.10.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.11.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.12.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.13.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.14.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.15.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.2.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.3.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.4.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.5.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.6.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.7.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.8.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.lm_expert.layers.9.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.lm_head",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.connector.modality_projection.proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.0.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.1.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.10.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.11.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.12.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.13.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.14.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.15.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.2.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.3.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.4.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.5.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.6.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.7.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.8.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.mlp.down_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.mlp.gate_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.mlp.up_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.self_attn.o_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.text_model.layers.9.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.embeddings.patch_embedding",
+      "status": "quantized",
+      "kind": "conv2d"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.0.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.1.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.10.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.11.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.2.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.3.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.4.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.5.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.6.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.7.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.8.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.mlp.fc1",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.mlp.fc2",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.self_attn",
+      "status": "quantized",
+      "kind": "attention"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.self_attn.k_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.self_attn.out_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.self_attn.q_proj",
+      "status": "quantized",
+      "kind": "linear"
+    },
+    {
+      "site_id": "model.vlm_with_expert.vlm.model.vision_model.encoder.layers.9.self_attn.v_proj",
+      "status": "quantized",
+      "kind": "linear"
+    }
+  ],
+  "counts": {
+    "quantized": 317,
+    "host": 0,
+    "skipped": 0
+  },
+  "new_decisions": [
+    "The export format itself (three files, tensor names, policy and manifest schemas) is NEW; no source defines a file format for these numerics.",
+    "Export happens right after algos.quantize of the first reference-numerics mode in --modes (ref_conv preferred), before evaluation; the weights are the same for every reference mode.",
+    "Weight exponents keep the in-memory shape (scalar per tensor, [out, 1] per channel, [out, K/32, 1] per block) as int32; activation exponents of static sites are stored as <fqn>.input_scale_exp.",
+    "The loader replaces each quantized layer's float weight with dequant(codes) in the layer dtype so that `layer.weight.dtype` / shape introspection keeps working; the quantized forward reads only the codes and exponents.",
+    "Every non-quantized tensor is stored in its own dtype (BF16 for the BF16 models; FP32 where the model keeps FP32, e.g. smoothquant's promoted (1+w) norms and SmolVLA's action projections).",
+    "BF16 opt-outs and --skip layers are recorded with m2m manifest status 'host' / 'skipped'.",
+    "Calibration data are identified by a sha256 over the calibration batches as the CLI held them (tensor bytes, numpy bytes, nested dict / list structure)."
+  ],
+  "pending_hardware_rulings": [
+    {
+      "id": "Q2",
+      "ruling": "run-time vs static activation scales (is a dynamic amax on chip intended?)",
+      "affects": "every site whose activation mode is dynamic (atlas_v1_awq / atlas_v1_sq per-token; attention operands of every recipe)",
+      "status": "open"
+    },
+    {
+      "id": "H2",
+      "ruling": "how a per-row exponent is derived from vredmax.row (no floor / exponent-extract instruction)",
+      "affects": "per-token activation and dynamic per-tensor scales",
+      "status": "open"
+    },
+    {
+      "id": "vadd",
+      "ruling": "vadd rounding: trunc (as built) vs rn (24-instruction sequence) vs an RNE adder",
+      "affects": "chip residual adds (runtime.chip_options)",
+      "status": "open"
+    },
+    {
+      "id": "448_vs_240",
+      "ruling": "operand exponent 15: 448 (RTL: exponent 15 finite) vs 240 (spec exponent_range [1,14])",
+      "affects": "every FP8 cast (operand.finite_max)",
+      "status": "open; this export uses 448 (the reference author's numerics)"
+    },
+    {
+      "id": "R4",
+      "ruling": "can residual (fp8x3) passes share the MXU accumulator; BF16 fallback",
+      "affects": "residual_passes sites and BF16 opt-outs",
+      "status": "open"
+    }
+  ],
+  "m2m_manifest_v2_aligned": "partial",
+  "m2m_manifest_v2_matching_fields": [
+    "policy_sha256",
+    "sites[].site_id",
+    "sites[].status (quantized | host | skipped)",
+    "site_id uniqueness",
+    "JSON without NaN"
+  ],
+  "m2m_manifest_v2_differences": [
+    "schema is atlas_torchao.export_manifest.v1, not m2m.quantization_manifest.v2",
+    "adapter_id is absent: no m2m.quantization_adapters entry point exists yet (pyproject.toml)",
+    "contract_sha256 is absent: no merlin.quantization_adapter_contract.v1 was read; the operand facts are the reference author's numerics, not a target contract",
+    "site status 'preserved' (with execution_route) is not used; BF16 opt-outs are 'host'",
+    "extra top-level fields (files, provenance, recipe, calibration, new_decisions, pending_hardware_rulings) are not part of v2"
+  ]
+}
