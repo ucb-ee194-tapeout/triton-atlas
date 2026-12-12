@@ -119,14 +119,21 @@ struct Evaluator {
     out.shape = *shape;
 
     // Constants: scalar, splat or non-splat dense.
-    if (isa<arith::ConstantOp>(op)) {
-      APInt scalar;
-      if (matchPattern(value, m_ConstantInt(&scalar))) {
-        out.values.assign(lanes, wrap(scalar.getSExtValue(), width));
+    if (auto constant = dyn_cast<arith::ConstantOp>(op)) {
+      if (auto scalar = dyn_cast<IntegerAttr>(constant.getValue())) {
+        out.values.assign(lanes,
+                          wrap(scalar.getValue().getSExtValue(), width));
         return out;
       }
-      DenseIntElementsAttr dense;
-      if (matchPattern(value, m_Constant(&dense))) {
+      if (auto dense = dyn_cast<DenseIntElementsAttr>(constant.getValue())) {
+        if (dense.isSplat()) {
+          int64_t splat = width == 1
+                              ? dense.getSplatValue<APInt>().getZExtValue() & 1
+                              : wrap(dense.getSplatValue<APInt>().getSExtValue(),
+                                     width);
+          out.values.assign(lanes, splat);
+          return out;
+        }
         for (const APInt &v : dense.getValues<APInt>())
           out.values.push_back(width == 1 ? (v.getZExtValue() & 1)
                                           : wrap(v.getSExtValue(), width));

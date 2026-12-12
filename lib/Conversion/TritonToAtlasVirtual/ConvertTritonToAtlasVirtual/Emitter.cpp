@@ -96,7 +96,7 @@ SmallVector<SlotAttr> slotsOf(Operation *op) {
     slots.push_back(slot);
   else if (auto array = dyn_cast_if_present<ArrayAttr>(attr))
     for (Attribute item : array)
-      slots.push_back(cast<SlotAttr>(item));
+      slots.push_back(mlir::cast<SlotAttr>(item));
   return slots;
 }
 
@@ -238,7 +238,7 @@ struct Emitter {
     return {{}, {cell}, tileRank};
   }
   void setSingle(Value value, Cell cell) {
-    int64_t rank = cast<RankedTensorType>(value.getType()).getRank();
+    int64_t rank = mlir::cast<RankedTensorType>(value.getType()).getRank();
     tiles[value] = single(addCell(cell), rank);
   }
 
@@ -615,7 +615,7 @@ struct Emitter {
       return success();
     }
     // A compute-free kernel: the slots sit on the load itself, one per tile.
-    auto type = cast<RankedTensorType>(op.getType());
+    auto type = mlir::cast<RankedTensorType>(op.getType());
     Tiles result;
     result.tileRank = type.getRank();
     for (int64_t axis = 0; axis < type.getRank(); ++axis)
@@ -818,7 +818,7 @@ struct Emitter {
     if (found == tiles.end())
       return reject(op, "a reshape of a value that has no tiles");
     Tiles result = regrid(found->second, found->second.cells,
-                          cast<RankedTensorType>(output.getType()));
+                          mlir::cast<RankedTensorType>(output.getType()));
     int64_t count = 1;
     for (int64_t extent : result.grid)
       count *= extent;
@@ -837,7 +837,7 @@ struct Emitter {
       return failed(value)
                  ? failure()
                  : reject(op, "a fill with a value that is not a constant");
-    auto type = cast<RankedTensorType>(op.getResult(0).getType());
+    auto type = mlir::cast<RankedTensorType>(op.getResult(0).getType());
     if (type.getRank() > 2)
       return reject(op, "a fill of several tiles");
     tiles[op.getResult(0)] = single(*value, type.getRank());
@@ -1064,7 +1064,7 @@ struct Emitter {
     if (failed(out))
       return failure();
     tiles[result] =
-        single(*out, cast<RankedTensorType>(result.getType()).getRank());
+        single(*out, mlir::cast<RankedTensorType>(result.getType()).getRank());
     return success();
   }
 
@@ -1083,7 +1083,7 @@ struct Emitter {
       return false;
     auto min = dyn_cast<arith::MinNumFOp>(&body.front());
     auto max = dyn_cast<arith::MaxNumFOp>(body.front().getNextNode());
-    auto yield = cast<linalg::YieldOp>(body.getTerminator());
+    auto yield = mlir::cast<linalg::YieldOp>(body.getTerminator());
     return min && max && max.getLhs() == min.getResult() &&
            yield.getNumOperands() == 1 &&
            yield.getOperand(0) == max.getResult() &&
@@ -1107,7 +1107,7 @@ struct Emitter {
     if (failed(out))
       return failure();
     tiles[op.getResult(0)] = single(
-        *out, cast<RankedTensorType>(op.getResult(0).getType()).getRank());
+        *out, mlir::cast<RankedTensorType>(op.getResult(0).getType()).getRank());
     return success();
   }
 
@@ -1116,7 +1116,7 @@ struct Emitter {
   // nothing for any other generic. Pass 1 refuses every other conversion to
   // FP8, so a truncf to FP8 is always this PACK.
   static std::optional<int64_t> packExponent(linalg::GenericOp op) {
-    auto yield = cast<linalg::YieldOp>(op.getBody()->getTerminator());
+    auto yield = mlir::cast<linalg::YieldOp>(op.getBody()->getTerminator());
     if (op.getNumDpsInputs() != 1 || yield.getNumOperands() != 1)
       return std::nullopt;
     auto trunc = yield.getOperand(0).getDefiningOp<arith::TruncFOp>();
@@ -1154,7 +1154,7 @@ struct Emitter {
             .getResult();
     tiles[op.getResult(0)] =
         single(addCell(ready(packed, true)),
-               cast<RankedTensorType>(op.getResult(0).getType()).getRank());
+               mlir::cast<RankedTensorType>(op.getResult(0).getType()).getRank());
     return success();
   }
 
@@ -1173,7 +1173,7 @@ struct Emitter {
                           "body has no Atlas lowering");
       compute = &inner;
     }
-    auto yield = cast<linalg::YieldOp>(body.getTerminator());
+    auto yield = mlir::cast<linalg::YieldOp>(body.getTerminator());
     if (!compute || compute->getNumResults() != 1 ||
         yield.getNumOperands() != 1 ||
         yield.getOperand(0) != compute->getResult(0))
@@ -1375,7 +1375,7 @@ struct Emitter {
           seed = *id;
         break;
       }
-      chain.push_back(cast<linalg::MatmulOp>(cells[*id].matmul));
+      chain.push_back(mlir::cast<linalg::MatmulOp>(cells[*id].matmul));
       accumulator = chain.back().getOutputs()[0];
     }
     if (seed && cells[*seed].fp8)
@@ -1956,7 +1956,7 @@ struct Emitter {
     if (scaled == (slots.size() == 3))
       return reject(op, "a bias on MXU1 has a shift slot exactly when it has "
                         "no scale");
-    int64_t k = cast<IntegerAttr>(compute->getAttr(tta::kBiasRoute)).getInt();
+    int64_t k = mlir::cast<IntegerAttr>(compute->getAttr(tta::kBiasRoute)).getInt();
     int32_t piecesIndex = cells[pieces].slot.getIndex();
     auto range = [&](int32_t index) {
       int64_t &known = tables.k[index];
@@ -2019,7 +2019,7 @@ struct Emitter {
     if (failed(out))
       return failure();
     tiles[result] =
-        single(*out, cast<RankedTensorType>(result.getType()).getRank());
+        single(*out, mlir::cast<RankedTensorType>(result.getType()).getRank());
     return success();
   }
 
@@ -2072,38 +2072,38 @@ struct Emitter {
     if (auto transposeOp = dyn_cast<linalg::TransposeOp>(op))
       return transpose(transposeOp);
     if (isa<linalg::AddOp>(op))
-      return elementwise(op, Fn::Add, cast<linalg::AddOp>(op).getInputs(),
+      return elementwise(op, Fn::Add, mlir::cast<linalg::AddOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::SubOp>(op))
-      return elementwise(op, Fn::Sub, cast<linalg::SubOp>(op).getInputs(),
+      return elementwise(op, Fn::Sub, mlir::cast<linalg::SubOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::MulOp>(op))
-      return elementwise(op, Fn::Mul, cast<linalg::MulOp>(op).getInputs(),
+      return elementwise(op, Fn::Mul, mlir::cast<linalg::MulOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::DivOp>(op))
-      return elementwise(op, Fn::Div, cast<linalg::DivOp>(op).getInputs(),
+      return elementwise(op, Fn::Div, mlir::cast<linalg::DivOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::MaxOp>(op))
-      return elementwise(op, Fn::Max, cast<linalg::MaxOp>(op).getInputs(),
+      return elementwise(op, Fn::Max, mlir::cast<linalg::MaxOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::MinOp>(op))
-      return elementwise(op, Fn::Min, cast<linalg::MinOp>(op).getInputs(),
+      return elementwise(op, Fn::Min, mlir::cast<linalg::MinOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::ReciprocalOp>(op))
       return elementwise(op, Fn::Recip,
-                         cast<linalg::ReciprocalOp>(op).getInputs(),
+                         mlir::cast<linalg::ReciprocalOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::ExpOp>(op))
-      return elementwise(op, Fn::Exp, cast<linalg::ExpOp>(op).getInputs(),
+      return elementwise(op, Fn::Exp, mlir::cast<linalg::ExpOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::SqrtOp>(op))
-      return elementwise(op, Fn::Sqrt, cast<linalg::SqrtOp>(op).getInputs(),
+      return elementwise(op, Fn::Sqrt, mlir::cast<linalg::SqrtOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::RsqrtOp>(op))
-      return elementwise(op, Fn::Rsqrt, cast<linalg::RsqrtOp>(op).getInputs(),
+      return elementwise(op, Fn::Rsqrt, mlir::cast<linalg::RsqrtOp>(op).getInputs(),
                          op->getResult(0));
     if (isa<linalg::TanhOp>(op))
-      return elementwise(op, Fn::Tanh, cast<linalg::TanhOp>(op).getInputs(),
+      return elementwise(op, Fn::Tanh, mlir::cast<linalg::TanhOp>(op).getInputs(),
                          op->getResult(0));
     return reject(op, "pass 7 has no Atlas lowering for this operation");
   }
