@@ -1,0 +1,14 @@
+{
+  "eager_sha256": "3fcc0879f2f1010fd7f7f2b0ed61a5550bdd758aa3d8cd8173d2b36a79103c2f",
+  "flow_sha256": "e93f7f3e8407dd41fbdfd7ffa9a98a048bb84eb43dc1b939b1dee5640e1749f7",
+  "mlir_sha256": "178687393f378fdf6ca16dd3e7da2d79182e48e5b9e054a5e427b5057b7a3f05",
+  "opaque_calls": [],
+  "output_sha256": "9f73c70cfe3922d126708a8a80fc587111d7b9f54140eec53d20aa9f3c35714c",
+  "pt2_sha256": "460b0ae462ea506da3b4820f8946273151e3a2d448c90584717251b8b222c4f6",
+  "shape": [
+    1,
+    50,
+    14
+  ],
+  "source_stats_sha256": "a319b4bc3698c16f35bc1977c04dee00d05f53c83d6a4284600a8b2e28714982"
+}
